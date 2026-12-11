@@ -5,7 +5,7 @@ An original 3D arcade flight-combat game built in Java with libGDX. The project 
 ## Current playable slice
 
 - Procedurally generated low-poly aircraft and ocean; no external assets are required yet.
-- Third-person chase camera and arcade flight controls.
+- Cockpit and chase cameras, swept delta-wing fighters, and aerodynamic arcade flight handling with lift, drag, wind, and stall behavior.
 - Three hostile fighters with pursuit, turning and return fire.
 - Forward guns, target-locked homing missiles, health and a radar.
 - A first mission with a clear completion / aircraft-lost state.
@@ -14,12 +14,13 @@ An original 3D arcade flight-combat game built in Java with libGDX. The project 
 
 | Key | Action |
 | --- | --- |
-| W / S | Pitch up / down |
+| S / W | Pitch up / down |
 | A / D | Yaw left / right |
 | Q / E | Roll |
 | Left Shift / Left Ctrl | Increase / decrease throttle |
-| Space | Fire guns |
-| M | Fire a lock-on missile |
+| X | Fire guns |
+| Z | Fire a lock-on missile |
+| C | Toggle cockpit / chase camera |
 | R | Restart after mission end |
 
 ## Build
