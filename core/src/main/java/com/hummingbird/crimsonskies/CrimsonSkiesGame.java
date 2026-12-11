@@ -37,6 +37,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private final Matrix4 aircraftRotation = new Matrix4();
     private final Matrix4 inverseAircraftRotation = new Matrix4();
     private final Vector3 localAir = new Vector3();
+    private final Vector3 airflowDirection = new Vector3();
     private final Vector3 cameraOffset = new Vector3();
     private final Vector3 cameraLook = new Vector3();
     private final Vector3 cameraUp = new Vector3();
@@ -237,14 +238,17 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         localAir.set(airVelocity).rot(inverseAircraftRotation);
         float forwardAir = -localAir.z;
         float angleOfAttack = MathUtils.atan2(localAir.y, Math.max(1f, forwardAir));
-        float liftCoefficient = MathUtils.clamp((angleOfAttack + 0.075f) * 4f, -1.25f, 1.35f);
-        stalled = speed < 25f || Math.abs(angleOfAttack) > 0.34f;
+        float elevonLift = (player.leftElevonDeflection + player.rightElevonDeflection)
+            * 0.5f * MathUtils.degreesToRadians * 0.65f;
+        float effectiveAngleOfAttack = angleOfAttack + elevonLift;
+        float liftCoefficient = MathUtils.clamp((effectiveAngleOfAttack + 0.075f) * 4f, -1.25f, 1.35f);
+        stalled = speed < 25f || Math.abs(effectiveAngleOfAttack) > 0.34f;
         if (stalled) liftCoefficient *= 0.28f;
 
         // Lift is perpendicular to relative wind and follows the aircraft's
         // wing plane, including inverted flight and sustained rolls.
         liftDirection.set(Vector3.Y).rot(aircraftRotation).nor();
-        Vector3 airflowDirection = new Vector3(airVelocity).nor();
+        airflowDirection.set(airVelocity).nor();
         liftDirection.mulAdd(airflowDirection, -liftDirection.dot(airflowDirection));
         if (liftDirection.len2() > 0.0001f) liftDirection.nor();
         playerVelocity.mulAdd(liftDirection, airspeed * airspeed * 0.012f * liftCoefficient * delta);
