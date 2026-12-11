@@ -15,7 +15,7 @@ import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
-import com.badlogic.gdx.graphics.environment.DirectionalLight;
+import com.badlogic.gdx.graphics.g3d.environment.DirectionalLight;
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.MathUtils;
@@ -54,6 +54,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private Model enemyTail;
     private Model enemyFin;
     private Model ocean;
+    private ModelInstance oceanInstance;
     private Model playerBulletModel;
     private Model enemyBulletModel;
     private Model missileModel;
@@ -114,6 +115,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
         ocean = builder.createBox(2200f, 1f, 2200f,
             material(new Color(0.035f, 0.17f, 0.23f)), attributes);
+        oceanInstance = new ModelInstance(ocean);
         playerBulletModel = builder.createSphere(0.38f, 0.38f, 0.38f, 8, 8,
             material(new Color(1f, 0.83f, 0.35f)), attributes);
         enemyBulletModel = builder.createSphere(0.42f, 0.42f, 0.42f, 8, 8,
@@ -158,7 +160,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
 
         modelBatch.begin(camera);
-        modelBatch.render(new ModelInstance(ocean), environment);
+        modelBatch.render(oceanInstance, environment);
         player.render(modelBatch);
         for (Enemy enemy : enemies) enemy.aircraft.render(modelBatch);
         for (Projectile projectile : projectiles) {
