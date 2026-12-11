@@ -96,32 +96,32 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         long attributes = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal;
 
         playerBody = builder.createBox(0.9f, 0.62f, 4.6f,
-            material(new Color(0.68f, 0.76f, 0.82f)), attributes);
+            material(new Color(0.68f, 0.76f, 0.82f, 1f)), attributes);
         playerWing = builder.createBox(5.3f, 0.13f, 1.25f,
-            material(new Color(0.34f, 0.48f, 0.58f)), attributes);
+            material(new Color(0.34f, 0.48f, 0.58f, 1f)), attributes);
         playerTail = builder.createBox(1.85f, 0.11f, 0.72f,
-            material(new Color(0.34f, 0.48f, 0.58f)), attributes);
+            material(new Color(0.34f, 0.48f, 0.58f, 1f)), attributes);
         playerFin = builder.createBox(0.14f, 0.95f, 0.72f,
-            material(new Color(0.78f, 0.22f, 0.16f)), attributes);
+            material(new Color(0.78f, 0.22f, 0.16f, 1f)), attributes);
 
         enemyBody = builder.createBox(0.92f, 0.62f, 4.4f,
-            material(new Color(0.68f, 0.22f, 0.18f)), attributes);
+            material(new Color(0.68f, 0.22f, 0.18f, 1f)), attributes);
         enemyWing = builder.createBox(4.9f, 0.14f, 1.2f,
-            material(new Color(0.34f, 0.13f, 0.16f)), attributes);
+            material(new Color(0.34f, 0.13f, 0.16f, 1f)), attributes);
         enemyTail = builder.createBox(1.75f, 0.12f, 0.7f,
-            material(new Color(0.34f, 0.13f, 0.16f)), attributes);
+            material(new Color(0.34f, 0.13f, 0.16f, 1f)), attributes);
         enemyFin = builder.createBox(0.14f, 0.9f, 0.7f,
-            material(new Color(0.88f, 0.48f, 0.16f)), attributes);
+            material(new Color(0.88f, 0.48f, 0.16f, 1f)), attributes);
 
         ocean = builder.createBox(2200f, 1f, 2200f,
-            material(new Color(0.035f, 0.17f, 0.23f)), attributes);
+            material(new Color(0.035f, 0.17f, 0.23f, 1f)), attributes);
         oceanInstance = new ModelInstance(ocean);
         playerBulletModel = builder.createSphere(0.38f, 0.38f, 0.38f, 8, 8,
-            material(new Color(1f, 0.83f, 0.35f)), attributes);
+            material(new Color(1f, 0.83f, 0.35f, 1f)), attributes);
         enemyBulletModel = builder.createSphere(0.42f, 0.42f, 0.42f, 8, 8,
-            material(new Color(1f, 0.2f, 0.13f)), attributes);
+            material(new Color(1f, 0.2f, 0.13f, 1f)), attributes);
         missileModel = builder.createBox(0.22f, 0.22f, 1.35f,
-            material(new Color(0.95f, 0.88f, 0.66f)), attributes);
+            material(new Color(0.95f, 0.88f, 0.66f, 1f)), attributes);
     }
 
     private Material material(Color color) {
