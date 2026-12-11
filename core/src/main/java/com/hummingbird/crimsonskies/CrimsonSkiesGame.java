@@ -35,6 +35,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
     private final Vector3 forward = new Vector3();
     private final Matrix4 aircraftRotation = new Matrix4();
+    private final Matrix4 inverseAircraftRotation = new Matrix4();
+    private final Vector3 localAir = new Vector3();
     private final Vector3 cameraOffset = new Vector3();
     private final Vector3 cameraLook = new Vector3();
     private final Vector3 cameraUp = new Vector3();
@@ -54,6 +56,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private Model playerWing;
     private Model playerTail;
     private Model playerFin;
+    private Model playerElevon;
     private Model enemyBody;
     private Model enemyWing;
     private Model enemyTail;
@@ -112,6 +115,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             material(new Color(0.34f, 0.48f, 0.58f, 1f)), attributes);
         playerFin = builder.createBox(0.14f, 0.95f, 0.72f,
             material(new Color(0.78f, 0.22f, 0.16f, 1f)), attributes);
+        playerElevon = builder.createBox(1.35f, 0.10f, 0.58f,
+            material(new Color(0.48f, 0.61f, 0.68f, 1f)), attributes);
 
         enemyBody = builder.createBox(0.92f, 0.62f, 4.4f,
             material(new Color(0.68f, 0.22f, 0.18f, 1f)), attributes);
@@ -204,6 +209,12 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         // Q/E continuously roll the aircraft, including inverted and beyond-90° flight.
         player.pitch += pitchInput * 58f * authority * delta;
         player.roll += -rollInput * 125f * authority * delta;
+        // Delta-wing elevons: symmetric movement controls pitch; differential
+        // movement adds roll. Animate with a small actuator response lag.
+        float pitchElevon = pitchInput * 17f;
+        float rollElevon = rollInput * 13f;
+        player.leftElevonDeflection = MathUtils.lerp(player.leftElevonDeflection, pitchElevon + rollElevon, Math.min(1f, delta * 12f));
+        player.rightElevonDeflection = MathUtils.lerp(player.rightElevonDeflection, pitchElevon - rollElevon, Math.min(1f, delta * 12f));
         float bankTurn = MathUtils.sin(-player.roll * MathUtils.degreesToRadians) * 32f;
         player.yaw += (yawInput * 48f + bankTurn) * authority * delta;
         if (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)) throttle = Math.min(112f, throttle + 30f * delta);
@@ -217,17 +228,32 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         playerVelocity.mulAdd(forward, MathUtils.clamp((throttle - forwardSpeed) * 0.72f, -16f, 24f) * delta);
         airVelocity.set(playerVelocity).sub(wind);
         float airspeed = airVelocity.len();
-        playerVelocity.mulAdd(airVelocity, -0.00042f * airspeed * delta);
 
-        // Do not snap velocity to the nose: momentum is preserved. Lift and
-        // thrust change the flight path over time, like a lightweight space/flight sim.
+        // Compact arcade flight model inspired by 6-DoF FDM architecture:
+        // evaluate relative airflow in body axes, then apply lift and drag.
         player.getOrientation(aircraftRotation);
         right.set(Vector3.X).rot(aircraftRotation).nor();
+        inverseAircraftRotation.set(aircraftRotation).inv();
+        localAir.set(airVelocity).rot(inverseAircraftRotation);
+        float forwardAir = -localAir.z;
+        float angleOfAttack = MathUtils.atan2(localAir.y, Math.max(1f, forwardAir));
+        float liftCoefficient = MathUtils.clamp((angleOfAttack + 0.075f) * 4f, -1.25f, 1.35f);
+        stalled = speed < 25f || Math.abs(angleOfAttack) > 0.34f;
+        if (stalled) liftCoefficient *= 0.28f;
+
+        // Lift is perpendicular to relative wind and follows the aircraft's
+        // wing plane, including inverted flight and sustained rolls.
         liftDirection.set(Vector3.Y).rot(aircraftRotation).nor();
-        float liftFactor = stalled ? 0.12f : MathUtils.clamp((speed - 18f) / 30f, 0.25f, 1f);
-        playerVelocity.mulAdd(liftDirection, airspeed * airspeed * 0.0042f * liftFactor * delta);
+        Vector3 airflowDirection = new Vector3(airVelocity).nor();
+        liftDirection.mulAdd(airflowDirection, -liftDirection.dot(airflowDirection));
+        if (liftDirection.len2() > 0.0001f) liftDirection.nor();
+        playerVelocity.mulAdd(liftDirection, airspeed * airspeed * 0.012f * liftCoefficient * delta);
+
+        float drag = 0.00018f * airspeed * airspeed
+            + 0.000025f * airspeed * airspeed * liftCoefficient * liftCoefficient;
+        playerVelocity.mulAdd(airVelocity, -drag / Math.max(1f, airspeed) * delta);
         playerVelocity.y -= 9.8f * delta;
-        playerVelocity.mulAdd(right, -playerVelocity.dot(right) * Math.min(1f, delta * 0.65f));
+        playerVelocity.mulAdd(right, -playerVelocity.dot(right) * Math.min(1f, delta * 0.85f));
         speed = playerVelocity.len();
         player.position.mulAdd(playerVelocity, delta);
         if (player.position.y < 3f) { player.position.y = 3f; if (playerVelocity.y < -8f) playerHealth = Math.max(0f, playerHealth - 24f * delta); playerVelocity.y = Math.max(0f, playerVelocity.y); }
@@ -465,6 +491,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         playerWing.dispose();
         playerTail.dispose();
         playerFin.dispose();
+        playerElevon.dispose();
         enemyBody.dispose();
         enemyWing.dispose();
         enemyTail.dispose();
@@ -482,7 +509,11 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         final ModelInstance wingRight;
         final ModelInstance tail;
         final ModelInstance fin;
+        final ModelInstance leftElevonModel;
+        final ModelInstance rightElevonModel;
         final boolean hostile;
+        float leftElevonDeflection;
+        float rightElevonDeflection;
         float yaw;
         float pitch;
         float roll;
@@ -495,6 +526,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             wingRight = new ModelInstance(hostile ? enemyWing : playerWing);
             tail = new ModelInstance(hostile ? enemyTail : playerTail);
             fin = new ModelInstance(hostile ? enemyFin : playerFin);
+            leftElevonModel = hostile ? null : new ModelInstance(playerElevon);
+            rightElevonModel = hostile ? null : new ModelInstance(playerElevon);
         }
 
         void getOrientation(Matrix4 out) {
@@ -519,6 +552,14 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             batch.render(wingRight, environment);
             batch.render(tail, environment);
             batch.render(fin, environment);
+            if (!hostile) {
+                setPart(leftElevonModel, -1.18f, -0.08f, 0.78f);
+                leftElevonModel.transform.rotate(Vector3.Y, 24f).rotate(Vector3.X, leftElevonDeflection);
+                setPart(rightElevonModel, 1.18f, -0.08f, 0.78f);
+                rightElevonModel.transform.rotate(Vector3.Y, -24f).rotate(Vector3.X, rightElevonDeflection);
+                batch.render(leftElevonModel, environment);
+                batch.render(rightElevonModel, environment);
+            }
         }
 
         private void setPart(ModelInstance part, float x, float y, float z) {
