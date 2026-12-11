@@ -339,27 +339,29 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
     private void updateCamera() {
         player.getForward(forward);
-        // Use the aircraft's complete attitude for both camera position and horizon.
-        // This keeps the chase camera attached during pitch, yaw and roll.
-        // Camera is rigidly attached to the aircraft's local frame.
-        // Chase view sits directly aft; it inherits pitch, yaw and roll.
-        cameraOffset.set(0f, cockpitView ? 0.35f : 2.8f, cockpitView ? 2.4f : 14f)
-            .rotate(Vector3.Y, player.yaw)
-            .rotate(Vector3.X, player.pitch)
-            .rotate(Vector3.Z, player.roll);
-        camera.up.set(Vector3.Y)
-            .rotate(Vector3.Y, player.yaw)
-            .rotate(Vector3.X, player.pitch)
-            .rotate(Vector3.Z, player.roll).nor();
+
+        // Build a stable aircraft-relative basis. Camera position and horizon
+        // follow the plane's actual heading, pitch and bank through full rolls.
+        right.set(forward).crs(Vector3.Y);
+        if (right.len2() < 0.0001f) right.set(1f, 0f, 0f);
+        right.nor();
+        Vector3 aircraftUp = new Vector3(right).crs(forward).nor();
+        aircraftUp.rotate(forward, -player.roll).nor();
 
         if (cockpitView) {
-            camera.position.set(player.position).sub(cameraOffset);
+            camera.position.set(player.position)
+                .mulAdd(forward, 2.4f)
+                .mulAdd(aircraftUp, 0.35f);
             camera.direction.set(forward).nor();
         } else {
-            camera.position.set(player.position).add(cameraOffset);
-            Vector3 lookAt = new Vector3(player.position).mulAdd(forward, 18f);
+            // Fixed trailing view: remain aft of the tail, not offset from world north.
+            camera.position.set(player.position)
+                .mulAdd(forward, -14f)
+                .mulAdd(aircraftUp, 3.8f);
+            Vector3 lookAt = new Vector3(player.position).mulAdd(forward, 22f);
             camera.direction.set(lookAt).sub(camera.position).nor();
         }
+        camera.up.set(aircraftUp);
         camera.fieldOfView = 67f;
         camera.viewportWidth = Gdx.graphics.getWidth();
         camera.viewportHeight = Gdx.graphics.getHeight();
