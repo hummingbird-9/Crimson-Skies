@@ -196,10 +196,12 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         float yawInput = axis(Input.Keys.D, Input.Keys.A);
         float rollInput = axis(Input.Keys.E, Input.Keys.Q);
         float authority = MathUtils.clamp(speed / 48f, 0.45f, 1.25f);
-        player.pitch = MathUtils.clamp(player.pitch + pitchInput * 58f * authority * delta, -68f, 68f);
-        player.roll = MathUtils.lerp(player.roll, -rollInput * 72f, Math.min(1f, delta * 4.5f));
-        float bankTurn = MathUtils.sin(-player.roll * MathUtils.degreesToRadians) * 24f;
-        player.yaw += (yawInput * 54f + bankTurn) * authority * delta;
+        // Full 3-axis attitude control: no artificial pitch or roll stops.
+        // Q/E continuously roll the aircraft, including inverted and beyond-90° flight.
+        player.pitch += pitchInput * 58f * authority * delta;
+        player.roll += -rollInput * 125f * authority * delta;
+        float bankTurn = MathUtils.sin(-player.roll * MathUtils.degreesToRadians) * 32f;
+        player.yaw += (yawInput * 48f + bankTurn) * authority * delta;
         if (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)) throttle = Math.min(112f, throttle + 30f * delta);
         else if (Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT) || Gdx.input.isKeyPressed(Input.Keys.CONTROL_RIGHT)) throttle = Math.max(12f, throttle - 30f * delta);
 
@@ -213,15 +215,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         float airspeed = airVelocity.len();
         playerVelocity.mulAdd(airVelocity, -0.00042f * airspeed * delta);
 
-        // Let the flight path follow the aircraft's nose instead of allowing
-        // the velocity vector to remain pointed vertically or sideways.
-        airVelocity.set(playerVelocity).sub(wind);
-        float steeredAirspeed = airVelocity.len();
-        if (steeredAirspeed > 0.001f) {
-            airVelocity.nor().lerp(forward, Math.min(1f, delta * (1.8f + authority * 2.2f)))
-                .nor().scl(steeredAirspeed);
-            playerVelocity.set(airVelocity).add(wind);
-        }
+        // Do not snap velocity to the nose: momentum is preserved. Lift and
+        // thrust change the flight path over time, like a lightweight space/flight sim.
         right.set(forward).crs(Vector3.Y).nor();
         liftDirection.set(right).crs(forward).nor().rotate(forward, player.roll);
         float liftFactor = stalled ? 0.12f : MathUtils.clamp((speed - 18f) / 30f, 0.25f, 1f);
@@ -346,7 +341,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         player.getForward(forward);
         // Use the aircraft's complete attitude for both camera position and horizon.
         // This keeps the chase camera attached during pitch, yaw and roll.
-        cameraOffset.set(0f, cockpitView ? 0.48f : 7.5f, cockpitView ? -3.1f : 17f)
+        // Camera is rigidly attached to the aircraft's local frame.
+        // Chase view sits directly aft; it inherits pitch, yaw and roll.
+        cameraOffset.set(0f, cockpitView ? 0.35f : 2.8f, cockpitView ? 2.4f : 14f)
             .rotate(Vector3.Y, player.yaw)
             .rotate(Vector3.X, player.pitch)
             .rotate(Vector3.Z, player.roll);
@@ -360,7 +357,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             camera.direction.set(forward).nor();
         } else {
             camera.position.set(player.position).add(cameraOffset);
-            Vector3 lookAt = new Vector3(player.position).mulAdd(forward, 10f);
+            Vector3 lookAt = new Vector3(player.position).mulAdd(forward, 18f);
             camera.direction.set(lookAt).sub(camera.position).nor();
         }
         camera.fieldOfView = 67f;
