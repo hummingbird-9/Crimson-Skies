@@ -24,27 +24,27 @@ An original 3D arcade flight-combat game built in Java with libGDX. The project 
 
 ## Build
 
-Requires JDK 17 or newer and Gradle 9.9.3 (or generate a wrapper with `gradle wrapper --gradle-version 9.9.3`).
+Requires JDK 17 or newer. The included Gradle wrapper downloads the pinned Gradle version automatically.
 
 Run the desktop build:
 
 ```sh
-gradle :desktop:run
+./gradlew :desktop:run
 ```
 
 Build the browser WebAssembly GC target:
 
 ```sh
-gradle :web:gdx_teavm_web_wasm_build
+./gradlew :web:gdx_teavm_web_wasm_build
 ```
 
 Build the JavaScript browser target as a compatibility option:
 
 ```sh
-gradle :web:gdx_teavm_web_js_build
+./gradlew :web:gdx_teavm_web_js_build
 ```
 
-To run the web development server, use the corresponding `gdx_teavm_web_wasm_run` or `gdx_teavm_web_js_run` task. If a task name differs in a future plugin release, list the generated tasks with `gradle :web:tasks --all`.
+To run the web development server, use the corresponding `gdx_teavm_web_wasm_run` or `gdx_teavm_web_js_run` task. If a task name differs in a future plugin release, list the generated tasks with `./gradlew :web:tasks --all`.
 
 The browser build needs a browser with WebGL 2 and WebAssembly GC support. The JavaScript target is included as a fallback for browsers that do not support the Wasm GC runtime.
 
