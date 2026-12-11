@@ -212,6 +212,16 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         airVelocity.set(playerVelocity).sub(wind);
         float airspeed = airVelocity.len();
         playerVelocity.mulAdd(airVelocity, -0.00042f * airspeed * delta);
+
+        // Let the flight path follow the aircraft's nose instead of allowing
+        // the velocity vector to remain pointed vertically or sideways.
+        airVelocity.set(playerVelocity).sub(wind);
+        float steeredAirspeed = airVelocity.len();
+        if (steeredAirspeed > 0.001f) {
+            airVelocity.nor().lerp(forward, Math.min(1f, delta * (1.8f + authority * 2.2f)))
+                .nor().scl(steeredAirspeed);
+            playerVelocity.set(airVelocity).add(wind);
+        }
         right.set(forward).crs(Vector3.Y).nor();
         liftDirection.set(right).crs(forward).nor().rotate(forward, player.roll);
         float liftFactor = stalled ? 0.12f : MathUtils.clamp((speed - 18f) / 30f, 0.25f, 1f);
@@ -334,16 +344,24 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
     private void updateCamera() {
         player.getForward(forward);
+        // Use the aircraft's complete attitude for both camera position and horizon.
+        // This keeps the chase camera attached during pitch, yaw and roll.
+        cameraOffset.set(0f, cockpitView ? 0.48f : 7.5f, cockpitView ? -3.1f : 17f)
+            .rotate(Vector3.Y, player.yaw)
+            .rotate(Vector3.X, player.pitch)
+            .rotate(Vector3.Z, player.roll);
+        camera.up.set(Vector3.Y)
+            .rotate(Vector3.Y, player.yaw)
+            .rotate(Vector3.X, player.pitch)
+            .rotate(Vector3.Z, player.roll).nor();
+
         if (cockpitView) {
-            camera.position.set(player.position).mulAdd(forward, 3.1f).add(0f, 0.48f, 0f);
+            camera.position.set(player.position).sub(cameraOffset);
             camera.direction.set(forward).nor();
-            camera.up.set(Vector3.Y).rotate(Vector3.Y, player.yaw).rotate(Vector3.Z, player.roll);
         } else {
-            float yaw = player.yaw * MathUtils.degreesToRadians;
-            cameraOffset.set(MathUtils.sin(yaw) * 17f, 7.5f, MathUtils.cos(yaw) * 17f);
             camera.position.set(player.position).add(cameraOffset);
-            camera.direction.set(forward).scl(0.28f).add(0f, -0.08f, 0f).nor();
-            camera.up.set(Vector3.Y);
+            Vector3 lookAt = new Vector3(player.position).mulAdd(forward, 10f);
+            camera.direction.set(lookAt).sub(camera.position).nor();
         }
         camera.fieldOfView = 67f;
         camera.viewportWidth = Gdx.graphics.getWidth();
