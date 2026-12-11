@@ -19,6 +19,7 @@ import com.badlogic.gdx.graphics.g3d.environment.DirectionalLight;
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.MathUtils;
+import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -33,7 +34,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private static final int STARTING_MISSILES = 6;
 
     private final Vector3 forward = new Vector3();
+    private final Matrix4 aircraftRotation = new Matrix4();
     private final Vector3 cameraOffset = new Vector3();
+    private final Vector3 cameraLook = new Vector3();
+    private final Vector3 cameraUp = new Vector3();
     private final Vector3 desired = new Vector3();
     private final Vector3 airVelocity = new Vector3(), wind = new Vector3(), liftDirection = new Vector3(), right = new Vector3();
     private final List<Enemy> enemies = new ArrayList<>();
@@ -217,8 +221,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
         // Do not snap velocity to the nose: momentum is preserved. Lift and
         // thrust change the flight path over time, like a lightweight space/flight sim.
-        right.set(forward).crs(Vector3.Y).nor();
-        liftDirection.set(right).crs(forward).nor().rotate(forward, player.roll);
+        player.getOrientation(aircraftRotation);
+        right.set(Vector3.X).rot(aircraftRotation).nor();
+        liftDirection.set(Vector3.Y).rot(aircraftRotation).nor();
         float liftFactor = stalled ? 0.12f : MathUtils.clamp((speed - 18f) / 30f, 0.25f, 1f);
         playerVelocity.mulAdd(liftDirection, airspeed * airspeed * 0.0042f * liftFactor * delta);
         playerVelocity.y -= 9.8f * delta;
@@ -338,30 +343,27 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     }
 
     private void updateCamera() {
-        player.getForward(forward);
-
-        // Build a stable aircraft-relative basis. Camera position and horizon
-        // follow the plane's actual heading, pitch and bank through full rolls.
-        right.set(forward).crs(Vector3.Y);
-        if (right.len2() < 0.0001f) right.set(1f, 0f, 0f);
-        right.nor();
-        Vector3 aircraftUp = new Vector3(right).crs(forward).nor();
-        aircraftUp.rotate(forward, -player.roll).nor();
+        // Use the exact same yaw/pitch/roll transform as the aircraft model.
+        // Transforming local camera axes avoids the world-up cross-product
+        // singularity when the aircraft points vertically during loops.
+        player.getOrientation(aircraftRotation);
 
         if (cockpitView) {
-            camera.position.set(player.position)
-                .mulAdd(forward, 2.4f)
-                .mulAdd(aircraftUp, 0.35f);
-            camera.direction.set(forward).nor();
+            cameraOffset.set(0f, 0.35f, -2.4f).rot(aircraftRotation);
+            camera.position.set(player.position).add(cameraOffset);
+            camera.direction.set(0f, 0f, -1f).rot(aircraftRotation).nor();
         } else {
-            // Fixed trailing view: remain aft of the tail, not offset from world north.
-            camera.position.set(player.position)
-                .mulAdd(forward, -14f)
-                .mulAdd(aircraftUp, 3.8f);
-            Vector3 lookAt = new Vector3(player.position).mulAdd(forward, 22f);
-            camera.direction.set(lookAt).sub(camera.position).nor();
+            // The chase camera is fixed in the aircraft's local frame:
+            // aft of the tail and slightly above the fuselage.
+            cameraOffset.set(0f, 3.8f, 14f).rot(aircraftRotation);
+            camera.position.set(player.position).add(cameraOffset);
+
+            cameraLook.set(0f, 0f, -22f).rot(aircraftRotation).add(player.position);
+            camera.direction.set(cameraLook).sub(camera.position).nor();
         }
-        camera.up.set(aircraftUp);
+
+        cameraUp.set(0f, 1f, 0f).rot(aircraftRotation).nor();
+        camera.up.set(cameraUp);
         camera.fieldOfView = 67f;
         camera.viewportWidth = Gdx.graphics.getWidth();
         camera.viewportHeight = Gdx.graphics.getHeight();
@@ -495,12 +497,13 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             fin = new ModelInstance(hostile ? enemyFin : playerFin);
         }
 
+        void getOrientation(Matrix4 out) {
+            out.idt().rotate(Vector3.Y, yaw).rotate(Vector3.X, pitch).rotate(Vector3.Z, roll);
+        }
+
         void getForward(Vector3 out) {
-            float yawRad = yaw * MathUtils.degreesToRadians;
-            float pitchRad = pitch * MathUtils.degreesToRadians;
-            out.set(MathUtils.sin(yawRad) * MathUtils.cos(pitchRad),
-                MathUtils.sin(pitchRad),
-                -MathUtils.cos(yawRad) * MathUtils.cos(pitchRad)).nor();
+            getOrientation(aircraftRotation);
+            out.set(0f, 0f, -1f).rot(aircraftRotation).nor();
         }
 
         void render(ModelBatch batch) {
