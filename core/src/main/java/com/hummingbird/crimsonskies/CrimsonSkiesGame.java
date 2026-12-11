@@ -490,8 +490,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             setPart(body, 0f, 0f, 0f);
             setPart(wing, -1.25f, 0f, 0.22f);
             setPart(wingRight, 1.25f, 0f, 0.22f);
-            wing.transform.rotate(Vector3.Y, -24f);
-            wingRight.transform.rotate(Vector3.Y, 24f);
+            wing.transform.rotate(Vector3.Y, 24f);
+            wingRight.transform.rotate(Vector3.Y, -24f);
             setPart(tail, 0f, 0f, 1.55f);
             setPart(fin, 0f, 0.42f, 1.5f);
             batch.render(body, environment);
