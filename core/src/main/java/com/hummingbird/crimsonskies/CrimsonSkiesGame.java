@@ -1,0 +1,501 @@
+package com.hummingbird.crimsonskies;
+
+import com.badlogic.gdx.ApplicationAdapter;
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.Input;
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.PerspectiveCamera;
+import com.badlogic.gdx.graphics.VertexAttributes;
+import com.badlogic.gdx.graphics.g2d.BitmapFont;
+import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g3d.Environment;
+import com.badlogic.gdx.graphics.g3d.Material;
+import com.badlogic.gdx.graphics.g3d.Model;
+import com.badlogic.gdx.graphics.g3d.ModelBatch;
+import com.badlogic.gdx.graphics.g3d.ModelInstance;
+import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
+import com.badlogic.gdx.graphics.environment.DirectionalLight;
+import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
+import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
+import com.badlogic.gdx.math.MathUtils;
+import com.badlogic.gdx.math.Vector3;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+
+/**
+ * First playable slice of Crimson Skies: a lightweight, procedural 3D dogfight.
+ * All geometry is generated at runtime so the first build has no external assets.
+ */
+public final class CrimsonSkiesGame extends ApplicationAdapter {
+    private static final float PLAYER_MAX_HEALTH = 100f;
+    private static final int STARTING_MISSILES = 6;
+
+    private final Vector3 forward = new Vector3();
+    private final Vector3 cameraOffset = new Vector3();
+    private final Vector3 desired = new Vector3();
+    private final List<Enemy> enemies = new ArrayList<>();
+    private final List<Projectile> projectiles = new ArrayList<>();
+
+    private PerspectiveCamera camera;
+    private ModelBatch modelBatch;
+    private SpriteBatch spriteBatch;
+    private ShapeRenderer shapes;
+    private BitmapFont font;
+    private Environment environment;
+
+    private Model playerBody;
+    private Model playerWing;
+    private Model playerTail;
+    private Model playerFin;
+    private Model enemyBody;
+    private Model enemyWing;
+    private Model enemyTail;
+    private Model enemyFin;
+    private Model ocean;
+    private Model playerBulletModel;
+    private Model enemyBulletModel;
+    private Model missileModel;
+
+    private Aircraft player;
+    private float playerHealth = PLAYER_MAX_HEALTH;
+    private float gunCooldown;
+    private float speed = 48f;
+    private int missiles = STARTING_MISSILES;
+    private int destroyed;
+    private boolean missionComplete;
+    private float missionTime;
+
+    @Override
+    public void create() {
+        Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
+        Gdx.gl.glClearColor(0.025f, 0.055f, 0.105f, 1f);
+
+        modelBatch = new ModelBatch();
+        spriteBatch = new SpriteBatch();
+        shapes = new ShapeRenderer();
+        font = new BitmapFont();
+        font.getData().setScale(1.05f);
+
+        camera = new PerspectiveCamera(67f, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+        camera.near = 0.1f;
+        camera.far = 1800f;
+
+        environment = new Environment();
+        environment.set(new ColorAttribute(ColorAttribute.AmbientLight, 0.72f, 0.76f, 0.84f, 1f));
+        environment.add(new DirectionalLight().set(0.95f, 0.92f, 0.84f, -0.5f, -1f, -0.35f));
+
+        buildModels();
+        startMission();
+    }
+
+    private void buildModels() {
+        ModelBuilder builder = new ModelBuilder();
+        long attributes = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal;
+
+        playerBody = builder.createBox(0.9f, 0.62f, 4.6f,
+            material(new Color(0.68f, 0.76f, 0.82f)), attributes);
+        playerWing = builder.createBox(5.3f, 0.13f, 1.25f,
+            material(new Color(0.34f, 0.48f, 0.58f)), attributes);
+        playerTail = builder.createBox(1.85f, 0.11f, 0.72f,
+            material(new Color(0.34f, 0.48f, 0.58f)), attributes);
+        playerFin = builder.createBox(0.14f, 0.95f, 0.72f,
+            material(new Color(0.78f, 0.22f, 0.16f)), attributes);
+
+        enemyBody = builder.createBox(0.92f, 0.62f, 4.4f,
+            material(new Color(0.68f, 0.22f, 0.18f)), attributes);
+        enemyWing = builder.createBox(4.9f, 0.14f, 1.2f,
+            material(new Color(0.34f, 0.13f, 0.16f)), attributes);
+        enemyTail = builder.createBox(1.75f, 0.12f, 0.7f,
+            material(new Color(0.34f, 0.13f, 0.16f)), attributes);
+        enemyFin = builder.createBox(0.14f, 0.9f, 0.7f,
+            material(new Color(0.88f, 0.48f, 0.16f)), attributes);
+
+        ocean = builder.createBox(2200f, 1f, 2200f,
+            material(new Color(0.035f, 0.17f, 0.23f)), attributes);
+        playerBulletModel = builder.createSphere(0.38f, 0.38f, 0.38f, 8, 8,
+            material(new Color(1f, 0.83f, 0.35f)), attributes);
+        enemyBulletModel = builder.createSphere(0.42f, 0.42f, 0.42f, 8, 8,
+            material(new Color(1f, 0.2f, 0.13f)), attributes);
+        missileModel = builder.createBox(0.22f, 0.22f, 1.35f,
+            material(new Color(0.95f, 0.88f, 0.66f)), attributes);
+    }
+
+    private Material material(Color color) {
+        return new Material(ColorAttribute.createDiffuse(color));
+    }
+
+    private void startMission() {
+        enemies.clear();
+        projectiles.clear();
+        player = new Aircraft(false, new Vector3(0f, 24f, 0f));
+        playerHealth = PLAYER_MAX_HEALTH;
+        speed = 48f;
+        missiles = STARTING_MISSILES;
+        destroyed = 0;
+        missionTime = 0f;
+        gunCooldown = 0f;
+        missionComplete = false;
+
+        addEnemy(-34f, 30f, -105f);
+        addEnemy(42f, 17f, -155f);
+        addEnemy(5f, 52f, -245f);
+    }
+
+    private void addEnemy(float x, float y, float z) {
+        enemies.add(new Enemy(new Vector3(x, y, z)));
+    }
+
+    @Override
+    public void render() {
+        float delta = Math.min(Gdx.graphics.getDeltaTime(), 1f / 30f);
+        if (!missionComplete && playerHealth > 0f) {
+            update(delta);
+        }
+
+        updateCamera();
+        Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
+
+        modelBatch.begin(camera);
+        modelBatch.render(new ModelInstance(ocean), environment);
+        player.render(modelBatch);
+        for (Enemy enemy : enemies) enemy.aircraft.render(modelBatch);
+        for (Projectile projectile : projectiles) {
+            projectile.instance.transform.setToTranslation(projectile.position);
+            if (projectile.target != null) {
+                Vector3 direction = new Vector3(projectile.velocity).nor();
+                float yaw = MathUtils.atan2(direction.x, -direction.z) * MathUtils.radiansToDegrees;
+                float pitch = MathUtils.asin(MathUtils.clamp(direction.y, -1f, 1f)) * MathUtils.radiansToDegrees;
+                projectile.instance.transform.rotate(Vector3.Y, yaw).rotate(Vector3.X, pitch);
+            }
+            modelBatch.render(projectile.instance, environment);
+        }
+        modelBatch.end();
+
+        drawHud();
+    }
+
+    private void update(float delta) {
+        missionTime += delta;
+        gunCooldown -= delta;
+
+        float pitchInput = axis(Input.Keys.W, Input.Keys.S);
+        float yawInput = axis(Input.Keys.D, Input.Keys.A);
+        float rollInput = axis(Input.Keys.E, Input.Keys.Q);
+
+        player.pitch = MathUtils.clamp(player.pitch + pitchInput * 72f * delta, -48f, 48f);
+        player.yaw += yawInput * 68f * delta;
+        player.roll = MathUtils.lerp(player.roll, -rollInput * 48f, Math.min(1f, delta * 5f));
+
+        if (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)) {
+            speed = Math.min(105f, speed + 38f * delta);
+        } else if (Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT) || Gdx.input.isKeyPressed(Input.Keys.CONTROL_RIGHT)) {
+            speed = Math.max(24f, speed - 38f * delta);
+        } else {
+            speed = MathUtils.lerp(speed, 48f, delta * 0.12f);
+        }
+
+        player.getForward(forward);
+        player.position.mulAdd(forward, speed * delta);
+        player.position.y = MathUtils.clamp(player.position.y, 5f, 150f);
+
+        if (Gdx.input.isKeyPressed(Input.Keys.SPACE) && gunCooldown <= 0f) {
+            fireGun();
+            gunCooldown = 0.115f;
+        }
+        if (Gdx.input.isKeyJustPressed(Input.Keys.M) && missiles > 0) {
+            fireMissile();
+        }
+
+        updateEnemies(delta);
+        updateProjectiles(delta);
+
+        if (enemies.isEmpty()) missionComplete = true;
+    }
+
+    private float axis(int positive, int negative) {
+        return (Gdx.input.isKeyPressed(positive) ? 1f : 0f)
+            - (Gdx.input.isKeyPressed(negative) ? 1f : 0f);
+    }
+
+    private void fireGun() {
+        player.getForward(forward);
+        Vector3 origin = new Vector3(player.position).mulAdd(forward, 3.3f);
+        projectiles.add(new Projectile(origin, new Vector3(forward).scl(175f), true, 16f, null));
+    }
+
+    private void fireMissile() {
+        Enemy target = findLockTarget();
+        if (target == null) return;
+        missiles--;
+        player.getForward(forward);
+        Vector3 origin = new Vector3(player.position).mulAdd(forward, 4f);
+        projectiles.add(new Projectile(origin, new Vector3(forward).scl(70f), true, 120f, target));
+    }
+
+    private Enemy findLockTarget() {
+        player.getForward(forward);
+        Enemy best = null;
+        float bestDistance = 72f;
+        for (Enemy enemy : enemies) {
+            Vector3 toTarget = new Vector3(enemy.aircraft.position).sub(player.position);
+            float distance = toTarget.len();
+            if (distance < bestDistance && toTarget.nor().dot(forward) > 0.72f) {
+                best = enemy;
+                bestDistance = distance;
+            }
+        }
+        return best;
+    }
+
+    private void updateEnemies(float delta) {
+        for (Enemy enemy : enemies) {
+            Vector3 toPlayer = new Vector3(player.position).sub(enemy.aircraft.position);
+            float distance = toPlayer.len();
+            if (distance > 0.001f) {
+                toPlayer.scl(1f / distance);
+                Vector3 lateral = new Vector3(toPlayer).crs(Vector3.Y).nor();
+                desired.set(toPlayer).mulAdd(lateral, 0.24f).nor();
+                enemy.aircraft.position.mulAdd(desired, 22f * delta);
+                enemy.aircraft.yaw = MathUtils.atan2(desired.x, -desired.z) * MathUtils.radiansToDegrees;
+                enemy.aircraft.pitch = MathUtils.asin(MathUtils.clamp(desired.y, -1f, 1f)) * MathUtils.radiansToDegrees;
+                enemy.aircraft.roll = MathUtils.lerp(enemy.aircraft.roll, -18f, delta * 2f);
+            }
+
+            enemy.fireTimer -= delta;
+            if (distance < 115f && enemy.fireTimer <= 0f) {
+                Vector3 shotDirection = new Vector3(player.position).sub(enemy.aircraft.position).nor();
+                Vector3 origin = new Vector3(enemy.aircraft.position).mulAdd(shotDirection, 3.5f);
+                projectiles.add(new Projectile(origin, shotDirection.scl(62f), false, 10f, null));
+                enemy.fireTimer = 1.45f + MathUtils.random(0.45f);
+            }
+        }
+    }
+
+    private void updateProjectiles(float delta) {
+        Iterator<Projectile> iterator = projectiles.iterator();
+        while (iterator.hasNext()) {
+            Projectile projectile = iterator.next();
+            projectile.life -= delta;
+
+            if (projectile.target != null && enemies.contains(projectile.target)) {
+                Vector3 homing = new Vector3(projectile.target.aircraft.position).sub(projectile.position).nor();
+                projectile.velocity.lerp(homing.scl(88f), Math.min(1f, delta * 3.8f));
+                projectile.velocity.nor().scl(88f);
+            }
+
+            projectile.position.mulAdd(projectile.velocity, delta);
+            boolean remove = projectile.life <= 0f;
+
+            if (projectile.playerOwned) {
+                for (Enemy enemy : enemies) {
+                    if (projectile.position.dst2(enemy.aircraft.position) < 13f) {
+                        enemy.health -= projectile.damage;
+                        remove = true;
+                        break;
+                    }
+                }
+            } else if (projectile.position.dst2(player.position) < 12f) {
+                playerHealth = Math.max(0f, playerHealth - projectile.damage);
+                remove = true;
+            }
+
+            if (remove) iterator.remove();
+        }
+
+        Iterator<Enemy> enemyIterator = enemies.iterator();
+        while (enemyIterator.hasNext()) {
+            Enemy enemy = enemyIterator.next();
+            if (enemy.health <= 0f) {
+                enemyIterator.remove();
+                destroyed++;
+            }
+        }
+    }
+
+    private void updateCamera() {
+        float yaw = player.yaw * MathUtils.degreesToRadians;
+        cameraOffset.set(MathUtils.sin(yaw) * 17f, 7.5f, MathUtils.cos(yaw) * 17f);
+        camera.position.set(player.position).add(cameraOffset);
+        player.getForward(forward);
+        camera.direction.set(forward).scl(0.28f).add(0f, -0.08f, 0f).nor();
+        camera.up.set(Vector3.Y);
+        camera.fieldOfView = 67f;
+        camera.viewportWidth = Gdx.graphics.getWidth();
+        camera.viewportHeight = Gdx.graphics.getHeight();
+        camera.update();
+    }
+
+    private void drawHud() {
+        float width = Gdx.graphics.getWidth();
+        float height = Gdx.graphics.getHeight();
+
+        spriteBatch.setProjectionMatrix(cameraProjection(width, height));
+        spriteBatch.begin();
+        font.setColor(Color.WHITE);
+        font.draw(spriteBatch, "CRIMSON SKIES  /  OPERATION FIRST LIGHT", 22f, height - 24f);
+        font.setColor(new Color(0.65f, 0.86f, 0.96f, 1f));
+        font.draw(spriteBatch, "DESTROY HOSTILE FIGHTERS   " + destroyed + " / 3", 22f, height - 49f);
+        font.draw(spriteBatch, "GUNS  READY       MISSILES  " + missiles, 22f, height - 73f);
+        font.draw(spriteBatch, "SPEED  " + (int)speed + "       ALT  " + (int)player.position.y, 22f, 28f);
+        font.draw(spriteBatch, "W/S pitch   A/D yaw   Q/E roll   SHIFT/CTRL throttle", 22f, 52f);
+        font.draw(spriteBatch, "SPACE guns   M lock-on missile", 22f, 76f);
+
+        if (missionComplete) {
+            font.setColor(new Color(0.45f, 1f, 0.72f, 1f));
+            font.getData().setScale(2f);
+            font.draw(spriteBatch, "MISSION COMPLETE", width * 0.5f - 115f, height * 0.58f);
+            font.getData().setScale(1.05f);
+            font.setColor(Color.WHITE);
+            font.draw(spriteBatch, "All hostile fighters eliminated  |  Press R to fly again", width * 0.5f - 190f, height * 0.52f);
+        } else if (playerHealth <= 0f) {
+            font.setColor(new Color(1f, 0.35f, 0.28f, 1f));
+            font.getData().setScale(2f);
+            font.draw(spriteBatch, "AIRCRAFT LOST", width * 0.5f - 100f, height * 0.58f);
+            font.getData().setScale(1.05f);
+            font.setColor(Color.WHITE);
+            font.draw(spriteBatch, "Press R to restart the mission", width * 0.5f - 120f, height * 0.52f);
+        }
+        spriteBatch.end();
+
+        shapes.setProjectionMatrix(cameraProjection(width, height));
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        shapes.setColor(new Color(0.12f, 0.16f, 0.2f, 0.9f));
+        shapes.rect(22f, height - 101f, 180f, 9f);
+        shapes.setColor(playerHealth > 30f ? new Color(0.2f, 0.85f, 0.65f, 1f) : new Color(1f, 0.28f, 0.2f, 1f));
+        shapes.rect(22f, height - 101f, 180f * (playerHealth / PLAYER_MAX_HEALTH), 9f);
+        shapes.end();
+
+        shapes.begin(ShapeRenderer.ShapeType.Line);
+        shapes.setColor(new Color(0.4f, 0.9f, 1f, 0.9f));
+        float cx = width * 0.5f;
+        float cy = height * 0.5f;
+        shapes.line(cx - 12f, cy, cx - 4f, cy);
+        shapes.line(cx + 4f, cy, cx + 12f, cy);
+        shapes.line(cx, cy - 12f, cx, cy - 4f);
+        shapes.line(cx, cy + 4f, cx, cy + 12f);
+        shapes.circle(width - 82f, 82f, 54f, 32);
+        for (Enemy enemy : enemies) {
+            float dx = MathUtils.clamp((enemy.aircraft.position.x - player.position.x) * 0.55f, -44f, 44f);
+            float dz = MathUtils.clamp((enemy.aircraft.position.z - player.position.z) * 0.55f, -44f, 44f);
+            shapes.setColor(new Color(1f, 0.3f, 0.2f, 1f));
+            shapes.circle(width - 82f + dx, 82f + dz, 3.5f, 8);
+        }
+        shapes.end();
+
+        if (Gdx.input.isKeyJustPressed(Input.Keys.R) && (missionComplete || playerHealth <= 0f)) {
+            startMission();
+        }
+    }
+
+    private com.badlogic.gdx.math.Matrix4 cameraProjection(float width, float height) {
+        return new com.badlogic.gdx.math.Matrix4().setToOrtho2D(0f, 0f, width, height);
+    }
+
+    @Override
+    public void resize(int width, int height) {
+        if (camera != null && height > 0) {
+            camera.viewportWidth = width;
+            camera.viewportHeight = height;
+            camera.update();
+        }
+    }
+
+    @Override
+    public void dispose() {
+        modelBatch.dispose();
+        spriteBatch.dispose();
+        shapes.dispose();
+        font.dispose();
+        playerBody.dispose();
+        playerWing.dispose();
+        playerTail.dispose();
+        playerFin.dispose();
+        enemyBody.dispose();
+        enemyWing.dispose();
+        enemyTail.dispose();
+        enemyFin.dispose();
+        ocean.dispose();
+        playerBulletModel.dispose();
+        enemyBulletModel.dispose();
+        missileModel.dispose();
+    }
+
+    private final class Aircraft {
+        final Vector3 position;
+        final ModelInstance body;
+        final ModelInstance wing;
+        final ModelInstance tail;
+        final ModelInstance fin;
+        final boolean hostile;
+        float yaw;
+        float pitch;
+        float roll;
+
+        Aircraft(boolean hostile, Vector3 position) {
+            this.hostile = hostile;
+            this.position = new Vector3(position);
+            body = new ModelInstance(hostile ? enemyBody : playerBody);
+            wing = new ModelInstance(hostile ? enemyWing : playerWing);
+            tail = new ModelInstance(hostile ? enemyTail : playerTail);
+            fin = new ModelInstance(hostile ? enemyFin : playerFin);
+        }
+
+        void getForward(Vector3 out) {
+            float yawRad = yaw * MathUtils.degreesToRadians;
+            float pitchRad = pitch * MathUtils.degreesToRadians;
+            out.set(MathUtils.sin(yawRad) * MathUtils.cos(pitchRad),
+                MathUtils.sin(pitchRad),
+                -MathUtils.cos(yawRad) * MathUtils.cos(pitchRad)).nor();
+        }
+
+        void render(ModelBatch batch) {
+            setPart(body, 0f, 0f, 0f);
+            setPart(wing, 0f, 0f, 0.1f);
+            setPart(tail, 0f, 0f, 1.55f);
+            setPart(fin, 0f, 0.42f, 1.5f);
+            batch.render(body, environment);
+            batch.render(wing, environment);
+            batch.render(tail, environment);
+            batch.render(fin, environment);
+        }
+
+        private void setPart(ModelInstance part, float x, float y, float z) {
+            part.transform.setToTranslation(position)
+                .rotate(Vector3.Y, yaw)
+                .rotate(Vector3.X, pitch)
+                .rotate(Vector3.Z, roll)
+                .translate(x, y, z);
+        }
+    }
+
+    private final class Enemy {
+        final Aircraft aircraft;
+        float health = 100f;
+        float fireTimer = 0.8f + MathUtils.random(0.8f);
+
+        Enemy(Vector3 position) {
+            aircraft = new Aircraft(true, position);
+        }
+    }
+
+    private final class Projectile {
+        final Vector3 position;
+        final Vector3 velocity;
+        final boolean playerOwned;
+        final float damage;
+        final Enemy target;
+        final ModelInstance instance;
+        float life = 4.5f;
+
+        Projectile(Vector3 position, Vector3 velocity, boolean playerOwned, float damage, Enemy target) {
+            this.position = new Vector3(position);
+            this.velocity = new Vector3(velocity);
+            this.playerOwned = playerOwned;
+            this.damage = damage;
+            this.target = target;
+            instance = new ModelInstance(target != null ? missileModel : (playerOwned ? playerBulletModel : enemyBulletModel));
+        }
+    }
+}
