@@ -357,7 +357,6 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         float estimatedLiftG = Math.abs(liftCoefficient) * airspeed * airspeed * 0.012f / 9.81f;
         float acceleratedStallSpeed = 15f * (float)Math.sqrt(Math.max(1f, estimatedLiftG))
             / player.stats.stability;
-        float angleOfAttackDegrees = Math.abs(effectiveAngleOfAttack) * MathUtils.radiansToDegrees;
         float lowSpeedStall = MathUtils.clamp((acceleratedStallSpeed - airspeed) / 11f, 0f, 1f);
         float highAngleStall = MathUtils.clamp((Math.max(0f, effectiveAngleOfAttack) * MathUtils.radiansToDegrees - 48f) / 18f, 0f, 1f)
             * MathUtils.clamp((52f - airspeed) / 18f, 0f, 1f);
@@ -413,18 +412,6 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         updateEnemies(delta);
         updateMissileLock(delta);
         updateProjectiles(delta);
-    }
-
-    private void spawnEnemyNearPlayer() {
-        player.getOrientation(aircraftRotation);
-        player.getForward(forward);
-        right.set(Vector3.X).rot(aircraftRotation).nor();
-        float distance = MathUtils.random(180f, 260f);
-        float lateral = MathUtils.random(-135f, 135f);
-        float altitude = MathUtils.random(-22f, 42f);
-        desired.set(player.position).mulAdd(forward, distance).mulAdd(right, lateral);
-        desired.y = MathUtils.clamp(player.position.y + altitude, 18f, 150f);
-        addEnemy(desired.x, desired.y, desired.z);
     }
 
     private void respawnEnemy(Enemy enemy) {
@@ -596,7 +583,6 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             float estimatedLiftG = Math.abs(liftCoefficient) * airspeed * airspeed * 0.012f / 9.81f;
             float acceleratedStallSpeed = 15f * (float)Math.sqrt(Math.max(1f, estimatedLiftG))
                 / aircraft.stats.stability;
-            float aoaDegrees = Math.abs(effectiveAngleOfAttack) * MathUtils.radiansToDegrees;
             float lowSpeedStall = MathUtils.clamp((acceleratedStallSpeed - airspeed) / 11f, 0f, 1f);
             float highAngleStall = MathUtils.clamp((Math.max(0f, effectiveAngleOfAttack) * MathUtils.radiansToDegrees - 48f) / 18f, 0f, 1f)
                 * MathUtils.clamp((52f - airspeed) / 18f, 0f, 1f);
