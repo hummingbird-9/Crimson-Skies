@@ -130,6 +130,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private Enemy selectedTarget;
     private Enemy missileLockTarget;
     private float missileLockTimer;
+    private float weaponMessageTimer;
+    private String weaponMessage = "";
     private float missionTime;
     private int enemySerial;
 
@@ -240,6 +242,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         selectedTarget = null;
         missileLockTarget = null;
         missileLockTimer = 0f;
+        weaponMessageTimer = 0f;
+        weaponMessage = "";
         missiles = STARTING_MISSILES;
         destroyed = 0;
         score = 0;
@@ -308,6 +312,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private void update(float delta) {
         missionTime += delta;
         gunCooldown -= delta;
+        weaponMessageTimer = Math.max(0f, weaponMessageTimer - delta);
         int requestedAircraft = -1;
         if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_1)) requestedAircraft = 0;
         else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_2)) requestedAircraft = 1;
@@ -329,7 +334,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         float rollInput = axis(Input.Keys.D, Input.Keys.A);
         float yawInput = axis(Input.Keys.E, Input.Keys.Q);
         if (Gdx.input.isKeyJustPressed(Input.Keys.P)) autopilot = !autopilot;
-        if (Gdx.input.isKeyJustPressed(Input.Keys.B)) missiles = STARTING_MISSILES;
+        if (Gdx.input.isKeyJustPressed(Input.Keys.B)) {
+            missiles = STARTING_MISSILES;
+            showWeaponMessage("MISSILES REARMED");
+        }
         if (Gdx.input.isKeyJustPressed(Input.Keys.TAB)) cycleTarget();
         if (Gdx.input.isKeyJustPressed(Input.Keys.M)) radarScaleIndex = (radarScaleIndex + 1) % 3;
         if (autopilot) {
@@ -437,7 +445,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             if (playerVelocity.y > 0f) playerVelocity.y = 0f;
         }
         if (Gdx.input.isKeyPressed(Input.Keys.X) && gunCooldown <= 0f) { fireGun(); gunCooldown = 0.095f; }
-        if (Gdx.input.isKeyJustPressed(Input.Keys.Z) && missiles > 0) fireMissile();
+        if (Gdx.input.isKeyJustPressed(Input.Keys.Z)) {
+            if (missiles > 0) fireMissile();
+            else showWeaponMessage("NO MISSILES  /  PRESS B TO REARM");
+        }
         if (Gdx.input.isKeyJustPressed(Input.Keys.C)) {
             cameraMode = (cameraMode + 1) % 3;
             cameraInitialized = false;
@@ -493,12 +504,21 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
     private void fireMissile() {
         Enemy target = findLockTarget();
-        if (target == null) return;
+        if (target == null) {
+            showWeaponMessage("NO LOCK  /  KEEP THE TARGET CENTERED");
+            return;
+        }
         missiles--;
         player.getForward(forward);
         Vector3 origin = new Vector3(player.position).mulAdd(forward, 4f);
         Vector3 launchVelocity = new Vector3(forward).scl(104f).mulAdd(playerVelocity, 0.78f);
         projectiles.add(new Projectile(origin, launchVelocity, true, 58f * player.stats.airToAir, target));
+        showWeaponMessage("MISSILE AWAY");
+    }
+
+    private void showWeaponMessage(String message) {
+        weaponMessage = message;
+        weaponMessageTimer = 1.6f;
     }
 
     private Enemy selectedTarget() {
@@ -864,7 +884,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         font.draw(spriteBatch, "W/S PITCH    A/D ROLL    Q/E YAW    SHIFT/CTRL THROTTLE    1-8 AIRCRAFT    R RESET", 22f, 49f);
         font.setColor(locked ? new Color(0.35f, 1f, 0.7f, 1f)
             : (stalled ? new Color(1f, 0.45f, 0.28f, 1f) : new Color(0.65f, 0.86f, 0.96f, 1f)));
-        if (stalled) {
+        if (weaponMessageTimer > 0f) {
+            font.setColor(new Color(1f, 0.86f, 0.42f, 1f));
+            font.draw(spriteBatch, weaponMessage, 22f, 76f);
+        } else if (stalled) {
             font.draw(spriteBatch, "STALL WARNING  /  EASE THE NOSE DOWN AND RECOVER AIRSPEED", 22f, 76f);
         } else if (target == null) {
             font.draw(spriteBatch, "NO HOSTILE CONTACTS  /  SCANNING", 22f, 76f);
