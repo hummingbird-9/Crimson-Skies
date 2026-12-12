@@ -98,6 +98,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
     private Aircraft player;
     private float playerHealth = PLAYER_MAX_HEALTH;
+    private float playerMaxHealth = PLAYER_MAX_HEALTH;
+    private int playerAircraftIndex;
     private float gunCooldown;
     private final Vector3 playerVelocity = new Vector3(0f, 0f, -48f);
     private float speed = 48f;
@@ -170,8 +172,12 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private void startSandbox() {
         enemies.clear();
         projectiles.clear();
-        player = new Aircraft(false, new Vector3(0f, 24f, 0f), playerAircraftAsset, 0.48f, AircraftStats.F16);
-        playerHealth = PLAYER_MAX_HEALTH;
+        SceneAsset[] playerModels = { playerAircraftAsset, rafaleAircraftAsset, gripenAircraftAsset, su27AircraftAsset };
+        AircraftStats[] playerStats = { AircraftStats.F16, AircraftStats.RAFALE, AircraftStats.GRIPEN, AircraftStats.SU27 };
+        player = new Aircraft(false, new Vector3(0f, 24f, 0f), playerModels[playerAircraftIndex], 0.48f,
+            playerStats[playerAircraftIndex]);
+        playerMaxHealth = PLAYER_MAX_HEALTH * player.stats.defense;
+        playerHealth = playerMaxHealth;
         speed = 48f;
         throttle = 48f;
         playerVelocity.set(0f, 0f, -speed);
@@ -243,6 +249,16 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private void update(float delta) {
         missionTime += delta;
         gunCooldown -= delta;
+        int requestedAircraft = -1;
+        if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_1)) requestedAircraft = 0;
+        else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_2)) requestedAircraft = 1;
+        else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_3)) requestedAircraft = 2;
+        else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_4)) requestedAircraft = 3;
+        if (requestedAircraft >= 0) {
+            playerAircraftIndex = requestedAircraft;
+            startSandbox();
+            return;
+        }
 
         // AC04 Normal-style layout: pitch and roll on the main axes, with
         // slower independent yaw for fine heading corrections.
@@ -588,7 +604,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                     }
                 }
             } else if (projectile.position.dst2(player.position) < 12f) {
-                playerHealth = Math.max(0f, playerHealth - projectile.damage);
+                playerHealth = Math.max(0f, playerHealth - projectile.damage / player.stats.defense);
                 remove = true;
             }
 
@@ -608,7 +624,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         }
         // Sandbox mode never enters a game-over state; restore systems after
         // fatal damage so a test flight can continue.
-        if (playerHealth <= 0f) playerHealth = PLAYER_MAX_HEALTH;
+        if (playerHealth <= 0f) playerHealth = playerMaxHealth;
     }
 
     private void updateCamera(float delta) {
@@ -703,7 +719,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         spriteBatch.setProjectionMatrix(cameraProjection(width, height));
         spriteBatch.begin();
         font.setColor(Color.WHITE);
-        font.draw(spriteBatch, "CRIMSON SKIES  /  FREE FLIGHT TEST AREA", 22f, height - 24f);
+        font.draw(spriteBatch, "CRIMSON SKIES  /  " + player.stats.name + "  /  FREE FLIGHT TEST AREA", 22f, height - 24f);
         font.setColor(new Color(0.65f, 0.86f, 0.96f, 1f));
         font.draw(spriteBatch, "SCORE  " + score + "      HOSTILES  " + enemies.size()
             + "      DESTROYED  " + destroyed, 22f, height - 49f);
@@ -720,7 +736,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             + "     TARGET  TAB     RADAR  M [" + radarRangeLabel + "]     LEVEL  P     VIEW  C [" + cameraName + "]",
             22f, 27f);
         font.setColor(new Color(0.58f, 0.76f, 0.84f, 1f));
-        font.draw(spriteBatch, "W/S PITCH    A/D ROLL    Q/E YAW    SHIFT/CTRL THROTTLE    R RESET", 22f, 49f);
+        font.draw(spriteBatch, "W/S PITCH    A/D ROLL    Q/E YAW    SHIFT/CTRL THROTTLE    1-4 AIRCRAFT    R RESET", 22f, 49f);
         font.setColor(locked ? new Color(0.35f, 1f, 0.7f, 1f)
             : (stalled ? new Color(1f, 0.45f, 0.28f, 1f) : new Color(0.65f, 0.86f, 0.96f, 1f)));
         if (stalled) {
@@ -739,7 +755,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         shapes.rect(22f, height - 101f, 180f, 8f);
         shapes.setColor(playerHealth > 30f ? new Color(0.2f, 0.85f, 0.65f, 1f)
             : new Color(1f, 0.28f, 0.2f, 1f));
-        shapes.rect(22f, height - 101f, 180f * (playerHealth / PLAYER_MAX_HEALTH), 8f);
+        shapes.rect(22f, height - 101f, 180f * (playerHealth / playerMaxHealth), 8f);
         shapes.setColor(new Color(0.08f, 0.12f, 0.16f, 0.82f));
         shapes.rect(width - 350f, height - 69f, 180f, 7f);
         shapes.setColor(new Color(0.95f, 0.72f, 0.28f, 1f));
