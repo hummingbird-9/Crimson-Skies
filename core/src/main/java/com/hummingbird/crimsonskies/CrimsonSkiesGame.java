@@ -412,10 +412,15 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             enemy.localAir.set(enemy.airVelocity).rot(enemy.inverseOrientationMatrix);
             float forwardAir = -enemy.localAir.z;
             float angleOfAttack = MathUtils.atan2(enemy.localAir.y, Math.max(1f, forwardAir));
-            float liftCoefficient = MathUtils.clamp((angleOfAttack + 0.12f) * 3.4f, -1.35f, 1.55f);
+            // Add back-pressure in a bank to maintain the vertical component
+            // of lift, just as a pilot pulls harder to hold altitude in a turn.
+            float bankLiftBias = (1f / Math.max(0.42f,
+                MathUtils.cos(commandedBank * MathUtils.degreesToRadians)) - 1f) * 0.10f;
+            float effectiveAngleOfAttack = angleOfAttack + bankLiftBias;
+            float liftCoefficient = MathUtils.clamp((effectiveAngleOfAttack + 0.12f) * 3.4f, -1.35f, 1.55f);
             float estimatedLiftG = Math.abs(liftCoefficient) * airspeed * airspeed * 0.012f / 9.81f;
             float acceleratedStallSpeed = 18f * (float)Math.sqrt(Math.max(1f, estimatedLiftG));
-            float aoaDegrees = Math.abs(angleOfAttack) * MathUtils.radiansToDegrees;
+            float aoaDegrees = Math.abs(effectiveAngleOfAttack) * MathUtils.radiansToDegrees;
             boolean enteringStall = airspeed < acceleratedStallSpeed || aoaDegrees > 32f;
             boolean recoveringStall = airspeed < acceleratedStallSpeed * 0.88f || aoaDegrees > 25f;
             enemy.stalled = enemy.stalled ? recoveringStall : enteringStall;
