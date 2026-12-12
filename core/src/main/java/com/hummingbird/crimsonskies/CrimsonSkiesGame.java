@@ -397,7 +397,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         player.getForward(forward);
         Vector3 origin = new Vector3(player.position).mulAdd(forward, 3.3f);
         projectiles.add(new Projectile(origin, new Vector3(forward).scl(220f), true,
-            9f * player.stats.airToAir, null));
+            6f * player.stats.airToAir, null));
     }
 
     private void fireMissile() {
@@ -407,7 +407,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         player.getForward(forward);
         Vector3 origin = new Vector3(player.position).mulAdd(forward, 4f);
         Vector3 launchVelocity = new Vector3(forward).scl(82f).mulAdd(playerVelocity, 0.22f);
-        projectiles.add(new Projectile(origin, launchVelocity, true, 52f * player.stats.airToAir, target));
+        projectiles.add(new Projectile(origin, launchVelocity, true, 58f * player.stats.airToAir, target));
     }
 
     private Enemy selectedTarget() {
@@ -972,7 +972,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         Enemy(Aircraft aircraft, int index) {
             this.aircraft = aircraft;
             orbitSide = (index % 2 == 0) ? -1f : 1f;
-            health = 100f * aircraft.stats.defense;
+            health = 100f;
         }
 
         void initialize(Vector3 target) {
