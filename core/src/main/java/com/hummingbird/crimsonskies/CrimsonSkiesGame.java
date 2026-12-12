@@ -367,6 +367,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
             // Lead the target and use a small alternating pursuit offset so
             // opponents form a moving engagement instead of stacking on one point.
+            enemy.orbitDirection.set(playerVelocity.z, 0f, -playerVelocity.x);
+            if (enemy.orbitDirection.len2() < 0.0001f) enemy.orbitDirection.set(Vector3.X);
+            enemy.orbitDirection.nor().scl(enemy.orbitSide);
             enemy.targetPoint.set(player.position).mulAdd(playerVelocity, 0.72f)
                 .mulAdd(enemy.orbitDirection, 13f);
             enemy.targetDirection.set(enemy.targetPoint).sub(aircraft.position);
@@ -747,6 +750,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         final Vector3 velocity = new Vector3();
         final Vector3 targetPoint = new Vector3();
         final Vector3 targetDirection = new Vector3();
+        final Vector3 orbitDirection = new Vector3();
         final Vector3 forward = new Vector3();
         final Vector3 horizontalForward = new Vector3();
         final Vector3 horizontalTarget = new Vector3();
