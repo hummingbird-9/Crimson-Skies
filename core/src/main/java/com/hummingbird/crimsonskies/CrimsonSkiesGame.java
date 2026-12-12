@@ -279,7 +279,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         player.leftElevonDeflection = MathUtils.lerp(player.leftElevonDeflection, pitchElevon + rollElevon, Math.min(1f, delta * 12f));
         player.rightElevonDeflection = MathUtils.lerp(player.rightElevonDeflection, pitchElevon - rollElevon, Math.min(1f, delta * 12f));
         player.animateControlSurfaces(player.leftElevonDeflection + rollElevon * 0.35f,
-            (player.leftElevonDeflection + player.rightElevonDeflection) * 0.5f);
+            (player.leftElevonDeflection + player.rightElevonDeflection) * 0.5f, yawInput * 14f);
         if (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)) throttle = Math.min(112f, throttle + 30f * delta);
         else if (Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT) || Gdx.input.isKeyPressed(Input.Keys.CONTROL_RIGHT)) throttle = Math.max(12f, throttle - 30f * delta);
 
@@ -879,6 +879,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         final Quaternion orientation = new Quaternion();
         final Node wingControl;
         final Node stabilatorControl;
+        final Node finControl;
         final Vector3 pivot = new Vector3();
         final Vector3 rotatedPivot = new Vector3();
         final Quaternion surfaceRotation = new Quaternion();
@@ -894,6 +895,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             MaterialConverter.makeCompatible(visual);
             wingControl = hostile ? null : visual.modelInstance.getNode("wing_control", true);
             stabilatorControl = hostile ? null : visual.modelInstance.getNode("stabilator_control", true);
+            finControl = hostile ? null : visual.modelInstance.getNode("fin_control", true);
         }
 
         void getOrientation(Matrix4 out) {
@@ -905,14 +907,26 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             out.set(0f, 0f, -1f).rot(aircraftRotation).nor();
         }
 
-        void animateControlSurfaces(float wingDeflection, float stabilatorDeflection) {
+        void animateControlSurfaces(float wingDeflection, float stabilatorDeflection, float rudderDeflection) {
             setSurfaceAngle(wingControl, wingDeflection * 0.55f, -0.12f, 2.98f);
             setSurfaceAngle(stabilatorControl, stabilatorDeflection, -0.18f, 6.65f);
+            setRudderAngle(finControl, rudderDeflection, 0.85f, 5.45f);
         }
 
         private void setSurfaceAngle(Node node, float degrees, float pivotY, float pivotZ) {
             if (node == null) return;
             surfaceRotation.setFromAxis(Vector3.X, degrees);
+            pivot.set(0f, pivotY, pivotZ);
+            surfaceRotationMatrix.idt().rotate(surfaceRotation);
+            rotatedPivot.set(pivot).rot(surfaceRotationMatrix);
+            node.rotation.set(surfaceRotation);
+            node.translation.set(pivot).sub(rotatedPivot);
+            node.calculateTransforms(false);
+        }
+
+        private void setRudderAngle(Node node, float degrees, float pivotY, float pivotZ) {
+            if (node == null) return;
+            surfaceRotation.setFromAxis(Vector3.Y, degrees);
             pivot.set(0f, pivotY, pivotZ);
             surfaceRotationMatrix.idt().rotate(surfaceRotation);
             rotatedPivot.set(pivot).rot(surfaceRotationMatrix);
