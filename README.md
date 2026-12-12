@@ -12,8 +12,8 @@ The game currently boots directly into an endless free-flight sandbox so flight 
 - Three enemy types (Rafale, Gripen and Su-27) with distinct speed, mobility, stability and defense tuning.
 - Enemy fighters use their own velocity, thrust, lift, drag and gravity; they bank into turns and pursue from offset attack lines.
 - Three hostile aircraft remain in the engagement. Destroyed, crashed or distant enemies are replaced automatically.
-- Forward guns, selected-target cycling, forward-cone missile lock, lead-guided missiles and aircraft that generally take multiple missile hits.
-- AC04-inspired heading-up radar, selectable radar scales, target brackets, target range and lock indicator, heading/speed/altitude/throttle/damage readouts.
+- Forward guns, selected-target cycling, a timed forward-cone missile lock, lead-guided missiles and aircraft that generally take multiple missile hits.
+- AC04-inspired heading-up radar, selectable radar scales, target brackets, target range and lock progress, heading/speed/altitude/throttle/damage readouts.
 - Chase, cockpit and HUD camera views, plus a level-off autopilot.
 - The test area does not end when enemies are eliminated or the player takes fatal damage. Press **R** to reset the flight and restore the starting setup.
 
@@ -33,6 +33,7 @@ The art and rendering remain deliberately simple so the desktop and WebAssembly 
 | M | Cycle radar range |
 | P | Toggle level-off autopilot |
 | C | Cycle chase, cockpit and HUD views |
+| 1–8 | Select F-16, F-14, F-15, F-22, F-35, F/A-18, MiG-29 or Typhoon |
 | R | Reset the test area |
 
 The control layout follows the broad Normal-mode pattern of AC04: pitch and roll are the primary flight axes, while yaw is reserved for slower corrections.
@@ -71,7 +72,7 @@ Aircraft and mission data will remain in the shared Java core so desktop and web
 
 ## Aircraft model credits
 
-The F-16, Rafale, Gripen, and Su-27 placeholder aircraft models are from
+The F-16, Rafale, Gripen, Su-27, F-14, F-15, F-22, F-35, F/A-18, MiG-29 and Typhoon aircraft models are from
 [Zuujis free aircraft assets](https://github.com/zuujis-cc0/free-game-assets-aircraft)
 and are dedicated under **CC0 1.0 Universal**. The license is included at
 `assets/licenses/AIRCRAFT-MODELS-CC0.txt`. Models are loaded through
