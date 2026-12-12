@@ -346,7 +346,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         speed = playerVelocity.len();
         player.position.mulAdd(playerVelocity, delta);
         if (player.position.y < 3f) { player.position.y = 3f; if (playerVelocity.y < -8f) playerHealth = Math.max(0f, playerHealth - 24f * delta); playerVelocity.y = Math.max(0f, playerVelocity.y); }
-        player.position.y = Math.min(player.position.y, 180f);
+        if (player.position.y > 180f) {
+            player.position.y = 180f;
+            if (playerVelocity.y > 0f) playerVelocity.y = 0f;
+        }
         if (Gdx.input.isKeyPressed(Input.Keys.X) && gunCooldown <= 0f) { fireGun(); gunCooldown = 0.095f; }
         if (Gdx.input.isKeyJustPressed(Input.Keys.Z) && missiles > 0) fireMissile();
         if (Gdx.input.isKeyJustPressed(Input.Keys.C)) {
@@ -692,7 +695,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         Enemy target = selectedTarget();
         float targetDistance = target == null ? -1f : player.position.dst(target.aircraft.position);
         boolean locked = findLockTarget() != null;
-        String targetName = target == null ? "NONE" : "HOSTILE";
+        String targetName = target == null ? "NONE" : target.aircraft.stats.name;
         String cameraName = cameraMode == 0 ? "CHASE" : (cameraMode == 1 ? "COCKPIT" : "HUD");
         float radarRange = radarScaleIndex == 0 ? 260f : (radarScaleIndex == 1 ? 520f : 1040f);
         String radarRangeLabel = radarScaleIndex == 0 ? "0.3" : (radarScaleIndex == 1 ? "0.5" : "1.0");
@@ -852,15 +855,17 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
     /** AC04-style aircraft traits, kept as lightweight multipliers for the shared flight model. */
     private static final class AircraftStats {
-        static final AircraftStats F16 = new AircraftStats(1.00f, 1.00f, 0.95f, 1.08f, 0.98f, 1.00f);
-        static final AircraftStats RAFALE = new AircraftStats(1.02f, 1.08f, 1.00f, 1.07f, 1.02f, 1.00f);
-        static final AircraftStats GRIPEN = new AircraftStats(0.98f, 1.00f, 0.92f, 1.13f, 0.94f, 0.90f);
-        static final AircraftStats SU27 = new AircraftStats(1.08f, 1.10f, 0.98f, 0.98f, 1.10f, 1.12f);
+        static final AircraftStats F16 = new AircraftStats("F-16", 1.00f, 1.00f, 0.95f, 1.08f, 0.98f, 1.00f);
+        static final AircraftStats RAFALE = new AircraftStats("RAFALE", 1.02f, 1.08f, 1.00f, 1.07f, 1.02f, 1.00f);
+        static final AircraftStats GRIPEN = new AircraftStats("GRIPEN", 0.98f, 1.00f, 0.92f, 1.13f, 0.94f, 0.90f);
+        static final AircraftStats SU27 = new AircraftStats("SU-27", 1.08f, 1.10f, 0.98f, 0.98f, 1.10f, 1.12f);
 
+        final String name;
         final float speed, airToAir, airToGround, mobility, stability, defense;
 
-        AircraftStats(float speed, float airToAir, float airToGround,
+        AircraftStats(String name, float speed, float airToAir, float airToGround,
                       float mobility, float stability, float defense) {
+            this.name = name;
             this.speed = speed;
             this.airToAir = airToAir;
             this.airToGround = airToGround;
