@@ -1,5 +1,6 @@
 Aircraft model source: https://github.com/zuujis-cc0/free-game-assets-aircraft
-Models included: F-16, Rafale, Gripen, and Su-27.
+Models included: F-16, Rafale, Gripen, Su-27, F-14, F-15, F-22, F-35, F/A-18, MiG-29, and Eurofighter Typhoon.
+All models are sourced from the upstream CC0 1.0 aircraft asset pack.
 The upstream authors dedicate these models under CC0 1.0 Universal.
 The complete CC0 1.0 legal text follows.
 
