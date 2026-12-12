@@ -40,6 +40,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private static final int STARTING_MISSILES = 6;
     private static final float MISSILE_LOCK_RANGE = 320f;
     private static final float MISSILE_LOCK_DOT = 0.91f;
+    private static final float MISSILE_LOCK_SECONDS = 0.72f;
 
     private final Vector3 forward = new Vector3();
     private final Matrix4 aircraftRotation = new Matrix4();
@@ -119,6 +120,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private int score;
     private int radarScaleIndex = 1;
     private Enemy selectedTarget;
+    private Enemy missileLockTarget;
+    private float missileLockTimer;
     private float missionTime;
     private float enemyRespawnTimer;
     private int enemySerial;
@@ -192,7 +195,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             AircraftStats.F35, AircraftStats.FA18, AircraftStats.MIG29, AircraftStats.TYPHOON };
         player = new Aircraft(false, new Vector3(0f, 24f, 0f), playerModels[playerAircraftIndex], 0.48f,
             playerStats[playerAircraftIndex]);
-        playerMaxHealth = PLAYER_MAX_HEALTH * player.stats.defense;
+        playerMaxHealth = PLAYER_MAX_HEALTH;
         playerHealth = playerMaxHealth;
         speed = 48f;
         throttle = 48f;
@@ -201,6 +204,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         cameraMode = 0;
         autopilot = false;
         selectedTarget = null;
+        missileLockTarget = null;
+        missileLockTimer = 0f;
         missiles = STARTING_MISSILES;
         destroyed = 0;
         score = 0;
@@ -408,6 +413,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         cameraShakeClock += delta * (12f + 20f * cameraShakeIntensity);
 
         updateEnemies(delta);
+        updateMissileLock(delta);
         updateProjectiles(delta);
         if (enemies.size() < 3) {
             enemyRespawnTimer -= delta;
@@ -465,9 +471,11 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         if (enemies.isEmpty()) { selectedTarget = null; return; }
         int current = enemies.indexOf(selectedTarget());
         selectedTarget = enemies.get((current + 1) % enemies.size());
+        missileLockTarget = null;
+        missileLockTimer = 0f;
     }
 
-    private Enemy findLockTarget() {
+    private Enemy findLockCandidate() {
         Enemy target = selectedTarget();
         if (target == null) return null;
         player.getForward(forward);
@@ -477,17 +485,40 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         return toTarget.scl(1f / distance).dot(forward) >= MISSILE_LOCK_DOT ? target : null;
     }
 
+    private void updateMissileLock(float delta) {
+        Enemy candidate = findLockCandidate();
+        if (candidate != missileLockTarget) {
+            missileLockTarget = candidate;
+            missileLockTimer = 0f;
+        }
+        if (candidate != null) missileLockTimer = Math.min(MISSILE_LOCK_SECONDS, missileLockTimer + delta);
+        else missileLockTimer = 0f;
+    }
+
+    private Enemy findLockTarget() {
+        return missileLockTarget != null && missileLockTimer >= MISSILE_LOCK_SECONDS
+            && findLockCandidate() == missileLockTarget ? missileLockTarget : null;
+    }
+
     private void updateEnemies(float delta) {
         for (Enemy enemy : enemies) {
             Aircraft aircraft = enemy.aircraft;
+            enemy.extendTimer = Math.max(0f, enemy.extendTimer - delta);
 
-            // Lead the target and use a small alternating pursuit offset so
-            // opponents form a moving engagement instead of stacking on one point.
+            // Each fighter alternates between a lead pursuit and a brief
+            // straight extension after its firing pass, rather than orbiting.
             enemy.orbitDirection.set(playerVelocity.z, 0f, -playerVelocity.x);
             if (enemy.orbitDirection.len2() < 0.0001f) enemy.orbitDirection.set(Vector3.X);
             enemy.orbitDirection.nor().scl(enemy.orbitSide);
-            enemy.targetPoint.set(player.position).mulAdd(playerVelocity, 0.90f)
-                .mulAdd(enemy.orbitDirection, 22f);
+            if (enemy.extendTimer > 0f) {
+                aircraft.getOrientation(enemy.orientationMatrix);
+                enemy.forward.set(0f, 0f, -1f).rot(enemy.orientationMatrix).nor();
+                enemy.targetPoint.set(aircraft.position).mulAdd(enemy.forward, 230f)
+                    .mulAdd(enemy.orbitDirection, 28f);
+            } else {
+                enemy.targetPoint.set(player.position).mulAdd(playerVelocity, 0.90f)
+                    .mulAdd(enemy.orbitDirection, 22f);
+            }
             enemy.targetDirection.set(enemy.targetPoint).sub(aircraft.position);
             float distance = enemy.targetDirection.len();
             if (distance < 0.001f) continue;
@@ -590,6 +621,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                     projectiles.add(new Projectile(origin,
                         new Vector3(enemy.shotDirection).scl(105f), false, 7f, null));
                     enemy.fireTimer = 1.15f + MathUtils.random(0.75f);
+                    enemy.extendTimer = 2.8f + MathUtils.random(0.9f);
                 }
             }
         }
@@ -641,6 +673,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             Enemy enemy = enemyIterator.next();
             if (enemy.health <= 0f) {
                 if (selectedTarget == enemy) selectedTarget = null;
+                if (missileLockTarget == enemy) { missileLockTarget = null; missileLockTimer = 0f; }
                 enemyIterator.remove();
                 destroyed++;
                 score += 150;
@@ -769,8 +802,11 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         } else if (target == null) {
             font.draw(spriteBatch, "NO HOSTILE CONTACTS  /  SCANNING", 22f, 76f);
         } else {
+            String lockText = locked ? "MISSILE LOCK" : (missileLockTarget == target
+                ? "ACQUIRING  " + (int)(100f * missileLockTimer / MISSILE_LOCK_SECONDS) + "%"
+                : "SEEKING  /  ALIGN NOSE AND CLOSE RANGE");
             font.draw(spriteBatch, "TGT  " + targetName + "   RNG  " + (int)targetDistance
-                + "   " + (locked ? "MISSILE LOCK" : "SEEKING  /  ALIGN NOSE AND CLOSE RANGE"), 22f, 76f);
+                + "   " + lockText, 22f, 76f);
         }
         spriteBatch.end();
 
@@ -1027,6 +1063,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         final float orbitSide;
         float health;
         float fireTimer = 0.8f + MathUtils.random(0.8f);
+        float extendTimer;
         boolean stalled;
 
         Enemy(Aircraft aircraft, int index) {
