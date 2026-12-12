@@ -390,7 +390,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             if (enemy.forward.dot(enemy.targetDirection) < -0.82f && Math.abs(turnSign) < 0.12f) {
                 turnSign = enemy.orbitSide;
             }
-            float commandedBank = MathUtils.clamp(-turnSign * 76f, -66f, 66f);
+            float commandedBank = MathUtils.clamp(turnSign * 76f, -66f, 66f);
             enemy.desiredOrientation.setFromCross(localForward, enemy.targetDirection);
             enemy.bankRotation.setFromAxis(Vector3.Z, commandedBank);
             enemy.desiredOrientation.mul(enemy.bankRotation);
