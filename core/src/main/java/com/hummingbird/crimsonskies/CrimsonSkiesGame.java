@@ -278,7 +278,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         float rollElevon = rollInput * 13f;
         player.leftElevonDeflection = MathUtils.lerp(player.leftElevonDeflection, pitchElevon + rollElevon, Math.min(1f, delta * 12f));
         player.rightElevonDeflection = MathUtils.lerp(player.rightElevonDeflection, pitchElevon - rollElevon, Math.min(1f, delta * 12f));
-        player.animateControlSurfaces((player.leftElevonDeflection + player.rightElevonDeflection) * 0.5f);
+        player.animateControlSurfaces(player.leftElevonDeflection + rollElevon * 0.35f,
+            (player.leftElevonDeflection + player.rightElevonDeflection) * 0.5f);
         if (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)) throttle = Math.min(112f, throttle + 30f * delta);
         else if (Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT) || Gdx.input.isKeyPressed(Input.Keys.CONTROL_RIGHT)) throttle = Math.max(12f, throttle - 30f * delta);
 
@@ -530,6 +531,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 aircraft.position.y = 190f;
                 enemy.velocity.y = Math.min(0f, enemy.velocity.y);
             }
+            enemy.velocity.limit(125f * aircraft.stats.speed);
             if (aircraft.position.dst2(player.position) > 650f * 650f) enemy.health = 0f;
 
             enemy.fireTimer -= delta;
@@ -690,7 +692,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         Enemy target = selectedTarget();
         float targetDistance = target == null ? -1f : player.position.dst(target.aircraft.position);
         boolean locked = findLockTarget() != null;
-        String targetName = target == null ? "NONE" : target.aircraft.visual.modelInstance.nodes.get(0).id;
+        String targetName = target == null ? "NONE" : "HOSTILE";
         String cameraName = cameraMode == 0 ? "CHASE" : (cameraMode == 1 ? "COCKPIT" : "HUD");
         float radarRange = radarScaleIndex == 0 ? 260f : (radarScaleIndex == 1 ? 520f : 1040f);
         String radarRangeLabel = radarScaleIndex == 0 ? "0.3" : (radarScaleIndex == 1 ? "0.5" : "1.0");
@@ -712,8 +714,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             + "    G  " + String.format(java.util.Locale.ROOT, "%.1f", gLoad)
             + "    DMG  " + (int)(100f - playerHealth) + "%", width - 350f, height - 52f);
         font.draw(spriteBatch, "GUN  X     MSL  Z / " + missiles
-            + "     TARGET  TAB     RADAR  M     LEVEL  P     VIEW  C [" + cameraName + "]",
+            + "     TARGET  TAB     RADAR  M [" + radarRangeLabel + "]     LEVEL  P     VIEW  C [" + cameraName + "]",
             22f, 27f);
+        font.setColor(new Color(0.58f, 0.76f, 0.84f, 1f));
+        font.draw(spriteBatch, "W/S PITCH    A/D ROLL    Q/E YAW    SHIFT/CTRL THROTTLE    R RESET", 22f, 49f);
         font.setColor(locked ? new Color(0.35f, 1f, 0.7f, 1f)
             : (stalled ? new Color(1f, 0.45f, 0.28f, 1f) : new Color(0.65f, 0.86f, 0.96f, 1f)));
         if (stalled) {
@@ -770,7 +774,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             radarContact.set(enemy.aircraft.position).sub(player.position).rot(inverseAircraftRotation);
             float rx = radarX + radarContact.x / radarRange * radarRadius;
             float ry = radarY - radarContact.z / radarRange * radarRadius;
-            if (Math.abs(rx - radarX) <= radarRadius && Math.abs(ry - radarY) <= radarRadius) {
+            float radarDx = rx - radarX, radarDy = ry - radarY;
+            if (radarDx * radarDx + radarDy * radarDy <= radarRadius * radarRadius) {
                 shapes.setColor(enemy == target ? new Color(1f, 0.88f, 0.28f, 1f)
                     : new Color(1f, 0.32f, 0.25f, 1f));
                 shapes.circle(rx, ry, enemy == target ? 4.2f : 3.0f, 8);
@@ -900,9 +905,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             out.set(0f, 0f, -1f).rot(aircraftRotation).nor();
         }
 
-        void animateControlSurfaces(float pitchDeflection) {
-            setSurfaceAngle(wingControl, pitchDeflection * 0.55f, -0.12f, 2.98f);
-            setSurfaceAngle(stabilatorControl, pitchDeflection, -0.18f, 6.65f);
+        void animateControlSurfaces(float wingDeflection, float stabilatorDeflection) {
+            setSurfaceAngle(wingControl, wingDeflection * 0.55f, -0.12f, 2.98f);
+            setSurfaceAngle(stabilatorControl, stabilatorDeflection, -0.18f, 6.65f);
         }
 
         private void setSurfaceAngle(Node node, float degrees, float pivotY, float pivotZ) {
