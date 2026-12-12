@@ -32,6 +32,10 @@ application {
 }
 
 tasks.named<JavaExec>("run") {
+    // LibGDX resolves internal files relative to the process working directory.
+    // Keep desktop asset lookup aligned with the WebAssembly packaging root.
+    workingDir = rootProject.file("assets")
+
     if (System.getProperty("os.name").startsWith("Mac", ignoreCase = true)) {
         jvmArgs("-XstartOnFirstThread")
     }
