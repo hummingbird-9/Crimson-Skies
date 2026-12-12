@@ -343,7 +343,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         localAir.set(airVelocity).rot(inverseAircraftRotation);
         velocityBeforePhysics.set(playerVelocity);
         float forwardAir = -localAir.z;
-        float angleOfAttack = MathUtils.atan2(localAir.y, Math.max(1f, forwardAir));
+        float angleOfAttack = MathUtils.atan2(-localAir.y, Math.max(1f, forwardAir));
         float elevonLift = (player.leftElevonDeflection + player.rightElevonDeflection)
             * 0.5f * MathUtils.degreesToRadians * 0.65f;
         float effectiveAngleOfAttack = angleOfAttack + elevonLift;
@@ -573,7 +573,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             float airspeed = enemy.airVelocity.len();
             enemy.localAir.set(enemy.airVelocity).rot(enemy.inverseOrientationMatrix);
             float forwardAir = -enemy.localAir.z;
-            float angleOfAttack = MathUtils.atan2(enemy.localAir.y, Math.max(1f, forwardAir));
+            float angleOfAttack = MathUtils.atan2(-enemy.localAir.y, Math.max(1f, forwardAir));
             // Add back-pressure in a bank to maintain the vertical component
             // of lift, just as a pilot pulls harder to hold altitude in a turn.
             float bankLiftBias = (1f / Math.max(0.42f,
