@@ -203,7 +203,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
     private void addEnemy(float x, float y, float z) {
         SceneAsset[] models = { rafaleAircraftAsset, gripenAircraftAsset, su27AircraftAsset };
-        SceneAsset model = models[enemySerial % models.length];
+        int slot = enemySerial % models.length;
+        SceneAsset model = models[slot];
         AircraftStats stats = slot == 0 ? AircraftStats.RAFALE : (slot == 1 ? AircraftStats.GRIPEN : AircraftStats.SU27);
         Enemy enemy = new Enemy(new Aircraft(true, new Vector3(x, y, z), model, 0.48f, stats), enemySerial++);
         enemy.initialize(player.position);
@@ -285,7 +286,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         player.getForward(forward);
         speed = playerVelocity.len();
         float forwardSpeed = playerVelocity.dot(forward);
-        playerVelocity.mulAdd(forward, MathUtils.clamp((throttle - forwardSpeed) * 0.72f, -16f, 24f) * delta);
+        playerVelocity.mulAdd(forward, MathUtils.clamp((throttle * player.stats.speed - forwardSpeed) * 0.72f, -16f, 24f) * delta);
         airVelocity.set(playerVelocity).sub(wind);
         float airspeed = airVelocity.len();
 
@@ -478,7 +479,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             enemy.forward.set(0f, 0f, -1f).rot(enemy.orientationMatrix).nor();
             float forwardSpeed = enemy.velocity.dot(enemy.forward);
             enemy.velocity.mulAdd(enemy.forward,
-                MathUtils.clamp((50f - forwardSpeed) * 0.72f, -14f, 19f) * delta);
+                MathUtils.clamp((50f * aircraft.stats.speed - forwardSpeed) * 0.72f, -14f, 19f) * delta);
 
             enemy.airVelocity.set(enemy.velocity).sub(wind);
             float airspeed = enemy.airVelocity.len();
@@ -555,7 +556,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             projectile.life -= delta;
 
             if (projectile.target != null && enemies.contains(projectile.target)) {
-                Vector3 homing = new Vector3(projectile.target.aircraft.position).sub(projectile.position).nor();
+                float timeToTarget = Math.min(1.8f, projectile.position.dst(projectile.target.aircraft.position) / 88f * 0.58f);
+                Vector3 predictedTarget = new Vector3(projectile.target.aircraft.position)
+                    .mulAdd(projectile.target.velocity, timeToTarget);
+                Vector3 homing = predictedTarget.sub(projectile.position).nor();
                 Vector3 currentDirection = projectile.velocity.nor();
                 Vector3 turnAxis = new Vector3(currentDirection).crs(homing);
                 float angle = (float)Math.acos(MathUtils.clamp(currentDirection.dot(homing), -1f, 1f))
@@ -675,55 +679,139 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private void drawHud() {
         float width = Gdx.graphics.getWidth();
         float height = Gdx.graphics.getHeight();
+        player.getForward(forward);
+        player.getOrientation(aircraftRotation);
+        aircraftUp.set(Vector3.Y).rot(aircraftRotation).nor();
+        right.set(Vector3.X).rot(aircraftRotation).nor();
+        float headingDegrees = MathUtils.atan2(forward.x, -forward.z) * MathUtils.radiansToDegrees;
+        if (headingDegrees < 0f) headingDegrees += 360f;
+        float pitchDegrees = MathUtils.asin(MathUtils.clamp(forward.y, -1f, 1f)) * MathUtils.radiansToDegrees;
+        float bankDegrees = MathUtils.atan2(-right.y, aircraftUp.y) * MathUtils.radiansToDegrees;
+        Enemy target = selectedTarget();
+        float targetDistance = target == null ? -1f : player.position.dst(target.aircraft.position);
+        boolean locked = findLockTarget() != null;
+        String targetName = target == null ? "NONE" : target.aircraft.visual.modelInstance.nodes.get(0).id;
+        String cameraName = cameraMode == 0 ? "CHASE" : (cameraMode == 1 ? "COCKPIT" : "HUD");
+        float radarRange = radarScaleIndex == 0 ? 260f : (radarScaleIndex == 1 ? 520f : 1040f);
+        String radarRangeLabel = radarScaleIndex == 0 ? "0.3" : (radarScaleIndex == 1 ? "0.5" : "1.0");
 
         spriteBatch.setProjectionMatrix(cameraProjection(width, height));
         spriteBatch.begin();
         font.setColor(Color.WHITE);
         font.draw(spriteBatch, "CRIMSON SKIES  /  FREE FLIGHT TEST AREA", 22f, height - 24f);
         font.setColor(new Color(0.65f, 0.86f, 0.96f, 1f));
-        font.draw(spriteBatch, "HOSTILES IN AREA  " + enemies.size() + "     DESTROYED  " + destroyed, 22f, height - 49f);
-        Enemy lock = findLockTarget();
-        font.draw(spriteBatch, "GUNS  X       MISSILES  Z  /  " + missiles, 22f, height - 73f);
-        font.draw(spriteBatch, "IAS  " + (int)speed + "   ALT  " + (int)player.position.y
-            + "   G  " + String.format(java.util.Locale.ROOT, "%.1f", gLoad)
-            + "   WIND  " + (int)wind.len(), 22f, 28f);
-        font.draw(spriteBatch, "S UP / W DOWN   A/D YAW   Q/E ROLL   SHIFT/CTRL THROTTLE   C VIEW   R RESET", 22f, 52f);
-        font.setColor(stalled ? new Color(1f, 0.48f, 0.3f, 1f) : new Color(0.65f, 0.86f, 0.96f, 1f));
-        font.draw(spriteBatch, stalled ? "STALL WARNING - EASE BACK / ADD THROTTLE" : (lock == null ? "FREE FLIGHT  |  ENEMIES WILL RESPAWN" : "MISSILE LOCK: HOSTILE IN RANGE"), 22f, 76f);
+        font.draw(spriteBatch, "SCORE  " + score + "      HOSTILES  " + enemies.size()
+            + "      DESTROYED  " + destroyed, 22f, height - 49f);
+        font.draw(spriteBatch, "HDG  " + String.format(java.util.Locale.ROOT, "%03.0f", headingDegrees)
+            + "    SPD  " + (int)(speed * 3.6f) + " KM/H    ALT  " + (int)player.position.y
+            + "    PITCH  " + String.format(java.util.Locale.ROOT, "%+.0f", pitchDegrees) + "°"
+            + "    BANK  " + String.format(java.util.Locale.ROOT, "%+.0f", bankDegrees) + "°",
+            width - 510f, height - 28f);
+        font.draw(spriteBatch, "THR  " + (int)throttle + "%"
+            + (throttle >= 100f ? "  A/B" : "")
+            + "    G  " + String.format(java.util.Locale.ROOT, "%.1f", gLoad)
+            + "    DMG  " + (int)(100f - playerHealth) + "%", width - 350f, height - 52f);
+        font.draw(spriteBatch, "GUN  X     MSL  Z / " + missiles
+            + "     TARGET  TAB     RADAR  M     LEVEL  P     VIEW  C [" + cameraName + "]",
+            22f, 27f);
+        font.setColor(locked ? new Color(0.35f, 1f, 0.7f, 1f)
+            : (stalled ? new Color(1f, 0.45f, 0.28f, 1f) : new Color(0.65f, 0.86f, 0.96f, 1f)));
+        if (stalled) {
+            font.draw(spriteBatch, "STALL WARNING  /  EASE THE NOSE DOWN AND RECOVER AIRSPEED", 22f, 76f);
+        } else if (target == null) {
+            font.draw(spriteBatch, "NO HOSTILE CONTACTS  /  SCANNING", 22f, 76f);
+        } else {
+            font.draw(spriteBatch, "TGT  " + targetName + "   RNG  " + (int)targetDistance
+                + "   " + (locked ? "MISSILE LOCK" : "SEEKING  /  ALIGN NOSE AND CLOSE RANGE"), 22f, 76f);
+        }
         spriteBatch.end();
 
         shapes.setProjectionMatrix(cameraProjection(width, height));
         shapes.begin(ShapeRenderer.ShapeType.Filled);
-        shapes.setColor(new Color(0.12f, 0.16f, 0.2f, 0.9f));
-        shapes.rect(22f, height - 101f, 180f, 9f);
-        shapes.setColor(playerHealth > 30f ? new Color(0.2f, 0.85f, 0.65f, 1f) : new Color(1f, 0.28f, 0.2f, 1f));
-        shapes.rect(22f, height - 101f, 180f * (playerHealth / PLAYER_MAX_HEALTH), 9f);
+        shapes.setColor(new Color(0.08f, 0.12f, 0.16f, 0.82f));
+        shapes.rect(22f, height - 101f, 180f, 8f);
+        shapes.setColor(playerHealth > 30f ? new Color(0.2f, 0.85f, 0.65f, 1f)
+            : new Color(1f, 0.28f, 0.2f, 1f));
+        shapes.rect(22f, height - 101f, 180f * (playerHealth / PLAYER_MAX_HEALTH), 8f);
+        shapes.setColor(new Color(0.08f, 0.12f, 0.16f, 0.82f));
+        shapes.rect(width - 350f, height - 69f, 180f, 7f);
+        shapes.setColor(new Color(0.95f, 0.72f, 0.28f, 1f));
+        shapes.rect(width - 350f, height - 69f, 180f * (throttle / 112f), 7f);
+        float targetFill = targetDistance < 0f ? 0f : MathUtils.clamp(1f - targetDistance / MISSILE_LOCK_RANGE, 0f, 1f);
+        shapes.setColor(new Color(0.08f, 0.12f, 0.16f, 0.82f));
+        shapes.rect(width * 0.5f - 90f, 28f, 180f, 5f);
+        shapes.setColor(locked ? new Color(0.3f, 1f, 0.65f, 1f) : new Color(0.95f, 0.62f, 0.25f, 1f));
+        shapes.rect(width * 0.5f - 90f, 28f, 180f * targetFill, 5f);
         shapes.end();
 
-        // Vertical altitude tape with a live marker.
+        // AC04-inspired altitude tape on the right edge.
         shapes.begin(ShapeRenderer.ShapeType.Filled);
-        float tapeX = width - 34f, tapeY = height * 0.32f, tapeH = height * 0.36f;
-        shapes.setColor(new Color(0.12f, 0.16f, 0.2f, 0.85f)); shapes.rect(tapeX, tapeY, 10f, tapeH);
+        float tapeX = width - 30f, tapeY = height * 0.32f, tapeH = height * 0.36f;
+        shapes.setColor(new Color(0.08f, 0.12f, 0.16f, 0.72f));
+        shapes.rect(tapeX, tapeY, 8f, tapeH);
         shapes.setColor(new Color(0.25f, 0.82f, 0.95f, 1f));
-        shapes.rect(tapeX - 4f, tapeY + MathUtils.clamp(player.position.y / 180f, 0f, 1f) * tapeH - 2f, 18f, 4f);
+        shapes.rect(tapeX - 4f, tapeY + MathUtils.clamp(player.position.y / 180f, 0f, 1f) * tapeH - 2f, 16f, 4f);
         shapes.end();
 
+        // Heading-up radar with three selectable scales.
+        float radarX = 92f, radarY = 130f, radarRadius = 58f;
+        inverseAircraftRotation.set(aircraftRotation).inv();
         shapes.begin(ShapeRenderer.ShapeType.Line);
-        shapes.setColor(new Color(0.4f, 0.9f, 1f, 0.9f));
-        float cx = width * 0.5f;
-        float cy = height * 0.5f;
-        shapes.line(cx - 12f, cy, cx - 4f, cy);
-        shapes.line(cx + 4f, cy, cx + 12f, cy);
-        shapes.line(cx, cy - 12f, cx, cy - 4f);
-        shapes.line(cx, cy + 4f, cx, cy + 12f);
-        shapes.circle(width - 82f, 82f, 54f, 32);
+        shapes.setColor(new Color(0.28f, 0.72f, 0.78f, 0.78f));
+        shapes.circle(radarX, radarY, radarRadius, 36);
+        shapes.circle(radarX, radarY, radarRadius * 0.5f, 36);
+        shapes.line(radarX - radarRadius, radarY, radarX + radarRadius, radarY);
+        shapes.line(radarX, radarY - radarRadius, radarX, radarY + radarRadius);
+        shapes.line(radarX - radarRadius * 0.7f, radarY - radarRadius * 0.7f,
+            radarX + radarRadius * 0.7f, radarY + radarRadius * 0.7f);
+        shapes.line(radarX - radarRadius * 0.7f, radarY + radarRadius * 0.7f,
+            radarX + radarRadius * 0.7f, radarY - radarRadius * 0.7f);
         for (Enemy enemy : enemies) {
-            float dx = MathUtils.clamp((enemy.aircraft.position.x - player.position.x) * 0.55f, -44f, 44f);
-            float dz = MathUtils.clamp((enemy.aircraft.position.z - player.position.z) * 0.55f, -44f, 44f);
-            shapes.setColor(new Color(1f, 0.3f, 0.2f, 1f));
-            shapes.circle(width - 82f + dx, 82f + dz, 3.5f, 8);
+            radarContact.set(enemy.aircraft.position).sub(player.position).rot(inverseAircraftRotation);
+            float rx = radarX + radarContact.x / radarRange * radarRadius;
+            float ry = radarY - radarContact.z / radarRange * radarRadius;
+            if (Math.abs(rx - radarX) <= radarRadius && Math.abs(ry - radarY) <= radarRadius) {
+                shapes.setColor(enemy == target ? new Color(1f, 0.88f, 0.28f, 1f)
+                    : new Color(1f, 0.32f, 0.25f, 1f));
+                shapes.circle(rx, ry, enemy == target ? 4.2f : 3.0f, 8);
+            }
         }
+        shapes.setColor(new Color(0.35f, 0.95f, 1f, 1f));
+        shapes.line(radarX - 5f, radarY, radarX + 5f, radarY);
+        shapes.line(radarX, radarY - 5f, radarX, radarY + 5f);
+
+        // Aircraft reference mark / whiskey mark, tilted with the current bank.
+        float cx = width * 0.5f, cy = height * 0.5f;
+        float markAngle = bankDegrees * MathUtils.degreesToRadians;
+        float mx = MathUtils.cos(markAngle) * 24f;
+        float my = MathUtils.sin(markAngle) * 24f;
+        shapes.setColor(new Color(0.4f, 0.9f, 1f, 0.88f));
+        shapes.line(cx - mx, cy - my, cx - 6f, cy - 6f * MathUtils.sin(markAngle));
+        shapes.line(cx + 6f, cy + 6f * MathUtils.sin(markAngle), cx + mx, cy + my);
+        shapes.line(cx - 5f, cy, cx + 5f, cy);
         shapes.end();
+
+        // Box the selected hostile when it is in front of the camera.
+        if (target != null) {
+            radarContact.set(target.aircraft.position).sub(camera.position);
+            if (radarContact.dot(camera.direction) > 0f) {
+                targetScreen.set(target.aircraft.position);
+                camera.project(targetScreen);
+                if (targetScreen.x > 12f && targetScreen.x < width - 12f
+                    && targetScreen.y > 12f && targetScreen.y < height - 12f) {
+                    float box = locked ? 22f : 15f;
+                    shapes.begin(ShapeRenderer.ShapeType.Line);
+                    shapes.setColor(locked ? new Color(0.35f, 1f, 0.6f, 0.95f)
+                        : new Color(1f, 0.82f, 0.3f, 0.8f));
+                    shapes.rect(targetScreen.x - box, targetScreen.y - box, box * 2f, box * 2f);
+                    shapes.line(targetScreen.x - box - 7f, targetScreen.y,
+                        targetScreen.x - box + 2f, targetScreen.y);
+                    shapes.line(targetScreen.x + box - 2f, targetScreen.y,
+                        targetScreen.x + box + 7f, targetScreen.y);
+                    shapes.end();
+                }
+            }
+        }
 
         if (Gdx.input.isKeyJustPressed(Input.Keys.R)) startSandbox();
     }
@@ -882,7 +970,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         final float damage;
         final Enemy target;
         final ModelInstance instance;
-        float life = 4.5f;
+        float life;
 
         Projectile(Vector3 position, Vector3 velocity, boolean playerOwned, float damage, Enemy target) {
             this.position = new Vector3(position);
@@ -890,6 +978,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             this.playerOwned = playerOwned;
             this.damage = damage;
             this.target = target;
+            life = target != null ? 5.2f : (playerOwned ? 2.2f : 2.8f);
             instance = new ModelInstance(target != null ? missileModel : (playerOwned ? playerBulletModel : enemyBulletModel));
         }
     }
