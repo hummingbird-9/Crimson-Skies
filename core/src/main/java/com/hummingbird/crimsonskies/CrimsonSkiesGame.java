@@ -123,7 +123,6 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private Enemy missileLockTarget;
     private float missileLockTimer;
     private float missionTime;
-    private float enemyRespawnTimer;
     private int enemySerial;
 
     @Override
@@ -214,7 +213,6 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         stallSeverity = 0f;
         missionTime = 0f;
         gunCooldown = 0f;
-        enemyRespawnTimer = 0f;
         enemySerial = 0;
         cameraInitialized = false;
         cameraPositionVelocity.setZero();
@@ -256,7 +254,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         modelBatch.begin(camera);
         modelBatch.render(oceanInstance, environment);
         if (cameraMode == 0) player.render(modelBatch);
-        for (Enemy enemy : enemies) enemy.aircraft.render(modelBatch);
+        for (Enemy enemy : enemies) if (enemy.active) enemy.aircraft.render(modelBatch);
         for (Projectile projectile : projectiles) {
             projectile.instance.transform.setToTranslation(projectile.position);
             if (projectile.target != null) {
@@ -415,15 +413,6 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         updateEnemies(delta);
         updateMissileLock(delta);
         updateProjectiles(delta);
-        if (enemies.size() < 3) {
-            enemyRespawnTimer -= delta;
-            if (enemyRespawnTimer <= 0f) {
-                spawnEnemyNearPlayer();
-                enemyRespawnTimer = 1.8f;
-            }
-        } else {
-            enemyRespawnTimer = 0f;
-        }
     }
 
     private void spawnEnemyNearPlayer() {
@@ -433,9 +422,28 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         float distance = MathUtils.random(180f, 260f);
         float lateral = MathUtils.random(-135f, 135f);
         float altitude = MathUtils.random(-22f, 42f);
-        Vector3 spawn = new Vector3(player.position).mulAdd(forward, distance).mulAdd(right, lateral);
-        spawn.y = MathUtils.clamp(player.position.y + altitude, 18f, 150f);
-        addEnemy(spawn.x, spawn.y, spawn.z);
+        desired.set(player.position).mulAdd(forward, distance).mulAdd(right, lateral);
+        desired.y = MathUtils.clamp(player.position.y + altitude, 18f, 150f);
+        addEnemy(desired.x, desired.y, desired.z);
+    }
+
+    private void respawnEnemy(Enemy enemy) {
+        player.getOrientation(aircraftRotation);
+        player.getForward(forward);
+        right.set(Vector3.X).rot(aircraftRotation).nor();
+        float distance = MathUtils.random(180f, 260f);
+        float lateral = MathUtils.random(-135f, 135f);
+        float altitude = MathUtils.random(-22f, 42f);
+        desired.set(player.position).mulAdd(forward, distance).mulAdd(right, lateral);
+        desired.y = MathUtils.clamp(player.position.y + altitude, 18f, 150f);
+        enemy.aircraft.position.set(desired);
+        enemy.initialize(player.position);
+        enemy.health = 100f;
+        enemy.fireTimer = 0.8f + MathUtils.random(0.8f);
+        enemy.extendTimer = 0f;
+        enemy.respawnTimer = 0f;
+        enemy.stalled = false;
+        enemy.active = true;
     }
 
     private float axis(int positive, int negative) {
@@ -461,23 +469,35 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     }
 
     private Enemy selectedTarget() {
-        if (selectedTarget == null || !enemies.contains(selectedTarget)) {
-            selectedTarget = enemies.isEmpty() ? null : enemies.get(0);
+        if (selectedTarget == null || !selectedTarget.active || !enemies.contains(selectedTarget)) {
+            selectedTarget = null;
+            for (Enemy enemy : enemies) {
+                if (enemy.active) { selectedTarget = enemy; break; }
+            }
         }
         return selectedTarget;
     }
 
     private void cycleTarget() {
-        if (enemies.isEmpty()) { selectedTarget = null; return; }
+        if (activeEnemyCount() == 0) { selectedTarget = null; return; }
         int current = enemies.indexOf(selectedTarget());
-        selectedTarget = enemies.get((current + 1) % enemies.size());
+        for (int offset = 1; offset <= enemies.size(); offset++) {
+            Enemy candidate = enemies.get((current + offset + enemies.size()) % enemies.size());
+            if (candidate.active) { selectedTarget = candidate; break; }
+        }
         missileLockTarget = null;
         missileLockTimer = 0f;
     }
 
+    private int activeEnemyCount() {
+        int count = 0;
+        for (Enemy enemy : enemies) if (enemy.active) count++;
+        return count;
+    }
+
     private Enemy findLockCandidate() {
         Enemy target = selectedTarget();
-        if (target == null) return null;
+        if (target == null || !target.active) return null;
         player.getForward(forward);
         Vector3 toTarget = new Vector3(target.aircraft.position).sub(player.position);
         float distance = toTarget.len();
@@ -502,6 +522,11 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
     private void updateEnemies(float delta) {
         for (Enemy enemy : enemies) {
+            if (!enemy.active) {
+                enemy.respawnTimer -= delta;
+                if (enemy.respawnTimer <= 0f) respawnEnemy(enemy);
+                continue;
+            }
             Aircraft aircraft = enemy.aircraft;
             enemy.extendTimer = Math.max(0f, enemy.extendTimer - delta);
 
@@ -633,7 +658,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             Projectile projectile = iterator.next();
             projectile.life -= delta;
 
-            if (projectile.target != null && enemies.contains(projectile.target)) {
+            if (projectile.target != null && projectile.target.active) {
                 float timeToTarget = Math.min(1.8f, projectile.position.dst(projectile.target.aircraft.position) / 88f * 0.58f);
                 Vector3 predictedTarget = new Vector3(projectile.target.aircraft.position)
                     .mulAdd(projectile.target.velocity, timeToTarget);
@@ -647,17 +672,28 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                     currentDirection.rotate(turnAxis, Math.min(angle, 145f * delta));
                 }
                 projectile.velocity.set(currentDirection).scl(88f);
+            } else if (projectile.target != null) {
+                projectile.life = 0f;
             }
 
             projectile.position.mulAdd(projectile.velocity, delta);
             boolean remove = projectile.life <= 0f;
 
             if (projectile.playerOwned) {
-                for (Enemy enemy : enemies) {
-                    if (projectile.position.dst2(enemy.aircraft.position) < 13f) {
-                        enemy.health -= projectile.damage / enemy.aircraft.stats.defense;
+                if (projectile.target != null) {
+                    if (projectile.target.active && projectile.position.dst2(projectile.target.aircraft.position) < 13f) {
+                        projectile.target.health -= projectile.damage / projectile.target.aircraft.stats.defense;
                         remove = true;
-                        break;
+                    } else if (!projectile.target.active) {
+                        remove = true;
+                    }
+                } else {
+                    for (Enemy enemy : enemies) {
+                        if (enemy.active && projectile.position.dst2(enemy.aircraft.position) < 13f) {
+                            enemy.health -= projectile.damage / enemy.aircraft.stats.defense;
+                            remove = true;
+                            break;
+                        }
                     }
                 }
             } else if (projectile.position.dst2(player.position) < 12f) {
@@ -668,16 +704,14 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             if (remove) iterator.remove();
         }
 
-        Iterator<Enemy> enemyIterator = enemies.iterator();
-        while (enemyIterator.hasNext()) {
-            Enemy enemy = enemyIterator.next();
-            if (enemy.health <= 0f) {
+        for (Enemy enemy : enemies) {
+            if (enemy.active && enemy.health <= 0f) {
                 if (selectedTarget == enemy) selectedTarget = null;
                 if (missileLockTarget == enemy) { missileLockTarget = null; missileLockTimer = 0f; }
-                enemyIterator.remove();
+                enemy.active = false;
+                enemy.respawnTimer = 2.0f;
                 destroyed++;
                 score += 150;
-                enemyRespawnTimer = Math.max(enemyRespawnTimer, 2.0f);
             }
         }
         // Sandbox mode never enters a game-over state; restore systems after
@@ -779,7 +813,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         font.setColor(Color.WHITE);
         font.draw(spriteBatch, "CRIMSON SKIES  /  " + player.stats.name + "  /  FREE FLIGHT TEST AREA", 22f, height - 24f);
         font.setColor(new Color(0.65f, 0.86f, 0.96f, 1f));
-        font.draw(spriteBatch, "SCORE  " + score + "      HOSTILES  " + enemies.size()
+        font.draw(spriteBatch, "SCORE  " + score + "      HOSTILES  " + activeEnemyCount()
             + "      DESTROYED  " + destroyed, 22f, height - 49f);
         font.draw(spriteBatch, "HDG  " + String.format(java.util.Locale.ROOT, "%03.0f", headingDegrees)
             + "    SPD  " + (int)(speed * 3.6f) + " KM/H    ALT  " + (int)player.position.y
@@ -851,6 +885,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         shapes.line(radarX - radarRadius * 0.7f, radarY + radarRadius * 0.7f,
             radarX + radarRadius * 0.7f, radarY - radarRadius * 0.7f);
         for (Enemy enemy : enemies) {
+            if (!enemy.active) continue;
             radarContact.set(enemy.aircraft.position).sub(player.position).rot(inverseAircraftRotation);
             float rx = radarX + radarContact.x / radarRange * radarRadius;
             float ry = radarY - radarContact.z / radarRange * radarRadius;
@@ -1064,6 +1099,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         float health;
         float fireTimer = 0.8f + MathUtils.random(0.8f);
         float extendTimer;
+        float respawnTimer;
+        boolean active = true;
         boolean stalled;
 
         Enemy(Aircraft aircraft, int index) {
