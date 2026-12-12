@@ -293,9 +293,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
         // Specific force (inertial acceleration with gravity removed) is a
         // useful approximation of the G-load felt by the pilot.
-        measuredAcceleration.set(playerVelocity).sub(velocityBeforePhysics.set(playerVelocity));
-        // Reconstruct acceleration against the velocity at the start of the
-        // frame; this value is captured before the aerodynamic forces below.
+        // Compare against the velocity captured before aerodynamic forces.
         measuredAcceleration.set(playerVelocity).sub(velocityBeforePhysics).scl(1f / Math.max(delta, 0.0001f));
         measuredAcceleration.y += 9.81f;
         gLoad = MathUtils.clamp(measuredAcceleration.len() / 9.81f, 0f, 10f);
