@@ -1,34 +1,47 @@
 # Crimson Skies
 
-An original 3D arcade flight-combat game built in Java with libGDX. The project is designed around a shared game core with a desktop LWJGL3 launcher and browser builds through **gdx-teavm**, including WebAssembly GC.
+Crimson Skies is an original, lightweight 3D arcade flight-combat game built in Java with libGDX. It takes inspiration from the readable flight handling, dogfighting, target acquisition and compact combat HUD of **Ace Combat 04**, while using original game code and locally bundled CC0 aircraft models.
 
-## Current playable slice
+The project shares one Java game core between a desktop LWJGL3 launcher and browser builds through **gdx-teavm**, including the WebAssembly GC target.
 
-- Imported CC0 F-16 player aircraft and Rafale, Gripen, and Su-27 opponents, with separately animated wing-control and stabilator surfaces.
-- Cockpit and quaternion-driven chase cameras, plus aerodynamic arcade flight handling with lift, drag, wind, and stall behavior.
-- Aircraft models ship locally in the game assets; no runtime model downloads are required.
-- Three hostile fighters with pursuit, turning and return fire.
-- Forward guns, target-locked homing missiles, health and a radar.
-- A first mission with a clear completion / aircraft-lost state.
+## Current playable test area
+
+The game currently boots directly into an endless free-flight sandbox so flight handling and combat can be tuned without mission completion interrupting testing.
+
+- F-16 player aircraft with quaternion-based attitude, aerodynamic lift and drag, gravity, wind, throttle response, stall behavior and animated control surfaces.
+- Three enemy types (Rafale, Gripen and Su-27) with distinct speed, mobility, stability and defense tuning.
+- Enemy fighters use their own velocity, thrust, lift, drag and gravity; they bank into turns and pursue from offset attack lines.
+- Three hostile aircraft remain in the engagement. Destroyed, crashed or distant enemies are replaced automatically.
+- Forward guns, selected-target cycling, forward-cone missile lock, lead-guided missiles and aircraft that generally take multiple missile hits.
+- AC04-inspired heading-up radar, selectable radar scales, target brackets, target range and lock indicator, heading/speed/altitude/throttle/damage readouts.
+- Chase, cockpit and HUD camera views, plus a level-off autopilot.
+- The test area does not end when enemies are eliminated or the player takes fatal damage. Press **R** to reset the flight and restore the starting setup.
+
+The art and rendering remain deliberately simple so the desktop and WebAssembly versions can run on low-power hardware.
 
 ## Controls
 
 | Key | Action |
 | --- | --- |
-| S / W | Pitch up / down |
-| A / D | Yaw left / right |
-| Q / E | Roll |
+| W / S | Pitch down / up |
+| A / D | Roll left / right |
+| Q / E | Yaw left / right (fine heading correction) |
 | Left Shift / Left Ctrl | Increase / decrease throttle |
 | X | Fire guns |
-| Z | Fire a lock-on missile |
-| C | Toggle cockpit / chase camera |
-| R | Restart after mission end |
+| Z | Fire a missile when the selected target is locked |
+| Tab | Cycle selected enemy |
+| M | Cycle radar range |
+| P | Toggle level-off autopilot |
+| C | Cycle chase, cockpit and HUD views |
+| R | Reset the test area |
+
+The control layout follows the broad Normal-mode pattern of AC04: pitch and roll are the primary flight axes, while yaw is reserved for slower corrections.
 
 ## Build
 
 Requires JDK 17 or newer. The included Gradle wrapper downloads the pinned Gradle version automatically.
 
-Run the desktop build:
+Run the desktop game:
 
 ```sh
 ./gradlew :desktop:run
@@ -52,8 +65,9 @@ The browser build needs a browser with WebGL 2 and WebAssembly GC support. The J
 
 ## Direction
 
-The next milestones are a proper hangar and aircraft unlock tree, mission selection and briefing, additional mission types, improved flight physics, audio, and original visual assets. Aircraft and mission data will remain in the shared Java core so desktop and web builds stay in sync.
+The current priority is to make the sandbox flight and combat feel good before building out the campaign. Planned systems include a hangar, aircraft selection and upgrades, mission briefings, timed/score-based objectives, return-to-base rearming, ground targets, audio, and more original environments.
 
+Aircraft and mission data will remain in the shared Java core so desktop and web builds stay in sync.
 
 ## Aircraft model credits
 
