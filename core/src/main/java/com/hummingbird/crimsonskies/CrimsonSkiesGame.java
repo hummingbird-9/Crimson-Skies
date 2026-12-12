@@ -32,8 +32,8 @@ import net.mgsx.gltf.scene3d.scene.SceneAsset;
 import net.mgsx.gltf.scene3d.utils.MaterialConverter;
 
 /**
- * First playable slice of Crimson Skies: a lightweight, procedural 3D dogfight.
- * All geometry is generated at runtime so the first build has no external assets.
+ * First playable slice of Crimson Skies: a lightweight 3D dogfight with
+ * locally bundled glTF aircraft and quaternion-based flight attitude.
  */
 public final class CrimsonSkiesGame extends ApplicationAdapter {
     private static final float PLAYER_MAX_HEALTH = 100f;
@@ -42,6 +42,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private final Vector3 forward = new Vector3();
     private final Matrix4 aircraftRotation = new Matrix4();
     private final Matrix4 inverseAircraftRotation = new Matrix4();
+    private final Matrix4 cameraOrientationMatrix = new Matrix4();
+    private final Matrix4 surfaceRotationMatrix = new Matrix4();
     private final Vector3 localAir = new Vector3();
     private final Vector3 airflowDirection = new Vector3();
     private final Vector3 cameraOffset = new Vector3();
@@ -386,25 +388,27 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         player.getForward(cameraForward);
 
         if (cockpitView) {
-            cameraOffset.set(0f, 0.32f, -2.35f).rot(player.orientation);
+            cameraOffset.set(0f, 0.32f, -2.35f).rot(aircraftRotation);
             camera.position.set(player.position).add(cameraOffset);
             camera.direction.set(cameraForward);
-            camera.up.set(Vector3.Y).rot(player.orientation).nor();
+            camera.up.set(Vector3.Y).rot(aircraftRotation).nor();
         } else {
             // Track a damped copy of the aircraft attitude. Camera up is
             // transformed by the quaternion, never rebuilt from world-up.
             float orientationFollow = 1f - (float)Math.exp(-10.5f * delta);
             if (!cameraInitialized) {
                 cameraOrientation.set(player.orientation);
+                cameraOrientationMatrix.idt().rotate(cameraOrientation);
                 cameraDesiredPosition.set(0f, 3.8f, 14.5f)
-                    .rot(cameraOrientation).add(player.position);
+                    .rot(cameraOrientationMatrix).add(player.position);
                 camera.position.set(cameraDesiredPosition);
                 cameraPositionVelocity.setZero();
                 cameraInitialized = true;
             } else {
                 cameraOrientation.slerp(player.orientation, orientationFollow);
+                cameraOrientationMatrix.idt().rotate(cameraOrientation);
                 cameraDesiredPosition.set(0f, 3.8f, 14.5f)
-                    .rot(cameraOrientation).add(player.position);
+                    .rot(cameraOrientationMatrix).add(player.position);
                 cameraFollowError.set(cameraDesiredPosition).sub(camera.position);
                 cameraPositionVelocity.mulAdd(cameraFollowError, 48f * delta);
                 cameraPositionVelocity.scl((float)Math.exp(-14f * delta));
@@ -413,9 +417,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
             // Aim toward the fighter so the camera remains framed through
             // aggressive banks while its position and roll smoothly catch up.
-            cameraTarget.set(player.position).mulAdd(cameraForward, 6f);
+            cameraTarget.set(player.position).mulAdd(cameraForward, 2.5f);
             camera.direction.set(cameraTarget).sub(camera.position).nor();
-            camera.up.set(Vector3.Y).rot(cameraOrientation).nor();
+            camera.up.set(Vector3.Y).rot(cameraOrientationMatrix).nor();
         }
 
         camera.fieldOfView = 67f;
@@ -554,7 +558,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         }
 
         void getForward(Vector3 out) {
-            out.set(0f, 0f, -1f).rot(orientation).nor();
+            getOrientation(aircraftRotation);
+            out.set(0f, 0f, -1f).rot(aircraftRotation).nor();
         }
 
         void animateControlSurfaces(float pitchDeflection) {
@@ -566,7 +571,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             if (node == null) return;
             surfaceRotation.setFromAxis(Vector3.X, degrees);
             pivot.set(0f, pivotY, pivotZ);
-            rotatedPivot.set(pivot).rot(surfaceRotation);
+            surfaceRotationMatrix.idt().rotate(surfaceRotation);
+            rotatedPivot.set(pivot).rot(surfaceRotationMatrix);
             node.rotation.set(surfaceRotation);
             node.translation.set(pivot).sub(rotatedPivot);
             node.calculateTransforms(false);
