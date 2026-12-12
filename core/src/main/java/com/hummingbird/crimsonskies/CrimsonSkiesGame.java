@@ -297,6 +297,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         float rollInput = axis(Input.Keys.D, Input.Keys.A);
         float yawInput = axis(Input.Keys.E, Input.Keys.Q);
         if (Gdx.input.isKeyJustPressed(Input.Keys.P)) autopilot = !autopilot;
+        if (Gdx.input.isKeyJustPressed(Input.Keys.B)) missiles = STARTING_MISSILES;
         if (Gdx.input.isKeyJustPressed(Input.Keys.TAB)) cycleTarget();
         if (Gdx.input.isKeyJustPressed(Input.Keys.M)) radarScaleIndex = (radarScaleIndex + 1) % 3;
         if (autopilot) {
@@ -816,7 +817,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             + "    G  " + String.format(java.util.Locale.ROOT, "%.1f", gLoad)
             + "    DMG  " + (int)(100f - playerHealth) + "%", width - 350f, height - 52f);
         font.draw(spriteBatch, "GUN  X     MSL  Z / " + missiles
-            + "     TARGET  TAB     RADAR  M [" + radarRangeLabel + "]     LEVEL  P     VIEW  C [" + cameraName + "]",
+            + "     REARM  B     TARGET  TAB     RADAR  M [" + radarRangeLabel + "]     LEVEL  P     VIEW  C [" + cameraName + "]",
             22f, 27f);
         font.setColor(new Color(0.58f, 0.76f, 0.84f, 1f));
         font.draw(spriteBatch, "W/S PITCH    A/D ROLL    Q/E YAW    SHIFT/CTRL THROTTLE    1-8 AIRCRAFT    R RESET", 22f, 49f);
