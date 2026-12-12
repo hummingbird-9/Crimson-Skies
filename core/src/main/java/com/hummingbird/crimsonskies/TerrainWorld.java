@@ -251,7 +251,6 @@ public final class TerrainWorld implements Disposable {
         float originX = chunkX * CHUNK_SIZE;
         float originZ = chunkZ * CHUNK_SIZE;
         float step = CHUNK_SIZE / (float)GRID;
-        float[][] heights = new float[GRID + 1][GRID + 1];
         short[][] vertices = new short[GRID + 1][GRID + 1];
 
         ModelBuilder builder = new ModelBuilder();
@@ -265,7 +264,6 @@ public final class TerrainWorld implements Disposable {
                 float worldX = originX + x * step;
                 float worldZ = originZ + z * step;
                 float height = heightAt(worldX, worldZ);
-                heights[z][x] = height;
 
                 float slopeX = heightAt(worldX + 5f, worldZ) - heightAt(worldX - 5f, worldZ);
                 float slopeZ = heightAt(worldX, worldZ + 5f) - heightAt(worldX, worldZ - 5f);
@@ -363,8 +361,8 @@ public final class TerrainWorld implements Disposable {
         Random random = new Random((((long)(originX / CHUNK_SIZE)) << 32)
             ^ (long)(originZ / CHUNK_SIZE) ^ TERRAIN_SEED);
 
-        for (int i = 0; i < 18; i++) {
-            if (random.nextFloat() > 0.62f) continue;
+        for (int i = 0; i < 52; i++) {
+            if (random.nextFloat() > 0.70f) continue;
             float x = originX + 12f + random.nextFloat() * (CHUNK_SIZE - 24f);
             float z = originZ + 12f + random.nextFloat() * (CHUNK_SIZE - 24f);
             float ground = heightAt(x, z);
@@ -440,7 +438,7 @@ public final class TerrainWorld implements Disposable {
                     volcano.z + (float)Math.sin(angle) * 17f).setNor(0f, 1f, 0f).setCol(lavaColor);
                 ring[i] = lava.vertex(vertexInfo);
             }
-            for (int i = 0; i < ring.length; i++) lava.triangle(center, ring[i], ring[(i + 1) % ring.length]);
+            for (int i = 0; i < ring.length; i++) lava.triangle(center, ring[(i + 1) % ring.length], ring[i]);
         }
 
         Color smokeColor = new Color(0.28f, 0.30f, 0.31f, 1f);
