@@ -57,7 +57,15 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private final Quaternion desiredEnemyOrientation = new Quaternion();
     private final Vector3 localForward = new Vector3(0f, 0f, -1f);
     private final Vector3 cameraPositionVelocity = new Vector3();
+    private final Vector3 cameraRight = new Vector3();
+    private final Vector3 cameraScreenUp = new Vector3();
+    private final Vector3 velocityBeforePhysics = new Vector3();
+    private final Vector3 measuredAcceleration = new Vector3();
     private boolean cameraInitialized;
+    private float cameraShakeClock;
+    private float cameraShakeIntensity;
+    private float rollRate;
+    private float gLoad = 1f;
     private final Vector3 airVelocity = new Vector3(), wind = new Vector3(), liftDirection = new Vector3(), right = new Vector3();
     private final List<Enemy> enemies = new ArrayList<>();
     private final List<Projectile> projectiles = new ArrayList<>();
@@ -162,6 +170,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         missionComplete = false;
         cameraInitialized = false;
         cameraPositionVelocity.setZero();
+        cameraShakeClock = 0f;
+        cameraShakeIntensity = 0f;
+        rollRate = 0f;
+        gLoad = 1f;
 
         addEnemy(-34f, 30f, -105f);
         addEnemy(42f, 17f, -155f);
@@ -218,6 +230,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         player.orientation.mul(attitudeStep.setFromAxis(Vector3.Z, -rollInput * 125f * authority * delta));
         player.orientation.mul(attitudeStep.setFromAxis(Vector3.Y, -yawInput * 34f * authority * delta));
         player.orientation.nor();
+        rollRate = Math.abs(rollInput) * 125f * authority;
 
         // The F-16 exposes separate wing-control and stabilator-control meshes.
         // Animate them with a little actuator lag rather than proxy geometry.
@@ -232,7 +245,6 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         wind.set(2.2f * MathUtils.sin(missionTime * 0.17f), 0.35f * MathUtils.sin(missionTime * 0.11f), 1.4f * MathUtils.cos(missionTime * 0.13f));
         player.getForward(forward);
         speed = playerVelocity.len();
-        stalled = speed < 29f;
         float forwardSpeed = playerVelocity.dot(forward);
         playerVelocity.mulAdd(forward, MathUtils.clamp((throttle - forwardSpeed) * 0.72f, -16f, 24f) * delta);
         airVelocity.set(playerVelocity).sub(wind);
@@ -244,14 +256,26 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         right.set(Vector3.X).rot(aircraftRotation).nor();
         inverseAircraftRotation.set(aircraftRotation).inv();
         localAir.set(airVelocity).rot(inverseAircraftRotation);
+        velocityBeforePhysics.set(playerVelocity);
         float forwardAir = -localAir.z;
         float angleOfAttack = MathUtils.atan2(localAir.y, Math.max(1f, forwardAir));
         float elevonLift = (player.leftElevonDeflection + player.rightElevonDeflection)
             * 0.5f * MathUtils.degreesToRadians * 0.65f;
         float effectiveAngleOfAttack = angleOfAttack + elevonLift;
-        float liftCoefficient = MathUtils.clamp((effectiveAngleOfAttack + 0.075f) * 4f, -1.25f, 1.35f);
-        stalled = speed < 25f || Math.abs(effectiveAngleOfAttack) > 0.34f;
-        if (stalled) liftCoefficient *= 0.28f;
+
+        // A little positive lift at neutral stick keeps the aircraft flying
+        // level at cruise. The higher CL limit allows firm arcade pull-ups.
+        float liftCoefficient = MathUtils.clamp((effectiveAngleOfAttack + 0.12f) * 3.4f, -1.45f, 1.60f);
+
+        // Accelerated stall: the required stall speed rises with aerodynamic
+        // load factor, but ordinary banks no longer trigger an instant stall.
+        float estimatedLiftG = Math.abs(liftCoefficient) * airspeed * airspeed * 0.012f / 9.81f;
+        float acceleratedStallSpeed = 18f * (float)Math.sqrt(Math.max(1f, estimatedLiftG));
+        float angleOfAttackDegrees = Math.abs(effectiveAngleOfAttack) * MathUtils.radiansToDegrees;
+        boolean enteringStall = airspeed < acceleratedStallSpeed || angleOfAttackDegrees > 25f;
+        boolean recoveringStall = airspeed < acceleratedStallSpeed * 0.88f || angleOfAttackDegrees > 19f;
+        stalled = stalled ? recoveringStall : enteringStall;
+        if (stalled) liftCoefficient *= 0.48f;
 
         // Lift is perpendicular to relative wind and follows the aircraft's
         // wing plane, including inverted flight and sustained rolls.
@@ -266,6 +290,16 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         playerVelocity.mulAdd(airVelocity, -drag / Math.max(1f, airspeed) * delta);
         playerVelocity.y -= 9.8f * delta;
         playerVelocity.mulAdd(right, -playerVelocity.dot(right) * Math.min(1f, delta * 0.85f));
+
+        // Specific force (inertial acceleration with gravity removed) is a
+        // useful approximation of the G-load felt by the pilot.
+        measuredAcceleration.set(playerVelocity).sub(velocityBeforePhysics.set(playerVelocity));
+        // Reconstruct acceleration against the velocity at the start of the
+        // frame; this value is captured before the aerodynamic forces below.
+        measuredAcceleration.set(playerVelocity).sub(velocityBeforePhysics).scl(1f / Math.max(delta, 0.0001f));
+        measuredAcceleration.y += 9.81f;
+        gLoad = MathUtils.clamp(measuredAcceleration.len() / 9.81f, 0f, 10f);
+
         speed = playerVelocity.len();
         player.position.mulAdd(playerVelocity, delta);
         if (player.position.y < 3f) { player.position.y = 3f; if (playerVelocity.y < -8f) playerHealth = Math.max(0f, playerHealth - 24f * delta); playerVelocity.y = Math.max(0f, playerVelocity.y); }
@@ -277,6 +311,14 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             cameraInitialized = false;
             cameraPositionVelocity.setZero();
         }
+
+        float highGShake = MathUtils.clamp((gLoad - 1.35f) / 3.7f, 0f, 1f);
+        float rollShake = MathUtils.clamp(rollRate / 165f, 0f, 0.42f);
+        float stallShake = stalled ? 0.88f : 0f;
+        float shakeTarget = Math.max(stallShake, Math.max(highGShake, rollShake));
+        cameraShakeIntensity = MathUtils.lerp(cameraShakeIntensity, shakeTarget,
+            1f - (float)Math.exp(-7.5f * delta));
+        cameraShakeClock += delta * (18f + 38f * cameraShakeIntensity);
 
         updateEnemies(delta);
         updateProjectiles(delta);
@@ -422,10 +464,34 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             camera.up.set(Vector3.Y).rot(cameraOrientationMatrix).nor();
         }
 
+        applyCameraShudder();
         camera.fieldOfView = 67f;
         camera.viewportWidth = Gdx.graphics.getWidth();
         camera.viewportHeight = Gdx.graphics.getHeight();
         camera.update();
+    }
+
+    private void applyCameraShudder() {
+        float intensity = cameraShakeIntensity;
+        if (intensity < 0.003f) return;
+
+        cameraRight.set(camera.direction).crs(camera.up).nor();
+        cameraScreenUp.set(cameraRight).crs(camera.direction).nor();
+
+        // A multi-frequency, deterministic buffet avoids random jitter and
+        // scales smoothly from a light rumble to a pronounced stall shake.
+        float translation = 0.012f + 0.11f * intensity * intensity;
+        float shakeX = (MathUtils.sin(cameraShakeClock * 1.31f)
+            + 0.35f * MathUtils.sin(cameraShakeClock * 2.73f)) * translation * intensity;
+        float shakeY = (MathUtils.cos(cameraShakeClock * 1.77f)
+            + 0.25f * MathUtils.sin(cameraShakeClock * 3.17f)) * translation * 0.72f * intensity;
+        camera.position.mulAdd(cameraRight, shakeX).mulAdd(cameraScreenUp, shakeY);
+
+        float angle = 0.12f + 1.35f * intensity * intensity;
+        camera.direction.rotate(cameraRight, MathUtils.sin(cameraShakeClock * 1.53f) * angle * intensity);
+        camera.direction.rotate(cameraScreenUp, MathUtils.cos(cameraShakeClock * 1.91f) * angle * 0.7f * intensity);
+        camera.direction.nor();
+        camera.up.rotate(camera.direction, MathUtils.sin(cameraShakeClock * 1.23f) * angle * 0.75f * intensity).nor();
     }
 
     private void drawHud() {
@@ -440,7 +506,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         font.draw(spriteBatch, "DESTROY HOSTILE FIGHTERS   " + destroyed + " / 3", 22f, height - 49f);
         Enemy lock = findLockTarget();
         font.draw(spriteBatch, "GUNS  X       MISSILES  Z  /  " + missiles, 22f, height - 73f);
-        font.draw(spriteBatch, "IAS  " + (int)speed + "   ALT  " + (int)player.position.y + "   WIND  " + (int)wind.len(), 22f, 28f);
+        font.draw(spriteBatch, "IAS  " + (int)speed + "   ALT  " + (int)player.position.y
+            + "   G  " + String.format(java.util.Locale.ROOT, "%.1f", gLoad)
+            + "   WIND  " + (int)wind.len(), 22f, 28f);
         font.draw(spriteBatch, "S UP / W DOWN   A/D YAW   Q/E ROLL   SHIFT/CTRL THROTTLE   C VIEW", 22f, 52f);
         font.setColor(stalled ? new Color(1f, 0.35f, 0.2f, 1f) : new Color(0.65f, 0.86f, 0.96f, 1f));
         font.draw(spriteBatch, stalled ? "STALL WARNING - LOWER NOSE / ADD THROTTLE" : (lock == null ? "MISSILE SEEKING: NO LOCK" : "MISSILE LOCK: HOSTILE IN RANGE"), 22f, 76f);
