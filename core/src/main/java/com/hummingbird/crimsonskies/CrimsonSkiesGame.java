@@ -90,6 +90,13 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private SceneAsset rafaleAircraftAsset;
     private SceneAsset gripenAircraftAsset;
     private SceneAsset su27AircraftAsset;
+    private SceneAsset f14AircraftAsset;
+    private SceneAsset f15AircraftAsset;
+    private SceneAsset f22AircraftAsset;
+    private SceneAsset f35AircraftAsset;
+    private SceneAsset fa18AircraftAsset;
+    private SceneAsset mig29AircraftAsset;
+    private SceneAsset typhoonAircraftAsset;
     private Model ocean;
     private ModelInstance oceanInstance;
     private Model playerBulletModel;
@@ -163,6 +170,13 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         rafaleAircraftAsset = loader.load(Gdx.files.internal("aircraft/rafale.glb"));
         gripenAircraftAsset = loader.load(Gdx.files.internal("aircraft/gripen.glb"));
         su27AircraftAsset = loader.load(Gdx.files.internal("aircraft/su27.glb"));
+        f14AircraftAsset = loader.load(Gdx.files.internal("aircraft/f14.glb"));
+        f15AircraftAsset = loader.load(Gdx.files.internal("aircraft/f15.glb"));
+        f22AircraftAsset = loader.load(Gdx.files.internal("aircraft/f22.glb"));
+        f35AircraftAsset = loader.load(Gdx.files.internal("aircraft/f35.glb"));
+        fa18AircraftAsset = loader.load(Gdx.files.internal("aircraft/fa18.glb"));
+        mig29AircraftAsset = loader.load(Gdx.files.internal("aircraft/mig29.glb"));
+        typhoonAircraftAsset = loader.load(Gdx.files.internal("aircraft/typhoon.glb"));
     }
 
     private Material material(Color color) {
@@ -172,8 +186,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private void startSandbox() {
         enemies.clear();
         projectiles.clear();
-        SceneAsset[] playerModels = { playerAircraftAsset, rafaleAircraftAsset, gripenAircraftAsset, su27AircraftAsset };
-        AircraftStats[] playerStats = { AircraftStats.F16, AircraftStats.RAFALE, AircraftStats.GRIPEN, AircraftStats.SU27 };
+        SceneAsset[] playerModels = { playerAircraftAsset, f14AircraftAsset, f15AircraftAsset, f22AircraftAsset,
+            f35AircraftAsset, fa18AircraftAsset, mig29AircraftAsset, typhoonAircraftAsset };
+        AircraftStats[] playerStats = { AircraftStats.F16, AircraftStats.F14, AircraftStats.F15, AircraftStats.F22,
+            AircraftStats.F35, AircraftStats.FA18, AircraftStats.MIG29, AircraftStats.TYPHOON };
         player = new Aircraft(false, new Vector3(0f, 24f, 0f), playerModels[playerAircraftIndex], 0.48f,
             playerStats[playerAircraftIndex]);
         playerMaxHealth = PLAYER_MAX_HEALTH * player.stats.defense;
@@ -208,10 +224,15 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     }
 
     private void addEnemy(float x, float y, float z) {
-        SceneAsset[] models = { rafaleAircraftAsset, gripenAircraftAsset, su27AircraftAsset };
+        SceneAsset[] models = { rafaleAircraftAsset, gripenAircraftAsset, su27AircraftAsset,
+            f14AircraftAsset, f15AircraftAsset, f22AircraftAsset, f35AircraftAsset,
+            fa18AircraftAsset, mig29AircraftAsset, typhoonAircraftAsset };
+        AircraftStats[] profiles = { AircraftStats.RAFALE, AircraftStats.GRIPEN, AircraftStats.SU27,
+            AircraftStats.F14, AircraftStats.F15, AircraftStats.F22, AircraftStats.F35,
+            AircraftStats.FA18, AircraftStats.MIG29, AircraftStats.TYPHOON };
         int slot = enemySerial % models.length;
         SceneAsset model = models[slot];
-        AircraftStats stats = slot == 0 ? AircraftStats.RAFALE : (slot == 1 ? AircraftStats.GRIPEN : AircraftStats.SU27);
+        AircraftStats stats = profiles[slot];
         Enemy enemy = new Enemy(new Aircraft(true, new Vector3(x, y, z), model, 0.48f, stats), enemySerial++);
         enemy.initialize(player.position);
         enemies.add(enemy);
@@ -254,6 +275,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_2)) requestedAircraft = 1;
         else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_3)) requestedAircraft = 2;
         else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_4)) requestedAircraft = 3;
+        else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_5)) requestedAircraft = 4;
+        else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_6)) requestedAircraft = 5;
+        else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_7)) requestedAircraft = 6;
+        else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_8)) requestedAircraft = 7;
         if (requestedAircraft >= 0) {
             playerAircraftIndex = requestedAircraft;
             startSandbox();
@@ -736,7 +761,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             + "     TARGET  TAB     RADAR  M [" + radarRangeLabel + "]     LEVEL  P     VIEW  C [" + cameraName + "]",
             22f, 27f);
         font.setColor(new Color(0.58f, 0.76f, 0.84f, 1f));
-        font.draw(spriteBatch, "W/S PITCH    A/D ROLL    Q/E YAW    SHIFT/CTRL THROTTLE    1-4 AIRCRAFT    R RESET", 22f, 49f);
+        font.draw(spriteBatch, "W/S PITCH    A/D ROLL    Q/E YAW    SHIFT/CTRL THROTTLE    1-8 AIRCRAFT    R RESET", 22f, 49f);
         font.setColor(locked ? new Color(0.35f, 1f, 0.7f, 1f)
             : (stalled ? new Color(1f, 0.45f, 0.28f, 1f) : new Color(0.65f, 0.86f, 0.96f, 1f)));
         if (stalled) {
@@ -863,6 +888,13 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         if (rafaleAircraftAsset != null) rafaleAircraftAsset.dispose();
         if (gripenAircraftAsset != null) gripenAircraftAsset.dispose();
         if (su27AircraftAsset != null) su27AircraftAsset.dispose();
+        if (f14AircraftAsset != null) f14AircraftAsset.dispose();
+        if (f15AircraftAsset != null) f15AircraftAsset.dispose();
+        if (f22AircraftAsset != null) f22AircraftAsset.dispose();
+        if (f35AircraftAsset != null) f35AircraftAsset.dispose();
+        if (fa18AircraftAsset != null) fa18AircraftAsset.dispose();
+        if (mig29AircraftAsset != null) mig29AircraftAsset.dispose();
+        if (typhoonAircraftAsset != null) typhoonAircraftAsset.dispose();
         ocean.dispose();
         playerBulletModel.dispose();
         enemyBulletModel.dispose();
@@ -875,6 +907,13 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         static final AircraftStats RAFALE = new AircraftStats("RAFALE", 1.02f, 1.08f, 1.00f, 1.07f, 1.02f, 1.00f);
         static final AircraftStats GRIPEN = new AircraftStats("GRIPEN", 0.98f, 1.00f, 0.92f, 1.13f, 0.94f, 0.90f);
         static final AircraftStats SU27 = new AircraftStats("SU-27", 1.08f, 1.10f, 0.98f, 0.98f, 1.10f, 1.12f);
+        static final AircraftStats F14 = new AircraftStats("F-14", 1.08f, 1.08f, 0.90f, 0.90f, 1.03f, 1.08f);
+        static final AircraftStats F15 = new AircraftStats("F-15", 1.08f, 1.10f, 1.05f, 0.98f, 1.00f, 1.05f);
+        static final AircraftStats F22 = new AircraftStats("F-22", 1.12f, 1.16f, 1.00f, 1.16f, 1.14f, 1.08f);
+        static final AircraftStats F35 = new AircraftStats("F-35", 1.02f, 1.10f, 1.14f, 1.04f, 1.12f, 1.15f);
+        static final AircraftStats FA18 = new AircraftStats("F/A-18", 0.98f, 1.04f, 1.08f, 1.07f, 1.05f, 1.03f);
+        static final AircraftStats MIG29 = new AircraftStats("MiG-29", 1.06f, 1.08f, 0.86f, 1.13f, 0.91f, 0.94f);
+        static final AircraftStats TYPHOON = new AircraftStats("TYPHOON", 1.05f, 1.14f, 1.05f, 1.12f, 1.08f, 1.00f);
 
         final String name;
         final float speed, airToAir, airToGround, mobility, stability, defense;
