@@ -1,0 +1,505 @@
+package com.hummingbird.crimsonskies;
+
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.VertexAttributes;
+import com.badlogic.gdx.graphics.g3d.Environment;
+import com.badlogic.gdx.graphics.g3d.Material;
+import com.badlogic.gdx.graphics.g3d.Model;
+import com.badlogic.gdx.graphics.g3d.ModelBatch;
+import com.badlogic.gdx.graphics.g3d.ModelInstance;
+import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
+import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
+import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.utils.Disposable;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.Map;
+import java.util.Random;
+
+/**
+ * Seeded, chunked terrain for the free-flight test area.
+ *
+ * Geometry is generated from a continuous multi-octave value-noise height
+ * function. Only nearby chunks are kept in memory; each chunk combines its
+ * terrain, river surface, trees and volcanic details into one Model.
+ */
+public final class TerrainWorld implements Disposable {
+    private static final int CHUNK_SIZE = 420;
+    private static final int GRID = 18;
+    private static final int CHUNK_RADIUS = 3;
+    private static final float SEA_LEVEL = 0f;
+    private static final float RIVER_LEVEL = 2.2f;
+    private static final float VOLCANO_CELL = 1120f;
+
+    private static final long TERRAIN_SEED = 0x4C534B59534B4945L;
+
+    private final Map<Long, TerrainChunk> chunks = new HashMap<>();
+    private final Model oceanModel;
+    private final ModelInstance oceanInstance;
+    private final Material whiteMaterial = new Material(ColorAttribute.createDiffuse(Color.WHITE));
+    private final Material oceanMaterial = new Material(ColorAttribute.createDiffuse(new Color(0.035f, 0.20f, 0.29f, 1f)));
+
+    private final Color vertexColor = new Color();
+    private final MeshPartBuilder.VertexInfo vertexInfo = new MeshPartBuilder.VertexInfo();
+    private final Matrix4 vertexTransform = new Matrix4();
+
+    public TerrainWorld() {
+        ModelBuilder builder = new ModelBuilder();
+        long attributes = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal;
+        oceanModel = builder.createBox(CHUNK_SIZE * 10f, 1f, CHUNK_SIZE * 10f, oceanMaterial, attributes);
+        oceanInstance = new ModelInstance(oceanModel);
+    }
+
+    /** Height of the land surface. Water is at zero; river beds are carved below their visible water surface. */
+    public static float heightAt(float worldX, float worldZ) {
+        float height = baseTerrainHeight(worldX, worldZ);
+        float riverDistance = riverDistanceAt(worldX, worldZ);
+        if (riverDistance < 43f) {
+            float cut = 1f - riverDistance / 43f;
+            height -= 38f * cut * cut;
+            if (riverDistance < 8.5f) height = Math.min(height, -3.5f);
+        }
+        return height;
+    }
+
+    private static float baseTerrainHeight(float x, float z) {
+        float continent = fbm(x * 0.00056f, z * 0.00056f, 4, 17);
+        float broadHills = fbm(x * 0.0028f, z * 0.0028f, 4, 29);
+        float detail = fbm(x * 0.011f, z * 0.011f, 2, 43);
+        float ridgeNoise = 1f - Math.abs(valueNoise(x * 0.00215f, z * 0.00215f, 61));
+        float mountainMask = smoothStep(-0.12f, 0.66f, continent);
+        float ridges = (float)Math.pow(Math.max(0f, ridgeNoise), 2.75f) * 165f * mountainMask;
+        float height = 14f + continent * 23f + broadHills * 14f + detail * 3.2f + ridges;
+
+        // A guaranteed landmark near the initial test area plus a deterministic
+        // grid of additional volcanoes across the procedurally generated world.
+        height = Math.max(height, volcanoHeight(x, z, 560f, -470f, 225f));
+        int cellX = floor(x / VOLCANO_CELL);
+        int cellZ = floor(z / VOLCANO_CELL);
+        for (int dz = -1; dz <= 1; dz++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                float centerX = volcanoCenterX(cellX + dx, cellZ + dz);
+                float centerZ = volcanoCenterZ(cellX + dx, cellZ + dz);
+                float radius = volcanoRadius(cellX + dx, cellZ + dz);
+                height = Math.max(height, volcanoHeight(x, z, centerX, centerZ, radius));
+            }
+        }
+        return height;
+    }
+
+    private static float volcanoHeight(float x, float z, float centerX, float centerZ, float radius) {
+        float dx = x - centerX;
+        float dz = z - centerZ;
+        float distance = (float)Math.sqrt(dx * dx + dz * dz);
+        if (distance >= radius) return -10000f;
+        float t = 1f - distance / radius;
+        float cone = 230f * (float)Math.pow(t, 1.38f);
+        if (distance < 29f) {
+            cone -= 58f * (1f - distance / 29f);
+        } else if (distance < 48f) {
+            cone += 11f * (1f - (distance - 29f) / 19f);
+        }
+        return 18f + cone;
+    }
+
+    private static float volcanoDistanceAt(float x, float z) {
+        float best = distance(x, z, 560f, -470f);
+        int cellX = floor(x / VOLCANO_CELL);
+        int cellZ = floor(z / VOLCANO_CELL);
+        for (int dz = -1; dz <= 1; dz++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                best = Math.min(best, distance(x, z,
+                    volcanoCenterX(cellX + dx, cellZ + dz),
+                    volcanoCenterZ(cellX + dx, cellZ + dz)));
+            }
+        }
+        return best;
+    }
+
+    private static float volcanoCenterX(int cellX, int cellZ) {
+        return (cellX + 0.5f) * VOLCANO_CELL + hash01(cellX, cellZ, 101) * 390f - 195f;
+    }
+
+    private static float volcanoCenterZ(int cellX, int cellZ) {
+        return (cellZ + 0.5f) * VOLCANO_CELL + hash01(cellX, cellZ, 211) * 390f - 195f;
+    }
+
+    private static float volcanoRadius(int cellX, int cellZ) {
+        return 175f + hash01(cellX, cellZ, 307) * 65f;
+    }
+
+    private static float riverDistanceAt(float x, float z) {
+        float mainRiverZ = 115f * (float)Math.sin(x * 0.00135f)
+            + 43f * (float)Math.sin(x * 0.00375f + 0.8f)
+            + 24f * valueNoise(x * 0.0021f, 13.7f, 401);
+        float tributaryX = 500f + 135f * (float)Math.sin(z * 0.00112f + 0.7f)
+            + 42f * (float)Math.sin(z * 0.0034f + 1.3f);
+        return Math.min(Math.abs(z - mainRiverZ), Math.abs(x - tributaryX));
+    }
+
+    private static float fbm(float x, float z, int octaves, int seed) {
+        float sum = 0f;
+        float amplitude = 0.5f;
+        float frequency = 1f;
+        float normalization = 0f;
+        for (int i = 0; i < octaves; i++) {
+            sum += valueNoise(x * frequency, z * frequency, seed + i * 97) * amplitude;
+            normalization += amplitude;
+            amplitude *= 0.5f;
+            frequency *= 2.03f;
+        }
+        return sum / normalization;
+    }
+
+    private static float valueNoise(float x, float z, int seed) {
+        int x0 = floor(x);
+        int z0 = floor(z);
+        int x1 = x0 + 1;
+        int z1 = z0 + 1;
+        float tx = smooth(x - x0);
+        float tz = smooth(z - z0);
+        float a = lerp(hashSigned(x0, z0, seed), hashSigned(x1, z0, seed), tx);
+        float b = lerp(hashSigned(x0, z1, seed), hashSigned(x1, z1, seed), tx);
+        return lerp(a, b, tz);
+    }
+
+    private static float hashSigned(int x, int z, int seed) {
+        long n = TERRAIN_SEED ^ ((long)x * 0x9E3779B185EBCA87L)
+            ^ ((long)z * 0xC2B2AE3D27D4EB4FL) ^ ((long)seed * 0x165667B19E3779F9L);
+        n ^= n >>> 30;
+        n *= 0xBF58476D1CE4E5B9L;
+        n ^= n >>> 27;
+        n *= 0x94D049BB133111EBL;
+        n ^= n >>> 31;
+        return ((n & 0xFFFFFFL) / 8388607.5f) - 1f;
+    }
+
+    private static float hash01(int x, int z, int seed) {
+        return (hashSigned(x, z, seed) + 1f) * 0.5f;
+    }
+
+    private static float smooth(float t) {
+        return t * t * (3f - 2f * t);
+    }
+
+    private static float smoothStep(float edge0, float edge1, float value) {
+        float t = clamp((value - edge0) / (edge1 - edge0), 0f, 1f);
+        return t * t * (3f - 2f * t);
+    }
+
+    private static float lerp(float a, float b, float t) {
+        return a + (b - a) * t;
+    }
+
+    private static float clamp(float value, float minimum, float maximum) {
+        return Math.max(minimum, Math.min(maximum, value));
+    }
+
+    private static int floor(float value) {
+        return (int)Math.floor(value);
+    }
+
+    private static float distance(float x, float z, float centerX, float centerZ) {
+        float dx = x - centerX;
+        float dz = z - centerZ;
+        return (float)Math.sqrt(dx * dx + dz * dz);
+    }
+
+    /** Build newly visible chunks before ModelBatch begins queuing renderables. */
+    public void prepare(float playerX, float playerZ) {
+        int centerChunkX = floor(playerX / CHUNK_SIZE);
+        int centerChunkZ = floor(playerZ / CHUNK_SIZE);
+        ensureChunks(centerChunkX, centerChunkZ);
+    }
+
+    /** Draws the ocean and the already-prepared nearby terrain chunks. */
+    public void render(ModelBatch batch, Environment environment, float playerX, float playerZ) {
+        oceanInstance.transform.setToTranslation(playerX, -0.5f, playerZ);
+        batch.render(oceanInstance, environment);
+        for (TerrainChunk chunk : chunks.values()) {
+            batch.render(chunk.instance, environment);
+        }
+    }
+
+    private void ensureChunks(int centerX, int centerZ) {
+        for (int dz = -CHUNK_RADIUS; dz <= CHUNK_RADIUS; dz++) {
+            for (int dx = -CHUNK_RADIUS; dx <= CHUNK_RADIUS; dx++) {
+                int chunkX = centerX + dx;
+                int chunkZ = centerZ + dz;
+                long key = chunkKey(chunkX, chunkZ);
+                if (!chunks.containsKey(key)) chunks.put(key, buildChunk(chunkX, chunkZ));
+            }
+        }
+
+        Iterator<Map.Entry<Long, TerrainChunk>> iterator = chunks.entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<Long, TerrainChunk> entry = iterator.next();
+            TerrainChunk chunk = entry.getValue();
+            if (Math.abs(chunk.chunkX - centerX) > CHUNK_RADIUS
+                || Math.abs(chunk.chunkZ - centerZ) > CHUNK_RADIUS) {
+                chunk.model.dispose();
+                iterator.remove();
+            }
+        }
+    }
+
+    private TerrainChunk buildChunk(int chunkX, int chunkZ) {
+        float originX = chunkX * CHUNK_SIZE;
+        float originZ = chunkZ * CHUNK_SIZE;
+        float step = CHUNK_SIZE / (float)GRID;
+        float[][] heights = new float[GRID + 1][GRID + 1];
+        short[][] vertices = new short[GRID + 1][GRID + 1];
+
+        ModelBuilder builder = new ModelBuilder();
+        long attributes = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal
+            | VertexAttributes.Usage.ColorUnpacked;
+        builder.begin();
+
+        MeshPartBuilder ground = builder.part("terrain", GL20.GL_TRIANGLES, attributes, whiteMaterial);
+        for (int z = 0; z <= GRID; z++) {
+            for (int x = 0; x <= GRID; x++) {
+                float worldX = originX + x * step;
+                float worldZ = originZ + z * step;
+                float height = heightAt(worldX, worldZ);
+                heights[z][x] = height;
+
+                float slopeX = heightAt(worldX + 5f, worldZ) - heightAt(worldX - 5f, worldZ);
+                float slopeZ = heightAt(worldX, worldZ + 5f) - heightAt(worldX, worldZ - 5f);
+                float nx = -slopeX;
+                float ny = 10f;
+                float nz = -slopeZ;
+                float inverseLength = 1f / (float)Math.sqrt(nx * nx + ny * ny + nz * nz);
+
+                chooseGroundColor(worldX, worldZ, height, ny * inverseLength);
+                vertexInfo.setPos(worldX, height, worldZ)
+                    .setNor(nx * inverseLength, ny * inverseLength, nz * inverseLength)
+                    .setCol(vertexColor);
+                vertices[z][x] = ground.vertex(vertexInfo);
+            }
+        }
+
+        for (int z = 0; z < GRID; z++) {
+            for (int x = 0; x < GRID; x++) {
+                short a = vertices[z][x];
+                short b = vertices[z][x + 1];
+                short c = vertices[z + 1][x + 1];
+                short d = vertices[z + 1][x];
+                ground.triangle(a, d, b);
+                ground.triangle(b, d, c);
+            }
+        }
+
+        addRiverWater(builder, attributes, originX, originZ, step);
+        addTrees(builder, attributes, originX, originZ, step);
+        addVolcanoDetails(builder, attributes, chunkX, chunkZ);
+
+        Model model = builder.end();
+        TerrainChunk chunk = new TerrainChunk(chunkX, chunkZ, model);
+        return chunk;
+    }
+
+    private void chooseGroundColor(float x, float z, float height, float normalY) {
+        float variation = valueNoise(x * 0.018f, z * 0.018f, 701) * 0.035f;
+        float volcanoDistance = volcanoDistanceAt(x, z);
+        if (volcanoDistance < 18f) {
+            vertexColor.set(0.92f, 0.19f + variation, 0.035f, 1f);
+        } else if (height > 174f) {
+            vertexColor.set(0.78f + variation, 0.82f + variation, 0.84f + variation, 1f);
+        } else if (normalY < 0.77f || height > 112f || volcanoDistance < 82f) {
+            float rock = clamp(0.34f + variation, 0.27f, 0.43f);
+            vertexColor.set(rock, rock * 1.04f, rock * 1.08f, 1f);
+        } else if (height < 9f) {
+            vertexColor.set(0.65f + variation, 0.55f + variation, 0.34f + variation, 1f);
+        } else {
+            vertexColor.set(0.13f + variation, 0.34f + variation, 0.16f + variation, 1f);
+        }
+    }
+
+    private void addRiverWater(ModelBuilder builder, long attributes, float originX, float originZ, float step) {
+        int riverCells = 0;
+        for (int z = 0; z < GRID; z++) {
+            for (int x = 0; x < GRID; x++) {
+                float centerX = originX + (x + 0.5f) * step;
+                float centerZ = originZ + (z + 0.5f) * step;
+                if (riverDistanceAt(centerX, centerZ) < 13f
+                    && baseTerrainHeight(centerX, centerZ) > 5f) riverCells++;
+            }
+        }
+        if (riverCells == 0) return;
+
+        MeshPartBuilder water = builder.part("river-water", GL20.GL_TRIANGLES, attributes, whiteMaterial);
+        Color waterColor = new Color(0.035f, 0.42f, 0.62f, 1f);
+        for (int z = 0; z < GRID; z++) {
+            for (int x = 0; x < GRID; x++) {
+                float centerX = originX + (x + 0.5f) * step;
+                float centerZ = originZ + (z + 0.5f) * step;
+                if (riverDistanceAt(centerX, centerZ) >= 13f
+                    || baseTerrainHeight(centerX, centerZ) <= 5f) continue;
+
+                float x0 = originX + x * step;
+                float x1 = x0 + step;
+                float z0 = originZ + z * step;
+                float z1 = z0 + step;
+                vertexInfo.setPos(x0, RIVER_LEVEL, z0).setNor(0f, 1f, 0f).setCol(waterColor);
+                short a = water.vertex(vertexInfo);
+                vertexInfo.setPos(x1, RIVER_LEVEL, z0).setNor(0f, 1f, 0f).setCol(waterColor);
+                short b = water.vertex(vertexInfo);
+                vertexInfo.setPos(x1, RIVER_LEVEL, z1).setNor(0f, 1f, 0f).setCol(waterColor);
+                short c = water.vertex(vertexInfo);
+                vertexInfo.setPos(x0, RIVER_LEVEL, z1).setNor(0f, 1f, 0f).setCol(waterColor);
+                short d = water.vertex(vertexInfo);
+                water.triangle(a, d, b);
+                water.triangle(b, d, c);
+            }
+        }
+    }
+
+    private void addTrees(ModelBuilder builder, long attributes, float originX, float originZ, float step) {
+        List<TreePlacement> trees = new java.util.ArrayList<>();
+        Random random = new Random((((long)(originX / CHUNK_SIZE)) << 32)
+            ^ (long)(originZ / CHUNK_SIZE) ^ TERRAIN_SEED);
+
+        for (int i = 0; i < 18; i++) {
+            if (random.nextFloat() > 0.62f) continue;
+            float x = originX + 12f + random.nextFloat() * (CHUNK_SIZE - 24f);
+            float z = originZ + 12f + random.nextFloat() * (CHUNK_SIZE - 24f);
+            float ground = heightAt(x, z);
+            if (ground < 9f || ground > 92f || riverDistanceAt(x, z) < 30f) continue;
+            float slopeX = heightAt(x + 8f, z) - heightAt(x - 8f, z);
+            float slopeZ = heightAt(x, z + 8f) - heightAt(x, z - 8f);
+            if ((float)Math.sqrt(slopeX * slopeX + slopeZ * slopeZ) > 15f) continue;
+            trees.add(new TreePlacement(x, z, ground,
+                0.72f + random.nextFloat() * 0.58f, random.nextFloat() * 360f));
+        }
+        if (trees.isEmpty()) return;
+
+        Color trunkColor = new Color(0.28f, 0.15f, 0.075f, 1f);
+        Color leafColor = new Color(0.055f, 0.22f, 0.09f, 1f);
+
+        // Build each material part in sequence. ModelBuilder can reuse the same
+        // MeshBuilder for identical vertex layouts, so do not retain two part
+        // references at once.
+        MeshPartBuilder trunks = builder.part("tree-trunks", GL20.GL_TRIANGLES, attributes, whiteMaterial);
+        trunks.setColor(trunkColor);
+        for (TreePlacement tree : trees) {
+            vertexTransform.setToTranslation(tree.x, tree.ground + 3.6f * tree.scale, tree.z)
+                .rotate(Vector3.Y, tree.yaw).scale(tree.scale, tree.scale, tree.scale);
+            trunks.setVertexTransform(vertexTransform);
+            trunks.cylinder(1.35f, 7.2f, 1.35f, 5);
+        }
+
+        MeshPartBuilder crowns = builder.part("tree-crowns", GL20.GL_TRIANGLES, attributes, whiteMaterial);
+        crowns.setColor(leafColor);
+        for (TreePlacement tree : trees) {
+            vertexTransform.setToTranslation(tree.x, tree.ground + 10.5f * tree.scale, tree.z)
+                .rotate(Vector3.Y, tree.yaw).scale(tree.scale, tree.scale, tree.scale);
+            crowns.setVertexTransform(vertexTransform);
+            crowns.cone(9.5f, 16f, 9.5f, 6);
+            vertexTransform.setToTranslation(tree.x, tree.ground + 16.5f * tree.scale, tree.z)
+                .rotate(Vector3.Y, tree.yaw).scale(tree.scale * 0.72f, tree.scale * 0.72f, tree.scale * 0.72f);
+            crowns.setVertexTransform(vertexTransform);
+            crowns.cone(7f, 12f, 7f, 6);
+        }
+    }
+
+    private void addVolcanoDetails(ModelBuilder builder, long attributes, int chunkX, int chunkZ) {
+        float originX = chunkX * CHUNK_SIZE;
+        float originZ = chunkZ * CHUNK_SIZE;
+        List<VolcanoPlacement> volcanoes = new java.util.ArrayList<>();
+        int baseCellX = floor(originX / VOLCANO_CELL);
+        int baseCellZ = floor(originZ / VOLCANO_CELL);
+        for (int cellZ = baseCellZ - 1; cellZ <= baseCellZ + 1; cellZ++) {
+            for (int cellX = baseCellX - 1; cellX <= baseCellX + 1; cellX++) {
+                float centerX = volcanoCenterX(cellX, cellZ);
+                float centerZ = volcanoCenterZ(cellX, cellZ);
+                if (insideChunk(centerX, centerZ, originX, originZ)) {
+                    volcanoes.add(new VolcanoPlacement(centerX, centerZ));
+                }
+            }
+        }
+        if (insideChunk(560f, -470f, originX, originZ)) {
+            volcanoes.add(new VolcanoPlacement(560f, -470f));
+        }
+        if (volcanoes.isEmpty()) return;
+
+        Color lavaColor = new Color(1f, 0.19f, 0.025f, 1f);
+        MeshPartBuilder lava = builder.part("volcano-lava", GL20.GL_TRIANGLES, attributes, whiteMaterial);
+        lava.setColor(lavaColor);
+        for (VolcanoPlacement volcano : volcanoes) {
+            float centerY = heightAt(volcano.x, volcano.z) + 1.8f;
+            vertexInfo.setPos(volcano.x, centerY, volcano.z).setNor(0f, 1f, 0f).setCol(lavaColor);
+            short center = lava.vertex(vertexInfo);
+            short[] ring = new short[12];
+            for (int i = 0; i < ring.length; i++) {
+                float angle = (float)(Math.PI * 2.0 * i / ring.length);
+                vertexInfo.setPos(volcano.x + (float)Math.cos(angle) * 17f, centerY,
+                    volcano.z + (float)Math.sin(angle) * 17f).setNor(0f, 1f, 0f).setCol(lavaColor);
+                ring[i] = lava.vertex(vertexInfo);
+            }
+            for (int i = 0; i < ring.length; i++) lava.triangle(center, ring[i], ring[(i + 1) % ring.length]);
+        }
+
+        Color smokeColor = new Color(0.28f, 0.30f, 0.31f, 1f);
+        MeshPartBuilder smoke = builder.part("volcano-smoke", GL20.GL_TRIANGLES, attributes, whiteMaterial);
+        smoke.setColor(smokeColor);
+        for (VolcanoPlacement volcano : volcanoes) {
+            float centerY = heightAt(volcano.x, volcano.z) + 1.8f;
+            vertexTransform.setToTranslation(volcano.x, centerY + 58f, volcano.z);
+            smoke.setVertexTransform(vertexTransform);
+            smoke.sphere(27f, 27f, 27f, 7, 5);
+            vertexTransform.setToTranslation(volcano.x + 7f, centerY + 78f, volcano.z - 4f)
+                .scale(0.72f, 0.72f, 0.72f);
+            smoke.setVertexTransform(vertexTransform);
+            smoke.sphere(27f, 27f, 27f, 7, 5);
+            vertexTransform.setToTranslation(volcano.x - 8f, centerY + 95f, volcano.z + 3f)
+                .scale(0.52f, 0.52f, 0.52f);
+            smoke.setVertexTransform(vertexTransform);
+            smoke.sphere(27f, 27f, 27f, 7, 5);
+        }
+    }
+
+    private static boolean insideChunk(float x, float z, float originX, float originZ) {
+        return x >= originX && x < originX + CHUNK_SIZE
+            && z >= originZ && z < originZ + CHUNK_SIZE;
+    }
+
+    private static final class TreePlacement {
+        final float x, z, ground, scale, yaw;
+        TreePlacement(float x, float z, float ground, float scale, float yaw) {
+            this.x = x; this.z = z; this.ground = ground; this.scale = scale; this.yaw = yaw;
+        }
+    }
+
+    private static final class VolcanoPlacement {
+        final float x, z;
+        VolcanoPlacement(float x, float z) { this.x = x; this.z = z; }
+    }
+
+    private static long chunkKey(int x, int z) {
+        return (((long)x) << 32) ^ (z & 0xffffffffL);
+    }
+
+    @Override
+    public void dispose() {
+        for (TerrainChunk chunk : chunks.values()) chunk.model.dispose();
+        chunks.clear();
+        oceanModel.dispose();
+    }
+
+    private static final class TerrainChunk {
+        final int chunkX;
+        final int chunkZ;
+        final Model model;
+        final ModelInstance instance;
+
+        TerrainChunk(int chunkX, int chunkZ, Model model) {
+            this.chunkX = chunkX;
+            this.chunkZ = chunkZ;
+            this.model = model;
+            instance = new ModelInstance(model);
+        }
+    }
+}

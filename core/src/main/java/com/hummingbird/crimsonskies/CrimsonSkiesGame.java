@@ -18,6 +18,7 @@ import com.badlogic.gdx.graphics.g3d.model.Node;
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.environment.DirectionalLight;
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
+import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
@@ -41,6 +42,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private static final float MISSILE_LOCK_RANGE = 320f;
     private static final float MISSILE_LOCK_DOT = 0.91f;
     private static final float MISSILE_LOCK_SECONDS = 0.72f;
+    private static final float MISSILE_SPEED = 142f;
+    private static final float WORLD_CEILING = 560f;
 
     private final Vector3 forward = new Vector3();
     private final Matrix4 aircraftRotation = new Matrix4();
@@ -102,11 +105,12 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private AircraftStats[] playerAircraftProfiles;
     private SceneAsset[] enemyAircraftModels;
     private AircraftStats[] enemyAircraftProfiles;
-    private Model ocean;
-    private ModelInstance oceanInstance;
+    private TerrainWorld terrainWorld;
     private Model playerBulletModel;
     private Model enemyBulletModel;
     private Model missileModel;
+    private Model missileFlameModel;
+    private Model missileCoreModel;
 
     private Aircraft player;
     private float playerHealth = PLAYER_MAX_HEALTH;
@@ -142,7 +146,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
         camera = new PerspectiveCamera(67f, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
         camera.near = 0.1f;
-        camera.far = 1800f;
+        camera.far = 2400f;
 
         environment = new Environment();
         environment.set(new ColorAttribute(ColorAttribute.AmbientLight, 0.72f, 0.76f, 0.84f, 1f));
@@ -150,6 +154,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
         buildModels();
         loadAircraftModels();
+        terrainWorld = new TerrainWorld();
         startSandbox();
     }
 
@@ -157,17 +162,36 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         ModelBuilder builder = new ModelBuilder();
         long attributes = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal;
 
-        // Lightweight ocean and weapon geometry; fighters are imported from
-        // compact CC0 glTF assets bundled locally with the game.
-        ocean = builder.createBox(2200f, 1f, 2200f,
-            material(new Color(0.045f, 0.22f, 0.29f, 1f)), attributes);
-        oceanInstance = new ModelInstance(ocean);
-        playerBulletModel = builder.createSphere(0.38f, 0.38f, 0.38f, 8, 8,
-            material(new Color(1f, 0.83f, 0.35f, 1f)), attributes);
-        enemyBulletModel = builder.createSphere(0.42f, 0.42f, 0.42f, 8, 8,
-            material(new Color(1f, 0.2f, 0.13f, 1f)), attributes);
-        missileModel = builder.createBox(0.22f, 0.22f, 1.35f,
-            material(new Color(0.95f, 0.88f, 0.66f, 1f)), attributes);
+        // Compact glowing tracers are elongated along their local Y axis.
+        playerBulletModel = builder.createCylinder(0.075f, 0.95f, 0.075f, 6,
+            material(new Color(1f, 0.82f, 0.35f, 1f)), attributes);
+        enemyBulletModel = builder.createCylinder(0.085f, 1.05f, 0.085f, 6,
+            material(new Color(1f, 0.22f, 0.12f, 1f)), attributes);
+
+        // A missile is a visible body, pointed nose and cross-fins, not a tiny box.
+        ModelBuilder missileBuilder = new ModelBuilder();
+        missileBuilder.begin();
+        MeshPartBuilder body = missileBuilder.part("missile-body", GL20.GL_TRIANGLES,
+            attributes, material(new Color(0.82f, 0.84f, 0.82f, 1f)));
+        body.cylinder(0.20f, 2.0f, 0.20f, 8);
+        MeshPartBuilder nose = missileBuilder.part("missile-nose", GL20.GL_TRIANGLES,
+            attributes, material(new Color(0.96f, 0.58f, 0.18f, 1f)));
+        nose.setVertexTransform(new Matrix4().setToTranslation(0f, 1.13f, 0f));
+        nose.cone(0.20f, 0.55f, 0.20f, 8);
+        MeshPartBuilder fins = missileBuilder.part("missile-fins", GL20.GL_TRIANGLES,
+            attributes, material(new Color(0.38f, 0.42f, 0.43f, 1f)));
+        fins.setVertexTransform(new Matrix4().setToTranslation(0f, -0.78f, 0f));
+        fins.box(0.48f, 0.075f, 0.72f);
+        fins.setVertexTransform(new Matrix4().setToTranslation(0f, -0.78f, 0f)
+            .rotate(Vector3.Y, 90f));
+        fins.box(0.48f, 0.075f, 0.72f);
+        missileModel = missileBuilder.end();
+
+        // The two small spheres sit behind the missile as a bright exhaust plume.
+        missileFlameModel = builder.createSphere(0.34f, 0.34f, 0.34f, 7, 6,
+            material(new Color(1f, 0.28f, 0.035f, 1f)), attributes);
+        missileCoreModel = builder.createSphere(0.19f, 0.19f, 0.19f, 6, 5,
+            material(new Color(1f, 0.88f, 0.32f, 1f)), attributes);
     }
 
     private void loadAircraftModels() {
@@ -202,7 +226,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private void startSandbox() {
         enemies.clear();
         projectiles.clear();
-        player = new Aircraft(false, new Vector3(0f, 24f, 0f), playerAircraftModels[playerAircraftIndex], 0.48f,
+        float startingAltitude = Math.max(108f, TerrainWorld.heightAt(0f, 0f) + 92f);
+        player = new Aircraft(false, new Vector3(0f, startingAltitude, 0f), playerAircraftModels[playerAircraftIndex], 0.48f,
             playerAircraftProfiles[playerAircraftIndex]);
         playerMaxHealth = PLAYER_MAX_HEALTH;
         playerHealth = playerMaxHealth;
@@ -231,14 +256,15 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         rollRate = 0f;
         gLoad = 1f;
 
-        addEnemy(-34f, 30f, -105f);
-        addEnemy(42f, 17f, -155f);
-        addEnemy(5f, 52f, -245f);
+        addEnemy(-34f, startingAltitude + 8f, -105f);
+        addEnemy(42f, startingAltitude - 12f, -155f);
+        addEnemy(5f, startingAltitude + 28f, -245f);
     }
 
     private void addEnemy(float x, float y, float z) {
         int slot = enemySerial % enemyAircraftModels.length;
-        Enemy enemy = new Enemy(new Aircraft(true, new Vector3(x, y, z),
+        float spawnY = Math.min(WORLD_CEILING - 25f, Math.max(y, TerrainWorld.heightAt(x, z) + 52f));
+        Enemy enemy = new Enemy(new Aircraft(true, new Vector3(x, spawnY, z),
             enemyAircraftModels[slot], 0.48f, enemyAircraftProfiles[slot]), enemySerial++);
         enemy.initialize(player.position);
         enemies.add(enemy);
@@ -253,20 +279,26 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         updateCamera(delta);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
 
-        oceanInstance.transform.setToTranslation(player.position.x, 0f, player.position.z);
+        terrainWorld.prepare(player.position.x, player.position.z);
         modelBatch.begin(camera);
-        modelBatch.render(oceanInstance, environment);
+        terrainWorld.render(modelBatch, environment, player.position.x, player.position.z);
         if (cameraMode == 0) player.render(modelBatch);
         for (Enemy enemy : enemies) if (enemy.active) enemy.aircraft.render(modelBatch);
         for (Projectile projectile : projectiles) {
-            projectile.instance.transform.setToTranslation(projectile.position);
-            if (projectile.target != null) {
-                Vector3 direction = new Vector3(projectile.velocity).nor();
-                float yaw = MathUtils.atan2(direction.x, -direction.z) * MathUtils.radiansToDegrees;
-                float pitch = MathUtils.asin(MathUtils.clamp(direction.y, -1f, 1f)) * MathUtils.radiansToDegrees;
-                projectile.instance.transform.rotate(Vector3.Y, yaw).rotate(Vector3.X, pitch);
-            }
+            projectile.direction.set(projectile.velocity).nor();
+            projectile.orientation.setFromCross(Vector3.Y, projectile.direction);
+            projectile.instance.transform.idt().translate(projectile.position).rotate(projectile.orientation);
             modelBatch.render(projectile.instance, environment);
+            if (projectile.target != null) {
+                projectile.flamePosition.set(projectile.position).mulAdd(projectile.direction, -1.05f);
+                projectile.flameInstance.transform.idt().translate(projectile.flamePosition)
+                    .scale(1f, 0.85f, 0.85f);
+                modelBatch.render(projectile.flameInstance, environment);
+                projectile.flamePosition.mulAdd(projectile.direction, -0.72f);
+                projectile.coreFlameInstance.transform.idt().translate(projectile.flamePosition)
+                    .scale(0.82f, 0.82f, 0.82f);
+                modelBatch.render(projectile.coreFlameInstance, environment);
+            }
         }
         modelBatch.end();
 
@@ -392,9 +424,16 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         playerVelocity.limit(118f * player.stats.speed);
         speed = playerVelocity.len();
         player.position.mulAdd(playerVelocity, delta);
-        if (player.position.y < 3f) { player.position.y = 3f; if (playerVelocity.y < -8f) playerHealth = Math.max(0f, playerHealth - 24f * delta); playerVelocity.y = Math.max(0f, playerVelocity.y); }
-        if (player.position.y > 180f) {
-            player.position.y = 180f;
+        float groundHeight = Math.max(0f, TerrainWorld.heightAt(player.position.x, player.position.z));
+        float minimumAltitude = groundHeight + 2.5f;
+        if (player.position.y < minimumAltitude) {
+            float impactSpeed = Math.max(0f, -playerVelocity.y);
+            if (impactSpeed > 7f) playerHealth = Math.max(0f, playerHealth - Math.min(36f, (impactSpeed - 5f) * 1.8f));
+            player.position.y = minimumAltitude;
+            playerVelocity.y = Math.max(0f, playerVelocity.y);
+        }
+        if (player.position.y > WORLD_CEILING) {
+            player.position.y = WORLD_CEILING;
             if (playerVelocity.y > 0f) playerVelocity.y = 0f;
         }
         if (Gdx.input.isKeyPressed(Input.Keys.X) && gunCooldown <= 0f) { fireGun(); gunCooldown = 0.095f; }
@@ -426,7 +465,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         float lateral = MathUtils.random(-135f, 135f);
         float altitude = MathUtils.random(-22f, 42f);
         desired.set(player.position).mulAdd(forward, distance).mulAdd(right, lateral);
-        desired.y = MathUtils.clamp(player.position.y + altitude, 18f, 150f);
+        desired.y = Math.min(WORLD_CEILING - 25f,
+            Math.max(player.position.y + altitude, TerrainWorld.heightAt(desired.x, desired.z) + 52f));
         enemy.modelIndex = (enemy.modelIndex + 1) % enemyAircraftModels.length;
         enemy.aircraft.changeModel(enemyAircraftModels[enemy.modelIndex], enemyAircraftProfiles[enemy.modelIndex]);
         enemy.aircraft.position.set(desired);
@@ -447,8 +487,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private void fireGun() {
         player.getForward(forward);
         Vector3 origin = new Vector3(player.position).mulAdd(forward, 3.3f);
-        projectiles.add(new Projectile(origin, new Vector3(forward).scl(220f), true,
-            6f * player.stats.airToAir, null));
+        Vector3 shotVelocity = new Vector3(forward).scl(285f).mulAdd(playerVelocity, 0.78f);
+        projectiles.add(new Projectile(origin, shotVelocity, true, 6f * player.stats.airToAir, null));
     }
 
     private void fireMissile() {
@@ -457,7 +497,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         missiles--;
         player.getForward(forward);
         Vector3 origin = new Vector3(player.position).mulAdd(forward, 4f);
-        Vector3 launchVelocity = new Vector3(forward).scl(82f).mulAdd(playerVelocity, 0.22f);
+        Vector3 launchVelocity = new Vector3(forward).scl(104f).mulAdd(playerVelocity, 0.78f);
         projectiles.add(new Projectile(origin, launchVelocity, true, 58f * player.stats.airToAir, target));
     }
 
@@ -615,12 +655,12 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 -enemy.velocity.dot(enemy.right) * Math.min(1f, delta * 0.42f));
 
             aircraft.position.mulAdd(enemy.velocity, delta);
-            if (aircraft.position.y < 2f) {
-                // No hovering or invisible altitude correction: a low, stalled
-                // opponent hits the surface and is removed from the engagement.
+            float groundHeight = Math.max(0f, TerrainWorld.heightAt(aircraft.position.x, aircraft.position.z));
+            if (aircraft.position.y < groundHeight + 2f) {
+                // Low or stalled opponents collide with the actual terrain, not a flat sea-level plane.
                 enemy.health = 0f;
-            } else if (aircraft.position.y > 190f) {
-                aircraft.position.y = 190f;
+            } else if (aircraft.position.y > WORLD_CEILING + 10f) {
+                aircraft.position.y = WORLD_CEILING + 10f;
                 enemy.velocity.y = Math.min(0f, enemy.velocity.y);
             }
             enemy.velocity.limit(125f * aircraft.stats.speed);
@@ -635,8 +675,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 float noseAlignment = enemy.forward.dot(enemy.shotDirection);
                 if (shotDistance < 155f && noseAlignment > 0.86f && enemy.fireTimer <= 0f) {
                     Vector3 origin = new Vector3(aircraft.position).mulAdd(enemy.forward, 3.5f);
-                    projectiles.add(new Projectile(origin,
-                        new Vector3(enemy.shotDirection).scl(105f), false, 7f, null));
+                    Vector3 shotVelocity = new Vector3(enemy.shotDirection).scl(142f).mulAdd(enemy.velocity, 0.68f);
+                    projectiles.add(new Projectile(origin, shotVelocity, false, 7f, null));
                     enemy.fireTimer = 1.15f + MathUtils.random(0.75f);
                     enemy.extendTimer = 2.8f + MathUtils.random(0.9f);
                 }
@@ -651,7 +691,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             projectile.life -= delta;
 
             if (projectile.target != null && projectile.target.active) {
-                float timeToTarget = Math.min(1.8f, projectile.position.dst(projectile.target.aircraft.position) / 88f * 0.58f);
+                float timeToTarget = Math.min(1.8f, projectile.position.dst(projectile.target.aircraft.position) / MISSILE_SPEED * 0.58f);
                 Vector3 predictedTarget = new Vector3(projectile.target.aircraft.position)
                     .mulAdd(projectile.target.velocity, timeToTarget);
                 Vector3 homing = predictedTarget.sub(projectile.position).nor();
@@ -661,9 +701,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                     * MathUtils.radiansToDegrees;
                 if (turnAxis.len2() > 0.00001f && angle > 0.01f) {
                     turnAxis.nor();
-                    currentDirection.rotate(turnAxis, Math.min(angle, 145f * delta));
+                    currentDirection.rotate(turnAxis, Math.min(angle, 165f * delta));
                 }
-                projectile.velocity.set(currentDirection).scl(88f);
+                projectile.velocity.set(currentDirection).scl(MISSILE_SPEED);
             } else if (projectile.target != null) {
                 projectile.life = 0f;
             }
@@ -753,6 +793,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
         applyCameraShudder();
         camera.fieldOfView = 67f;
+        camera.far = 2400f;
         camera.viewportWidth = Gdx.graphics.getWidth();
         camera.viewportHeight = Gdx.graphics.getHeight();
         camera.update();
@@ -860,7 +901,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         shapes.setColor(new Color(0.08f, 0.12f, 0.16f, 0.72f));
         shapes.rect(tapeX, tapeY, 8f, tapeH);
         shapes.setColor(new Color(0.25f, 0.82f, 0.95f, 1f));
-        shapes.rect(tapeX - 4f, tapeY + MathUtils.clamp(player.position.y / 180f, 0f, 1f) * tapeH - 2f, 16f, 4f);
+        shapes.rect(tapeX - 4f, tapeY + MathUtils.clamp(player.position.y / WORLD_CEILING, 0f, 1f) * tapeH - 2f, 16f, 4f);
         shapes.end();
 
         // Heading-up radar with three selectable scales.
@@ -958,10 +999,12 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         if (fa18AircraftAsset != null) fa18AircraftAsset.dispose();
         if (mig29AircraftAsset != null) mig29AircraftAsset.dispose();
         if (typhoonAircraftAsset != null) typhoonAircraftAsset.dispose();
-        ocean.dispose();
+        if (terrainWorld != null) terrainWorld.dispose();
         playerBulletModel.dispose();
         enemyBulletModel.dispose();
         missileModel.dispose();
+        missileFlameModel.dispose();
+        missileCoreModel.dispose();
     }
 
     /** AC04-style aircraft traits, kept as lightweight multipliers for the shared flight model. */
@@ -1123,6 +1166,11 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         final float damage;
         final Enemy target;
         final ModelInstance instance;
+        final ModelInstance flameInstance;
+        final ModelInstance coreFlameInstance;
+        final Quaternion orientation = new Quaternion();
+        final Vector3 direction = new Vector3();
+        final Vector3 flamePosition = new Vector3();
         float life;
 
         Projectile(Vector3 position, Vector3 velocity, boolean playerOwned, float damage, Enemy target) {
@@ -1133,6 +1181,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             this.target = target;
             life = target != null ? 5.2f : (playerOwned ? 2.2f : 2.8f);
             instance = new ModelInstance(target != null ? missileModel : (playerOwned ? playerBulletModel : enemyBulletModel));
+            flameInstance = target != null ? new ModelInstance(missileFlameModel) : null;
+            coreFlameInstance = target != null ? new ModelInstance(missileCoreModel) : null;
         }
     }
 }

@@ -14,10 +14,13 @@ The game currently boots directly into an endless free-flight sandbox so flight 
 - Three hostile aircraft remain in the engagement. Enemies perform lead-pursuit attack passes and extend after firing; each recycled enemy slot rotates to a different model and performance profile after it is destroyed, crashes or drifts out of range.
 - Forward guns, selected-target cycling, a timed forward-cone missile lock, velocity-leading missiles with bounded turn rates, and aircraft that generally take multiple missile hits.
 - AC04-inspired heading-up radar, selectable radar scales, target brackets, target range and lock progress, heading/speed/altitude/throttle/damage readouts.
+- The flat training sea is replaced by a seeded, continuous noise-map world: streamed terrain chunks, rolling lowlands, large mountain ridges, volcanic cones with lava craters and smoke, meandering rivers, and low-poly pine forests.
+- Terrain is real collision geometry: the player and enemy aircraft can skim valleys, strike slopes, crash into mountains, or fly over the peaks. Nearby chunks are cached and distant chunks are disposed to keep memory bounded.
+- Guns now fire elongated directional tracer rounds. Lock-on missiles use a finned 3D body, pointed nose, visible exhaust plume and velocity inherited from the launching aircraft.
 - Chase, cockpit and HUD camera views, plus a level-off autopilot.
 - The test area does not end when enemies are eliminated or the player takes fatal damage. Press **R** to reset the flight and restore the starting setup.
 
-The art and rendering remain deliberately simple so the desktop and WebAssembly versions can run on low-power hardware.
+The art and rendering remain deliberately low-poly. Terrain is generated in nearby chunks, with one combined model per chunk and shared projectile meshes to keep draw calls and memory use reasonable on low-power hardware.
 
 ## Controls
 
