@@ -14,16 +14,22 @@ import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
+import com.badlogic.gdx.graphics.g3d.model.Node;
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.environment.DirectionalLight;
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import net.mgsx.gltf.loaders.glb.GLBLoader;
+import net.mgsx.gltf.scene3d.scene.Scene;
+import net.mgsx.gltf.scene3d.scene.SceneAsset;
+import net.mgsx.gltf.scene3d.utils.MaterialConverter;
 
 /**
  * First playable slice of Crimson Skies: a lightweight, procedural 3D dogfight.
@@ -39,9 +45,17 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private final Vector3 localAir = new Vector3();
     private final Vector3 airflowDirection = new Vector3();
     private final Vector3 cameraOffset = new Vector3();
-    private final Vector3 cameraLook = new Vector3();
-    private final Vector3 cameraUp = new Vector3();
+    private final Vector3 cameraDesiredPosition = new Vector3();
+    private final Vector3 cameraFollowError = new Vector3();
+    private final Vector3 cameraTarget = new Vector3();
+    private final Vector3 cameraForward = new Vector3();
     private final Vector3 desired = new Vector3();
+    private final Quaternion cameraOrientation = new Quaternion();
+    private final Quaternion attitudeStep = new Quaternion();
+    private final Quaternion desiredEnemyOrientation = new Quaternion();
+    private final Vector3 localForward = new Vector3(0f, 0f, -1f);
+    private final Vector3 cameraPositionVelocity = new Vector3();
+    private boolean cameraInitialized;
     private final Vector3 airVelocity = new Vector3(), wind = new Vector3(), liftDirection = new Vector3(), right = new Vector3();
     private final List<Enemy> enemies = new ArrayList<>();
     private final List<Projectile> projectiles = new ArrayList<>();
@@ -53,15 +67,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private BitmapFont font;
     private Environment environment;
 
-    private Model playerBody;
-    private Model playerWing;
-    private Model playerTail;
-    private Model playerFin;
-    private Model playerElevon;
-    private Model enemyBody;
-    private Model enemyWing;
-    private Model enemyTail;
-    private Model enemyFin;
+    private SceneAsset playerAircraftAsset;
+    private SceneAsset rafaleAircraftAsset;
+    private SceneAsset gripenAircraftAsset;
+    private SceneAsset su27AircraftAsset;
     private Model ocean;
     private ModelInstance oceanInstance;
     private Model playerBulletModel;
@@ -101,6 +110,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         environment.add(new DirectionalLight().set(0.95f, 0.92f, 0.84f, -0.5f, -1f, -0.35f));
 
         buildModels();
+        loadAircraftModels();
         startMission();
     }
 
@@ -108,26 +118,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         ModelBuilder builder = new ModelBuilder();
         long attributes = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal;
 
-        playerBody = builder.createBox(0.9f, 0.62f, 4.6f,
-            material(new Color(0.68f, 0.76f, 0.82f, 1f)), attributes);
-        playerWing = builder.createBox(3.25f, 0.13f, 1.85f,
-            material(new Color(0.34f, 0.48f, 0.58f, 1f)), attributes);
-        playerTail = builder.createBox(1.85f, 0.11f, 0.72f,
-            material(new Color(0.34f, 0.48f, 0.58f, 1f)), attributes);
-        playerFin = builder.createBox(0.14f, 0.95f, 0.72f,
-            material(new Color(0.78f, 0.22f, 0.16f, 1f)), attributes);
-        playerElevon = builder.createBox(1.35f, 0.10f, 0.58f,
-            material(new Color(0.48f, 0.61f, 0.68f, 1f)), attributes);
-
-        enemyBody = builder.createBox(0.92f, 0.62f, 4.4f,
-            material(new Color(0.68f, 0.22f, 0.18f, 1f)), attributes);
-        enemyWing = builder.createBox(4.9f, 0.14f, 1.2f,
-            material(new Color(0.34f, 0.13f, 0.16f, 1f)), attributes);
-        enemyTail = builder.createBox(1.75f, 0.12f, 0.7f,
-            material(new Color(0.34f, 0.13f, 0.16f, 1f)), attributes);
-        enemyFin = builder.createBox(0.14f, 0.9f, 0.7f,
-            material(new Color(0.88f, 0.48f, 0.16f, 1f)), attributes);
-
+        // Lightweight ocean and weapon geometry; fighters are imported from
+        // compact CC0 glTF assets bundled locally with the game.
         ocean = builder.createBox(2200f, 1f, 2200f,
             material(new Color(0.035f, 0.17f, 0.23f, 1f)), attributes);
         oceanInstance = new ModelInstance(ocean);
@@ -139,6 +131,14 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             material(new Color(0.95f, 0.88f, 0.66f, 1f)), attributes);
     }
 
+    private void loadAircraftModels() {
+        GLBLoader loader = new GLBLoader();
+        playerAircraftAsset = loader.load(Gdx.files.internal("aircraft/f16.glb"));
+        rafaleAircraftAsset = loader.load(Gdx.files.internal("aircraft/rafale.glb"));
+        gripenAircraftAsset = loader.load(Gdx.files.internal("aircraft/gripen.glb"));
+        su27AircraftAsset = loader.load(Gdx.files.internal("aircraft/su27.glb"));
+    }
+
     private Material material(Color color) {
         return new Material(ColorAttribute.createDiffuse(color));
     }
@@ -146,7 +146,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private void startMission() {
         enemies.clear();
         projectiles.clear();
-        player = new Aircraft(false, new Vector3(0f, 24f, 0f));
+        player = new Aircraft(false, new Vector3(0f, 24f, 0f), playerAircraftAsset, 0.48f);
         playerHealth = PLAYER_MAX_HEALTH;
         speed = 48f;
         throttle = 48f;
@@ -158,6 +158,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         missionTime = 0f;
         gunCooldown = 0f;
         missionComplete = false;
+        cameraInitialized = false;
+        cameraPositionVelocity.setZero();
 
         addEnemy(-34f, 30f, -105f);
         addEnemy(42f, 17f, -155f);
@@ -165,7 +167,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     }
 
     private void addEnemy(float x, float y, float z) {
-        enemies.add(new Enemy(new Vector3(x, y, z)));
+        SceneAsset[] models = { rafaleAircraftAsset, gripenAircraftAsset, su27AircraftAsset };
+        SceneAsset model = models[enemies.size() % models.length];
+        enemies.add(new Enemy(new Aircraft(true, new Vector3(x, y, z), model, 0.48f)));
     }
 
     @Override
@@ -175,7 +179,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             update(delta);
         }
 
-        updateCamera();
+        updateCamera(delta);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
 
         modelBatch.begin(camera);
@@ -206,18 +210,20 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         float yawInput = axis(Input.Keys.D, Input.Keys.A);
         float rollInput = axis(Input.Keys.E, Input.Keys.Q);
         float authority = MathUtils.clamp(speed / 48f, 0.45f, 1.25f);
-        // Full 3-axis attitude control: no artificial pitch or roll stops.
-        // Q/E continuously roll the aircraft, including inverted and beyond-90° flight.
-        player.pitch += pitchInput * 58f * authority * delta;
-        player.roll += -rollInput * 125f * authority * delta;
-        // Delta-wing elevons: symmetric movement controls pitch; differential
-        // movement adds roll. Animate with a small actuator response lag.
+        // Integrate controls around local body axes. Quaternion attitude has
+        // no Euler singularity, including vertical and inverted flight.
+        player.orientation.mul(attitudeStep.setFromAxis(Vector3.X, pitchInput * 58f * authority * delta));
+        player.orientation.mul(attitudeStep.setFromAxis(Vector3.Z, -rollInput * 125f * authority * delta));
+        player.orientation.mul(attitudeStep.setFromAxis(Vector3.Y, -yawInput * 34f * authority * delta));
+        player.orientation.nor();
+
+        // The F-16 exposes separate wing-control and stabilator-control meshes.
+        // Animate them with a little actuator lag rather than proxy geometry.
         float pitchElevon = pitchInput * 17f;
         float rollElevon = rollInput * 13f;
         player.leftElevonDeflection = MathUtils.lerp(player.leftElevonDeflection, pitchElevon + rollElevon, Math.min(1f, delta * 12f));
         player.rightElevonDeflection = MathUtils.lerp(player.rightElevonDeflection, pitchElevon - rollElevon, Math.min(1f, delta * 12f));
-        float bankTurn = MathUtils.sin(-player.roll * MathUtils.degreesToRadians) * 32f;
-        player.yaw += (yawInput * 48f + bankTurn) * authority * delta;
+        player.animateControlSurfaces((player.leftElevonDeflection + player.rightElevonDeflection) * 0.5f);
         if (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)) throttle = Math.min(112f, throttle + 30f * delta);
         else if (Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT) || Gdx.input.isKeyPressed(Input.Keys.CONTROL_RIGHT)) throttle = Math.max(12f, throttle - 30f * delta);
 
@@ -264,7 +270,11 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         player.position.y = Math.min(player.position.y, 180f);
         if (Gdx.input.isKeyPressed(Input.Keys.X) && gunCooldown <= 0f) { fireGun(); gunCooldown = 0.115f; }
         if (Gdx.input.isKeyJustPressed(Input.Keys.Z) && missiles > 0) fireMissile();
-        if (Gdx.input.isKeyJustPressed(Input.Keys.C)) cockpitView = !cockpitView;
+        if (Gdx.input.isKeyJustPressed(Input.Keys.C)) {
+            cockpitView = !cockpitView;
+            cameraInitialized = false;
+            cameraPositionVelocity.setZero();
+        }
 
         updateEnemies(delta);
         updateProjectiles(delta);
@@ -316,9 +326,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 Vector3 lateral = new Vector3(toPlayer).crs(Vector3.Y).nor();
                 desired.set(toPlayer).mulAdd(lateral, 0.24f).nor();
                 enemy.aircraft.position.mulAdd(desired, 22f * delta);
-                enemy.aircraft.yaw = MathUtils.atan2(desired.x, -desired.z) * MathUtils.radiansToDegrees;
-                enemy.aircraft.pitch = MathUtils.asin(MathUtils.clamp(desired.y, -1f, 1f)) * MathUtils.radiansToDegrees;
-                enemy.aircraft.roll = MathUtils.lerp(enemy.aircraft.roll, -18f, delta * 2f);
+                desiredEnemyOrientation.setFromCross(localForward, desired);
+                desiredEnemyOrientation.mul(attitudeStep.setFromAxis(Vector3.Z, -18f));
+                enemy.aircraft.orientation.slerp(desiredEnemyOrientation, Math.min(1f, delta * 2.5f));
             }
 
             enemy.fireTimer -= delta;
@@ -372,28 +382,42 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         }
     }
 
-    private void updateCamera() {
-        // Use the exact same yaw/pitch/roll transform as the aircraft model.
-        // Transforming local camera axes avoids the world-up cross-product
-        // singularity when the aircraft points vertically during loops.
-        player.getOrientation(aircraftRotation);
+    private void updateCamera(float delta) {
+        player.getForward(cameraForward);
 
         if (cockpitView) {
-            cameraOffset.set(0f, 0.35f, -2.4f).rot(aircraftRotation);
+            cameraOffset.set(0f, 0.32f, -2.35f).rot(player.orientation);
             camera.position.set(player.position).add(cameraOffset);
-            camera.direction.set(0f, 0f, -1f).rot(aircraftRotation).nor();
+            camera.direction.set(cameraForward);
+            camera.up.set(Vector3.Y).rot(player.orientation).nor();
         } else {
-            // The chase camera is fixed in the aircraft's local frame:
-            // aft of the tail and slightly above the fuselage.
-            cameraOffset.set(0f, 3.8f, 14f).rot(aircraftRotation);
-            camera.position.set(player.position).add(cameraOffset);
+            // Track a damped copy of the aircraft attitude. Camera up is
+            // transformed by the quaternion, never rebuilt from world-up.
+            float orientationFollow = 1f - (float)Math.exp(-10.5f * delta);
+            if (!cameraInitialized) {
+                cameraOrientation.set(player.orientation);
+                cameraDesiredPosition.set(0f, 3.8f, 14.5f)
+                    .rot(cameraOrientation).add(player.position);
+                camera.position.set(cameraDesiredPosition);
+                cameraPositionVelocity.setZero();
+                cameraInitialized = true;
+            } else {
+                cameraOrientation.slerp(player.orientation, orientationFollow);
+                cameraDesiredPosition.set(0f, 3.8f, 14.5f)
+                    .rot(cameraOrientation).add(player.position);
+                cameraFollowError.set(cameraDesiredPosition).sub(camera.position);
+                cameraPositionVelocity.mulAdd(cameraFollowError, 48f * delta);
+                cameraPositionVelocity.scl((float)Math.exp(-14f * delta));
+                camera.position.mulAdd(cameraPositionVelocity, delta);
+            }
 
-            cameraLook.set(0f, 0f, -22f).rot(aircraftRotation).add(player.position);
-            camera.direction.set(cameraLook).sub(camera.position).nor();
+            // Aim toward the fighter so the camera remains framed through
+            // aggressive banks while its position and roll smoothly catch up.
+            cameraTarget.set(player.position).mulAdd(cameraForward, 6f);
+            camera.direction.set(cameraTarget).sub(camera.position).nor();
+            camera.up.set(Vector3.Y).rot(cameraOrientation).nor();
         }
 
-        cameraUp.set(0f, 1f, 0f).rot(aircraftRotation).nor();
-        camera.up.set(cameraUp);
         camera.fieldOfView = 67f;
         camera.viewportWidth = Gdx.graphics.getWidth();
         camera.viewportHeight = Gdx.graphics.getHeight();
@@ -491,15 +515,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         spriteBatch.dispose();
         shapes.dispose();
         font.dispose();
-        playerBody.dispose();
-        playerWing.dispose();
-        playerTail.dispose();
-        playerFin.dispose();
-        playerElevon.dispose();
-        enemyBody.dispose();
-        enemyWing.dispose();
-        enemyTail.dispose();
-        enemyFin.dispose();
+        if (playerAircraftAsset != null) playerAircraftAsset.dispose();
+        if (rafaleAircraftAsset != null) rafaleAircraftAsset.dispose();
+        if (gripenAircraftAsset != null) gripenAircraftAsset.dispose();
+        if (su27AircraftAsset != null) su27AircraftAsset.dispose();
         ocean.dispose();
         playerBulletModel.dispose();
         enemyBulletModel.dispose();
@@ -508,70 +527,58 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
     private final class Aircraft {
         final Vector3 position;
-        final ModelInstance body;
-        final ModelInstance wing;
-        final ModelInstance wingRight;
-        final ModelInstance tail;
-        final ModelInstance fin;
-        final ModelInstance leftElevonModel;
-        final ModelInstance rightElevonModel;
         final boolean hostile;
+        final Scene visual;
+        final float modelScale;
+        final Quaternion orientation = new Quaternion();
+        final Node wingControl;
+        final Node stabilatorControl;
+        final Vector3 pivot = new Vector3();
+        final Vector3 rotatedPivot = new Vector3();
+        final Quaternion surfaceRotation = new Quaternion();
         float leftElevonDeflection;
         float rightElevonDeflection;
-        float yaw;
-        float pitch;
-        float roll;
 
-        Aircraft(boolean hostile, Vector3 position) {
+        Aircraft(boolean hostile, Vector3 position, SceneAsset source, float modelScale) {
             this.hostile = hostile;
             this.position = new Vector3(position);
-            body = new ModelInstance(hostile ? enemyBody : playerBody);
-            wing = new ModelInstance(hostile ? enemyWing : playerWing);
-            wingRight = new ModelInstance(hostile ? enemyWing : playerWing);
-            tail = new ModelInstance(hostile ? enemyTail : playerTail);
-            fin = new ModelInstance(hostile ? enemyFin : playerFin);
-            leftElevonModel = hostile ? null : new ModelInstance(playerElevon);
-            rightElevonModel = hostile ? null : new ModelInstance(playerElevon);
+            this.modelScale = modelScale;
+            visual = new Scene(source.scene);
+            MaterialConverter.makeCompatible(visual);
+            wingControl = hostile ? null : visual.modelInstance.getNode("wing_control", true);
+            stabilatorControl = hostile ? null : visual.modelInstance.getNode("stabilator_control", true);
         }
 
         void getOrientation(Matrix4 out) {
-            out.idt().rotate(Vector3.Y, yaw).rotate(Vector3.X, pitch).rotate(Vector3.Z, roll);
+            out.idt().rotate(orientation);
         }
 
         void getForward(Vector3 out) {
-            getOrientation(aircraftRotation);
-            out.set(0f, 0f, -1f).rot(aircraftRotation).nor();
+            out.set(0f, 0f, -1f).rot(orientation).nor();
+        }
+
+        void animateControlSurfaces(float pitchDeflection) {
+            setSurfaceAngle(wingControl, pitchDeflection * 0.55f, -0.12f, 2.98f);
+            setSurfaceAngle(stabilatorControl, pitchDeflection, -0.18f, 6.65f);
+        }
+
+        private void setSurfaceAngle(Node node, float degrees, float pivotY, float pivotZ) {
+            if (node == null) return;
+            surfaceRotation.setFromAxis(Vector3.X, degrees);
+            pivot.set(0f, pivotY, pivotZ);
+            rotatedPivot.set(pivot).rot(surfaceRotation);
+            node.rotation.set(surfaceRotation);
+            node.translation.set(pivot).sub(rotatedPivot);
+            node.calculateTransforms(false);
         }
 
         void render(ModelBatch batch) {
-            setPart(body, 0f, 0f, 0f);
-            setPart(wing, -1.25f, 0f, 0.22f);
-            setPart(wingRight, 1.25f, 0f, 0.22f);
-            wing.transform.rotate(Vector3.Y, 24f);
-            wingRight.transform.rotate(Vector3.Y, -24f);
-            setPart(tail, 0f, 0f, 1.55f);
-            setPart(fin, 0f, 0.42f, 1.5f);
-            batch.render(body, environment);
-            batch.render(wing, environment);
-            batch.render(wingRight, environment);
-            batch.render(tail, environment);
-            batch.render(fin, environment);
-            if (!hostile) {
-                setPart(leftElevonModel, -1.18f, -0.08f, 0.78f);
-                leftElevonModel.transform.rotate(Vector3.Y, 24f).rotate(Vector3.X, leftElevonDeflection);
-                setPart(rightElevonModel, 1.18f, -0.08f, 0.78f);
-                rightElevonModel.transform.rotate(Vector3.Y, -24f).rotate(Vector3.X, rightElevonDeflection);
-                batch.render(leftElevonModel, environment);
-                batch.render(rightElevonModel, environment);
-            }
-        }
-
-        private void setPart(ModelInstance part, float x, float y, float z) {
-            part.transform.setToTranslation(position)
-                .rotate(Vector3.Y, yaw)
-                .rotate(Vector3.X, pitch)
-                .rotate(Vector3.Z, roll)
-                .translate(x, y, z);
+            visual.modelInstance.transform.idt()
+                .translate(position)
+                .rotate(orientation)
+                .scale(modelScale, modelScale, modelScale);
+            visual.modelInstance.calculateTransforms();
+            batch.render(visual, environment);
         }
     }
 
@@ -580,8 +587,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         float health = 100f;
         float fireTimer = 0.8f + MathUtils.random(0.8f);
 
-        Enemy(Vector3 position) {
-            aircraft = new Aircraft(true, position);
+        Enemy(Aircraft aircraft) {
+            this.aircraft = aircraft;
         }
     }
 
