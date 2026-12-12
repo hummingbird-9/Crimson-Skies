@@ -29,6 +29,7 @@ The art and rendering remain deliberately simple so the desktop and WebAssembly 
 | Left Shift / Left Ctrl | Increase / decrease throttle |
 | X | Fire guns |
 | Z | Fire a missile when the selected target is locked |
+| B | Rearm the six test missiles without resetting the flight |
 | Tab | Cycle selected enemy |
 | M | Cycle radar range |
 | P | Toggle level-off autopilot |
