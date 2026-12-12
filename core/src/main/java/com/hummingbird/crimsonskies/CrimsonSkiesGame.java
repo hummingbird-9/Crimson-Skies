@@ -98,6 +98,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private SceneAsset fa18AircraftAsset;
     private SceneAsset mig29AircraftAsset;
     private SceneAsset typhoonAircraftAsset;
+    private SceneAsset[] playerAircraftModels;
+    private AircraftStats[] playerAircraftProfiles;
+    private SceneAsset[] enemyAircraftModels;
+    private AircraftStats[] enemyAircraftProfiles;
     private Model ocean;
     private ModelInstance oceanInstance;
     private Model playerBulletModel;
@@ -179,6 +183,16 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         fa18AircraftAsset = loader.load(Gdx.files.internal("aircraft/fa18.glb"));
         mig29AircraftAsset = loader.load(Gdx.files.internal("aircraft/mig29.glb"));
         typhoonAircraftAsset = loader.load(Gdx.files.internal("aircraft/typhoon.glb"));
+        playerAircraftModels = new SceneAsset[] { playerAircraftAsset, f14AircraftAsset, f15AircraftAsset,
+            f22AircraftAsset, f35AircraftAsset, fa18AircraftAsset, mig29AircraftAsset, typhoonAircraftAsset };
+        playerAircraftProfiles = new AircraftStats[] { AircraftStats.F16, AircraftStats.F14, AircraftStats.F15,
+            AircraftStats.F22, AircraftStats.F35, AircraftStats.FA18, AircraftStats.MIG29, AircraftStats.TYPHOON };
+        enemyAircraftModels = new SceneAsset[] { rafaleAircraftAsset, gripenAircraftAsset, su27AircraftAsset,
+            f14AircraftAsset, f15AircraftAsset, f22AircraftAsset, f35AircraftAsset, fa18AircraftAsset,
+            mig29AircraftAsset, typhoonAircraftAsset };
+        enemyAircraftProfiles = new AircraftStats[] { AircraftStats.RAFALE, AircraftStats.GRIPEN, AircraftStats.SU27,
+            AircraftStats.F14, AircraftStats.F15, AircraftStats.F22, AircraftStats.F35, AircraftStats.FA18,
+            AircraftStats.MIG29, AircraftStats.TYPHOON };
     }
 
     private Material material(Color color) {
@@ -188,12 +202,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private void startSandbox() {
         enemies.clear();
         projectiles.clear();
-        SceneAsset[] playerModels = { playerAircraftAsset, f14AircraftAsset, f15AircraftAsset, f22AircraftAsset,
-            f35AircraftAsset, fa18AircraftAsset, mig29AircraftAsset, typhoonAircraftAsset };
-        AircraftStats[] playerStats = { AircraftStats.F16, AircraftStats.F14, AircraftStats.F15, AircraftStats.F22,
-            AircraftStats.F35, AircraftStats.FA18, AircraftStats.MIG29, AircraftStats.TYPHOON };
-        player = new Aircraft(false, new Vector3(0f, 24f, 0f), playerModels[playerAircraftIndex], 0.48f,
-            playerStats[playerAircraftIndex]);
+        player = new Aircraft(false, new Vector3(0f, 24f, 0f), playerAircraftModels[playerAircraftIndex], 0.48f,
+            playerAircraftProfiles[playerAircraftIndex]);
         playerMaxHealth = PLAYER_MAX_HEALTH;
         playerHealth = playerMaxHealth;
         speed = 48f;
@@ -227,16 +237,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     }
 
     private void addEnemy(float x, float y, float z) {
-        SceneAsset[] models = { rafaleAircraftAsset, gripenAircraftAsset, su27AircraftAsset,
-            f14AircraftAsset, f15AircraftAsset, f22AircraftAsset, f35AircraftAsset,
-            fa18AircraftAsset, mig29AircraftAsset, typhoonAircraftAsset };
-        AircraftStats[] profiles = { AircraftStats.RAFALE, AircraftStats.GRIPEN, AircraftStats.SU27,
-            AircraftStats.F14, AircraftStats.F15, AircraftStats.F22, AircraftStats.F35,
-            AircraftStats.FA18, AircraftStats.MIG29, AircraftStats.TYPHOON };
-        int slot = enemySerial % models.length;
-        SceneAsset model = models[slot];
-        AircraftStats stats = profiles[slot];
-        Enemy enemy = new Enemy(new Aircraft(true, new Vector3(x, y, z), model, 0.48f, stats), enemySerial++);
+        int slot = enemySerial % enemyAircraftModels.length;
+        Enemy enemy = new Enemy(new Aircraft(true, new Vector3(x, y, z),
+            enemyAircraftModels[slot], 0.48f, enemyAircraftProfiles[slot]), enemySerial++);
         enemy.initialize(player.position);
         enemies.add(enemy);
         if (selectedTarget == null) selectedTarget = enemy;
@@ -423,6 +426,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         float altitude = MathUtils.random(-22f, 42f);
         desired.set(player.position).mulAdd(forward, distance).mulAdd(right, lateral);
         desired.y = MathUtils.clamp(player.position.y + altitude, 18f, 150f);
+        enemy.modelIndex = (enemy.modelIndex + 1) % enemyAircraftModels.length;
+        enemy.aircraft.changeModel(enemyAircraftModels[enemy.modelIndex], enemyAircraftProfiles[enemy.modelIndex]);
         enemy.aircraft.position.set(desired);
         enemy.initialize(player.position);
         enemy.health = 100f;
@@ -990,9 +995,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private final class Aircraft {
         final Vector3 position;
         final boolean hostile;
-        final Scene visual;
+        Scene visual;
         final float modelScale;
-        final AircraftStats stats;
+        AircraftStats stats;
         final Quaternion orientation = new Quaternion();
         final Node wingControl;
         final Node stabilatorControl;
@@ -1013,6 +1018,12 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             wingControl = hostile ? null : visual.modelInstance.getNode("wing_control", true);
             stabilatorControl = hostile ? null : visual.modelInstance.getNode("stabilator_control", true);
             finControl = hostile ? null : visual.modelInstance.getNode("fin_control", true);
+        }
+
+        void changeModel(SceneAsset source, AircraftStats replacementStats) {
+            visual = new Scene(source.scene);
+            MaterialConverter.makeCompatible(visual);
+            stats = replacementStats;
         }
 
         void getOrientation(Matrix4 out) {
@@ -1086,11 +1097,13 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         float fireTimer = 0.8f + MathUtils.random(0.8f);
         float extendTimer;
         float respawnTimer;
+        int modelIndex;
         boolean active = true;
         boolean stalled;
 
         Enemy(Aircraft aircraft, int index) {
             this.aircraft = aircraft;
+            modelIndex = index % enemyAircraftModels.length;
             orbitSide = (index % 2 == 0) ? -1f : 1f;
             health = 100f;
         }
