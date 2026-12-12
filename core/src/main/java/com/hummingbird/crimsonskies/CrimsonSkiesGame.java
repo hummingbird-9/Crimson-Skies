@@ -272,8 +272,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         float estimatedLiftG = Math.abs(liftCoefficient) * airspeed * airspeed * 0.012f / 9.81f;
         float acceleratedStallSpeed = 18f * (float)Math.sqrt(Math.max(1f, estimatedLiftG));
         float angleOfAttackDegrees = Math.abs(effectiveAngleOfAttack) * MathUtils.radiansToDegrees;
-        boolean enteringStall = airspeed < acceleratedStallSpeed || angleOfAttackDegrees > 25f;
-        boolean recoveringStall = airspeed < acceleratedStallSpeed * 0.88f || angleOfAttackDegrees > 19f;
+        boolean enteringStall = airspeed < acceleratedStallSpeed || angleOfAttackDegrees > 34f;
+        boolean recoveringStall = airspeed < acceleratedStallSpeed * 0.88f || angleOfAttackDegrees > 27f;
         stalled = stalled ? recoveringStall : enteringStall;
         if (stalled) liftCoefficient *= 0.48f;
 
