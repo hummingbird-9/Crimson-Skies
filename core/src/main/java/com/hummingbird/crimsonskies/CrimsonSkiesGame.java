@@ -32,8 +32,8 @@ import net.mgsx.gltf.scene3d.scene.SceneAsset;
 import net.mgsx.gltf.scene3d.utils.MaterialConverter;
 
 /**
- * First playable slice of Crimson Skies: a lightweight 3D dogfight with
- * locally bundled glTF aircraft and quaternion-based flight attitude.
+ * Crimson Skies is a lightweight arcade flight-combat sandbox with locally
+ * bundled glTF aircraft, quaternion attitude and AC04-inspired combat systems.
  */
 public final class CrimsonSkiesGame extends ApplicationAdapter {
     private static final float PLAYER_MAX_HEALTH = 100f;
@@ -306,7 +306,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
         // A little positive lift at neutral stick keeps the aircraft flying
         // level at cruise. The higher CL limit allows firm arcade pull-ups.
-        float liftCoefficient = MathUtils.clamp((effectiveAngleOfAttack + 0.12f) * 3.4f, -1.45f, 1.60f);
+        float liftCoefficient = MathUtils.clamp((effectiveAngleOfAttack + 0.105f) * 3.4f, -1.45f, 1.60f);
 
         // Accelerated stall: the required stall speed rises with aerodynamic
         // load factor, but ordinary banks no longer trigger an instant stall.
@@ -315,7 +315,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             / player.stats.stability;
         float angleOfAttackDegrees = Math.abs(effectiveAngleOfAttack) * MathUtils.radiansToDegrees;
         float lowSpeedStall = MathUtils.clamp((acceleratedStallSpeed - airspeed) / 11f, 0f, 1f);
-        float highAngleStall = MathUtils.clamp((angleOfAttackDegrees - 48f) / 18f, 0f, 1f)
+        float highAngleStall = MathUtils.clamp((Math.max(0f, effectiveAngleOfAttack) * MathUtils.radiansToDegrees - 48f) / 18f, 0f, 1f)
             * MathUtils.clamp((52f - airspeed) / 18f, 0f, 1f);
         stallSeverity = Math.max(lowSpeedStall, highAngleStall);
         stalled = stallSeverity > 0.12f;
@@ -492,13 +492,13 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             float bankLiftBias = (1f / Math.max(0.42f,
                 MathUtils.cos(commandedBank * MathUtils.degreesToRadians)) - 1f) * 0.10f;
             float effectiveAngleOfAttack = angleOfAttack + bankLiftBias;
-            float liftCoefficient = MathUtils.clamp((effectiveAngleOfAttack + 0.12f) * 3.4f, -1.35f, 1.55f);
+            float liftCoefficient = MathUtils.clamp((effectiveAngleOfAttack + 0.105f) * 3.4f, -1.35f, 1.55f);
             float estimatedLiftG = Math.abs(liftCoefficient) * airspeed * airspeed * 0.012f / 9.81f;
             float acceleratedStallSpeed = 15f * (float)Math.sqrt(Math.max(1f, estimatedLiftG))
                 / aircraft.stats.stability;
             float aoaDegrees = Math.abs(effectiveAngleOfAttack) * MathUtils.radiansToDegrees;
             float lowSpeedStall = MathUtils.clamp((acceleratedStallSpeed - airspeed) / 11f, 0f, 1f);
-            float highAngleStall = MathUtils.clamp((aoaDegrees - 48f) / 18f, 0f, 1f)
+            float highAngleStall = MathUtils.clamp((Math.max(0f, effectiveAngleOfAttack) * MathUtils.radiansToDegrees - 48f) / 18f, 0f, 1f)
                 * MathUtils.clamp((52f - airspeed) / 18f, 0f, 1f);
             float enemyStallSeverity = Math.max(lowSpeedStall, highAngleStall);
             enemy.stalled = enemyStallSeverity > 0.12f;
