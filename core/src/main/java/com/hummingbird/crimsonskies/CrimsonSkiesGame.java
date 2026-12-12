@@ -71,6 +71,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private final Vector3 radarContact = new Vector3();
     private final Vector3 targetScreen = new Vector3();
     private final Vector3 aircraftUp = new Vector3();
+    private final Vector3 groundNormal = new Vector3();
     private boolean cameraInitialized;
     private float cameraShakeClock;
     private float cameraShakeIntensity;
@@ -435,10 +436,18 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         float groundHeight = Math.max(0f, TerrainWorld.heightAt(player.position.x, player.position.z));
         float minimumAltitude = groundHeight + 2.5f;
         if (player.position.y < minimumAltitude) {
-            float impactSpeed = Math.max(0f, -playerVelocity.y);
-            if (impactSpeed > 7f) playerHealth = Math.max(0f, playerHealth - Math.min(36f, (impactSpeed - 5f) * 1.8f));
+            float slopeX = TerrainWorld.heightAt(player.position.x + 5f, player.position.z)
+                - TerrainWorld.heightAt(player.position.x - 5f, player.position.z);
+            float slopeZ = TerrainWorld.heightAt(player.position.x, player.position.z + 5f)
+                - TerrainWorld.heightAt(player.position.x, player.position.z - 5f);
+            groundNormal.set(-slopeX, 10f, -slopeZ).nor();
+            float impactSpeed = Math.max(0f, -playerVelocity.dot(groundNormal));
+            if (impactSpeed > 5f) {
+                playerHealth = Math.max(0f, playerHealth - Math.min(58f, (impactSpeed - 3f) * 2.6f));
+            }
             player.position.y = minimumAltitude;
-            playerVelocity.y = Math.max(0f, playerVelocity.y);
+            float intoGround = playerVelocity.dot(groundNormal);
+            if (intoGround < 0f) playerVelocity.mulAdd(groundNormal, -intoGround);
         }
         if (player.position.y > WORLD_CEILING) {
             player.position.y = WORLD_CEILING;
