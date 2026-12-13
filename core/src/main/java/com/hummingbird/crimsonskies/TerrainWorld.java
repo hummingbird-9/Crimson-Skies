@@ -831,40 +831,49 @@ public final class TerrainWorld implements Disposable {
             volcanoes.add(new VolcanoPlacement(560f, -470f, VOLCANO_DANGEROUS));
         }
         if (volcanoes.isEmpty()) return;
-
-        MeshPartBuilder lava = builder.part("volcano-eruption-glow",
-            GL20.GL_TRIANGLES, attributes, whiteMaterial);
+        boolean hasSteamVent = false;
+        boolean hasDangerousVent = false;
         for (VolcanoPlacement volcano : volcanoes) {
-            if (volcano.activity != VOLCANO_DANGEROUS) continue;
-            float centerY = heightAt(volcano.x, volcano.z) + 1.8f;
-            Color lavaColor = new Color(1f, 0.16f, 0.018f, 1f);
-            lava.setColor(lavaColor);
-            vertexInfo.setPos(volcano.x, centerY, volcano.z)
-                .setNor(0f, 1f, 0f).setCol(lavaColor);
-            short center = lava.vertex(vertexInfo);
-            short[] ring = new short[14];
-            for (int i = 0; i < ring.length; i++) {
-                float angle = MathUtils.PI2 * i / ring.length;
-                float radius = 17f + 2.6f * MathUtils.sin(angle * 3f);
-                vertexInfo.setPos(volcano.x + MathUtils.cos(angle) * radius, centerY,
-                    volcano.z + MathUtils.sin(angle) * radius)
-                    .setNor(0f, 1f, 0f).setCol(lavaColor);
-                ring[i] = lava.vertex(vertexInfo);
-            }
-            for (int i = 0; i < ring.length; i++) {
-                lava.triangle(center, ring[(i + 1) % ring.length], ring[i]);
-            }
+            hasSteamVent |= volcano.activity != VOLCANO_DORMANT;
+            hasDangerousVent |= volcano.activity == VOLCANO_DANGEROUS;
+        }
+        if (!hasSteamVent) return;
 
-            // A few jagged lava jets make this a violent vent, not a quiet fumerole.
-            for (int jet = 0; jet < 6; jet++) {
-                float angle = MathUtils.PI2 * jet / 6f;
-                float offsetX = MathUtils.cos(angle) * (10f + jet % 2 * 5f);
-                float offsetZ = MathUtils.sin(angle) * (10f + jet % 2 * 5f);
-                vertexTransform.setToTranslation(volcano.x + offsetX, centerY + 19f, volcano.z + offsetZ)
-                    .rotate(Vector3.Y, angle * MathUtils.radiansToDegrees)
-                    .scale(0.52f + (jet % 3) * 0.10f, 1.3f + (jet % 2) * 0.34f, 0.52f);
-                lava.setVertexTransform(vertexTransform);
-                lava.cone(9f, 34f + (jet % 3) * 10f, 9f, 5);
+        if (hasDangerousVent) {
+            MeshPartBuilder lava = builder.part("volcano-eruption-glow",
+                GL20.GL_TRIANGLES, attributes, whiteMaterial);
+            for (VolcanoPlacement volcano : volcanoes) {
+                if (volcano.activity != VOLCANO_DANGEROUS) continue;
+                float centerY = heightAt(volcano.x, volcano.z) + 1.8f;
+                Color lavaColor = new Color(1f, 0.16f, 0.018f, 1f);
+                lava.setColor(lavaColor);
+                vertexInfo.setPos(volcano.x, centerY, volcano.z)
+                    .setNor(0f, 1f, 0f).setCol(lavaColor);
+                short center = lava.vertex(vertexInfo);
+                short[] ring = new short[14];
+                for (int i = 0; i < ring.length; i++) {
+                    float angle = MathUtils.PI2 * i / ring.length;
+                    float radius = 17f + 2.6f * MathUtils.sin(angle * 3f);
+                    vertexInfo.setPos(volcano.x + MathUtils.cos(angle) * radius, centerY,
+                        volcano.z + MathUtils.sin(angle) * radius)
+                        .setNor(0f, 1f, 0f).setCol(lavaColor);
+                    ring[i] = lava.vertex(vertexInfo);
+                }
+                for (int i = 0; i < ring.length; i++) {
+                    lava.triangle(center, ring[(i + 1) % ring.length], ring[i]);
+                }
+                for (int jet = 0; jet < 6; jet++) {
+                    float angle = MathUtils.PI2 * jet / 6f;
+                    float offsetX = MathUtils.cos(angle) * (10f + jet % 2 * 5f);
+                    float offsetZ = MathUtils.sin(angle) * (10f + jet % 2 * 5f);
+                    vertexTransform.setToTranslation(volcano.x + offsetX, centerY + 19f,
+                        volcano.z + offsetZ)
+                        .rotate(Vector3.Y, angle * MathUtils.radiansToDegrees)
+                        .scale(0.52f + (jet % 3) * 0.10f,
+                            1.3f + (jet % 2) * 0.34f, 0.52f);
+                    lava.setVertexTransform(vertexTransform);
+                    lava.cone(9f, 34f + (jet % 3) * 10f, 9f, 5);
+                }
             }
         }
 
