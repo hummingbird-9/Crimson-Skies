@@ -45,7 +45,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private static final float MISSILE_LOCK_SECONDS = 0.72f;
     private static final float SPEED_OF_SOUND = 343f;
     private static final float MISSILE_SPEED = 470f;
-    private static final float WORLD_CEILING = 560f;
+    private static final float WORLD_CEILING = 980f;
 
     private final Vector3 forward = new Vector3();
     private final Matrix4 aircraftRotation = new Matrix4();
@@ -89,6 +89,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private final List<Enemy> enemies = new ArrayList<>();
     private final List<Projectile> projectiles = new ArrayList<>();
     private final List<VaporParticle> vaporParticles = new ArrayList<>();
+    private final List<ExplosionParticle> explosionParticles = new ArrayList<>();
 
     private PerspectiveCamera camera;
     private ModelBatch modelBatch;
@@ -121,6 +122,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private Model vaporConeModel;
     private Model vaporStreakModel;
     private ModelInstance vaporConeInstance;
+    private Model explosionFireModel;
+    private Model explosionSmokeModel;
+    private Model explosionDebrisModel;
+    private Model explosionSparkModel;
 
     private Aircraft player;
     private float playerHealth = PLAYER_MAX_HEALTH;
@@ -152,7 +157,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     @Override
     public void create() {
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
-        Gdx.gl.glClearColor(0.22f, 0.42f, 0.58f, 1f);
+        Gdx.gl.glClearColor(0.43f, 0.59f, 0.69f, 1f);
 
         modelBatch = new ModelBatch();
         spriteBatch = new SpriteBatch();
@@ -162,11 +167,13 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
         camera = new PerspectiveCamera(67f, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
         camera.near = 0.1f;
-        camera.far = 2400f;
+        camera.far = 3600f;
 
         environment = new Environment();
-        environment.set(new ColorAttribute(ColorAttribute.AmbientLight, 0.72f, 0.76f, 0.84f, 1f));
-        environment.add(new DirectionalLight().set(0.95f, 0.92f, 0.84f, -0.5f, -1f, -0.35f));
+        // Warm late-day key light, cool sky fill and distance haze.
+        environment.set(new ColorAttribute(ColorAttribute.AmbientLight, 0.43f, 0.47f, 0.54f, 1f));
+        environment.set(new ColorAttribute(ColorAttribute.Fog, 0.48f, 0.42f, 0.48f, 1f));
+        environment.add(new DirectionalLight().set(0.98f, 0.73f, 0.59f, -0.48f, -0.30f, -0.62f));
 
         buildModels();
         loadAircraftModels();
@@ -221,6 +228,25 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             ColorAttribute.createDiffuse(new Color(0.78f, 0.91f, 1f, 0.34f)),
             new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA, 0.34f));
         vaporStreakModel = builder.createCylinder(0.16f, 4.2f, 0.16f, 6, streakVapor, attributes);
+
+        Material fireMaterial = new Material(
+            ColorAttribute.createDiffuse(new Color(1f, 0.28f, 0.035f, 1f)),
+            ColorAttribute.createEmissive(new Color(0.95f, 0.18f, 0.025f, 1f)),
+            new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE, 0.92f));
+        explosionFireModel = builder.createSphere(1f, 1f, 1f, 10, 8, fireMaterial, attributes);
+
+        Material smokeMaterial = new Material(
+            ColorAttribute.createDiffuse(new Color(0.23f, 0.21f, 0.22f, 0.72f)),
+            new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA, 0.68f));
+        explosionSmokeModel = builder.createSphere(1f, 1f, 1f, 8, 6, smokeMaterial, attributes);
+
+        explosionDebrisModel = builder.createBox(0.65f, 0.42f, 0.8f,
+            material(new Color(0.19f, 0.18f, 0.17f, 1f)), attributes);
+        Material sparkMaterial = new Material(
+            ColorAttribute.createDiffuse(new Color(1f, 0.72f, 0.22f, 1f)),
+            ColorAttribute.createEmissive(new Color(1f, 0.32f, 0.04f, 1f)),
+            new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE, 0.95f));
+        explosionSparkModel = builder.createCylinder(0.045f, 1.8f, 0.045f, 6, sparkMaterial, attributes);
     }
 
     private void loadAircraftModels() {
@@ -256,11 +282,12 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         enemies.clear();
         projectiles.clear();
         vaporParticles.clear();
+        explosionParticles.clear();
         playerCrashed = false;
         crashImpactSpeed = 0f;
         currentMach = 0f;
         vaporSpawnAccumulator = 0f;
-        float startingAltitude = Math.max(108f, TerrainWorld.heightAt(0f, 0f) + 92f);
+        float startingAltitude = Math.max(430f, TerrainWorld.heightAt(0f, 0f) + 270f);
         player = new Aircraft(false, new Vector3(0f, startingAltitude, 0f), playerAircraftModels[playerAircraftIndex], 0.48f,
             playerAircraftProfiles[playerAircraftIndex]);
         playerMaxHealth = PLAYER_MAX_HEALTH;
@@ -331,6 +358,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         for (VaporParticle particle : vaporParticles) {
             modelBatch.render(particle.instance, environment);
         }
+        for (ExplosionParticle particle : explosionParticles) {
+            modelBatch.render(particle.instance, environment);
+        }
         for (Projectile projectile : projectiles) {
             projectile.direction.set(projectile.velocity).nor();
             projectile.orientation.setFromCross(Vector3.Y, projectile.direction);
@@ -358,6 +388,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         weaponMessageTimer = Math.max(0f, weaponMessageTimer - delta);
         if (playerCrashed) {
             updateVaporEffects(delta);
+            updateExplosions(delta);
             return;
         }
         int requestedAircraft = -1;
@@ -531,6 +562,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         cameraShakeClock += delta * (12f + 20f * cameraShakeIntensity);
 
         updateVaporEffects(delta);
+        updateExplosions(delta);
         updateEnemies(delta);
         updateMissileLock(delta);
         updateProjectiles(delta);
@@ -545,6 +577,74 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         autopilot = false;
         cameraShakeIntensity = 0.18f;
         cameraShakeClock += 4f;
+        spawnExplosion(player.position, 1.25f);
+    }
+
+    private void spawnExplosion(Vector3 origin, float scale) {
+        // One expanding fireball, then smoke, fragments and hot sparks.
+        explosionParticles.add(new ExplosionParticle(origin, new Vector3(0f, 2f, 0f),
+            explosionFireModel, 0.52f, 5.8f * scale, 0f, 0));
+        for (int i = 0; i < 4; i++) {
+            Vector3 kick = new Vector3(MathUtils.random(-5f, 5f), MathUtils.random(2f, 9f),
+                MathUtils.random(-5f, 5f));
+            explosionParticles.add(new ExplosionParticle(origin, kick, explosionFireModel,
+                0.30f + MathUtils.random(0.20f), 1.8f * scale, 0f, 0));
+        }
+        for (int i = 0; i < 7; i++) {
+            Vector3 drift = new Vector3(MathUtils.random(-13f, 13f), MathUtils.random(7f, 19f),
+                MathUtils.random(-13f, 13f));
+            explosionParticles.add(new ExplosionParticle(origin, drift, explosionSmokeModel,
+                1.7f + MathUtils.random(0.9f), MathUtils.random(2.2f, 4.4f) * scale, 0.8f, 1));
+        }
+        for (int i = 0; i < 10; i++) {
+            Vector3 burst = new Vector3(MathUtils.random(-1f, 1f), MathUtils.random(-0.2f, 1f),
+                MathUtils.random(-1f, 1f)).nor().scl(MathUtils.random(18f, 64f));
+            explosionParticles.add(new ExplosionParticle(origin, burst, explosionDebrisModel,
+                1.0f + MathUtils.random(1.0f), MathUtils.random(0.35f, 0.85f) * scale, 21f, 2));
+        }
+        for (int i = 0; i < 9; i++) {
+            Vector3 burst = new Vector3(MathUtils.random(-1f, 1f), MathUtils.random(-0.4f, 1f),
+                MathUtils.random(-1f, 1f)).nor().scl(MathUtils.random(30f, 92f));
+            explosionParticles.add(new ExplosionParticle(origin, burst, explosionSparkModel,
+                0.28f + MathUtils.random(0.48f), 0.45f * scale, 8f, 3));
+        }
+        while (explosionParticles.size() > 180) explosionParticles.remove(0);
+    }
+
+    private void updateExplosions(float delta) {
+        Iterator<ExplosionParticle> iterator = explosionParticles.iterator();
+        while (iterator.hasNext()) {
+            ExplosionParticle particle = iterator.next();
+            particle.age += delta;
+            if (particle.age >= particle.life) {
+                iterator.remove();
+                continue;
+            }
+            particle.position.mulAdd(particle.velocity, delta);
+            particle.velocity.y -= particle.gravity * delta;
+            particle.velocity.scl((float)Math.exp(-0.18f * delta));
+            float progress = particle.age / particle.life;
+            float fade = 1f - progress;
+            float size = particle.baseSize;
+            if (particle.kind == 0) {
+                size *= 0.22f + 1.9f * (float)Math.sin(Math.PI * progress);
+                setParticleOpacity(particle, 0.92f * fade);
+            } else if (particle.kind == 1) {
+                size *= 0.72f + progress * 1.55f;
+                setParticleOpacity(particle, 0.62f * fade);
+            } else if (particle.kind == 3) {
+                size *= 0.35f + fade * 0.65f;
+                setParticleOpacity(particle, 0.95f * fade);
+            }
+            particle.instance.transform.idt().translate(particle.position)
+                .rotate(particle.orientation).scale(size, size, size);
+        }
+    }
+
+    private void setParticleOpacity(ExplosionParticle particle, float opacity) {
+        BlendingAttribute blend = (BlendingAttribute) particle.instance.materials.get(0)
+            .get(BlendingAttribute.Type);
+        if (blend != null) blend.opacity = MathUtils.clamp(opacity, 0f, 1f);
     }
 
     private void updateVaporEffects(float delta) {
@@ -883,6 +983,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             if (enemy.active && enemy.health <= 0f) {
                 if (selectedTarget == enemy) selectedTarget = null;
                 if (missileLockTarget == enemy) { missileLockTarget = null; missileLockTimer = 0f; }
+                spawnExplosion(enemy.aircraft.position, 0.82f);
                 enemy.active = false;
                 enemy.respawnTimer = 2.0f;
                 destroyed++;
@@ -934,7 +1035,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
         applyCameraShudder();
         camera.fieldOfView = 67f;
-        camera.far = 2400f;
+        camera.far = 3600f;
         camera.viewportWidth = Gdx.graphics.getWidth();
         camera.viewportHeight = Gdx.graphics.getHeight();
         camera.update();
@@ -1159,6 +1260,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         missileCoreModel.dispose();
         if (vaporConeModel != null) vaporConeModel.dispose();
         if (vaporStreakModel != null) vaporStreakModel.dispose();
+        if (explosionFireModel != null) explosionFireModel.dispose();
+        if (explosionSmokeModel != null) explosionSmokeModel.dispose();
+        if (explosionDebrisModel != null) explosionDebrisModel.dispose();
+        if (explosionSparkModel != null) explosionSparkModel.dispose();
     }
 
     /** AC04-style aircraft traits, kept as lightweight multipliers for the shared flight model. */
@@ -1268,6 +1373,32 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 .scale(modelScale, modelScale, modelScale);
             visual.modelInstance.calculateTransforms();
             batch.render(visual, environment);
+        }
+    }
+
+    private final class ExplosionParticle {
+        final Vector3 position;
+        final Vector3 velocity;
+        final Quaternion orientation = new Quaternion();
+        final ModelInstance instance;
+        final float life;
+        final float baseSize;
+        final float gravity;
+        final int kind;
+        float age;
+
+        ExplosionParticle(Vector3 origin, Vector3 impulse, Model model,
+                          float lifetime, float size, float gravity, int kind) {
+            position = new Vector3(origin);
+            velocity = new Vector3(impulse);
+            orientation.setFromCross(Vector3.Y, velocity.len2() > 0.001f ? velocity : Vector3.Y);
+            instance = new ModelInstance(model);
+            life = lifetime;
+            baseSize = size;
+            this.gravity = gravity;
+            this.kind = kind;
+            if (kind == 0 || kind == 1 || kind == 3) setParticleOpacity(this, kind == 0 ? 0.92f : 0.68f);
+            instance.transform.idt().translate(position).rotate(orientation).scale(size, size, size);
         }
     }
 

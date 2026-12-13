@@ -2,6 +2,8 @@ package com.hummingbird.crimsonskies;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.Pixmap;
+import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.Environment;
 import com.badlogic.gdx.graphics.g3d.Material;
@@ -9,6 +11,7 @@ import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
+import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
 import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
 import com.badlogic.gdx.math.Matrix4;
@@ -41,6 +44,8 @@ public final class TerrainWorld implements Disposable {
     private final Model oceanModel;
     private final ModelInstance oceanInstance;
     private final Material whiteMaterial = new Material(ColorAttribute.createDiffuse(Color.WHITE));
+    private final Texture terrainTexture;
+    private final Material terrainMaterial;
     private final Material oceanMaterial = new Material(ColorAttribute.createDiffuse(new Color(0.025f, 0.24f, 0.36f, 1f)));
 
     private final Color vertexColor = new Color();
@@ -48,10 +53,36 @@ public final class TerrainWorld implements Disposable {
     private final Matrix4 vertexTransform = new Matrix4();
 
     public TerrainWorld() {
+        terrainTexture = createRetroGroundTexture();
+        terrainMaterial = new Material(ColorAttribute.createDiffuse(Color.WHITE),
+            TextureAttribute.createDiffuse(terrainTexture));
         ModelBuilder builder = new ModelBuilder();
         long attributes = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal;
         oceanModel = builder.createBox(CHUNK_SIZE * 10f, 1f, CHUNK_SIZE * 10f, oceanMaterial, attributes);
         oceanInstance = new ModelInstance(oceanModel);
+    }
+
+    /**
+     * A tiny nearest-filtered tile gives the terrain a late-90s PC/console
+     * texture treatment. Per-vertex biome colours tint the grayscale texels.
+     */
+    private Texture createRetroGroundTexture() {
+        Pixmap pixels = new Pixmap(64, 64, Pixmap.Format.RGBA8888);
+        Random random = new Random(TERRAIN_SEED ^ 0x5A17C0DEL);
+        for (int y = 0; y < 64; y += 2) {
+            for (int x = 0; x < 64; x += 2) {
+                float grain = 0.76f + random.nextFloat() * 0.43f;
+                if (random.nextFloat() < 0.10f) grain *= 0.64f;
+                int shade = MathUtils.clamp((int)(grain * 255f), 70, 255);
+                pixels.setColor(shade / 255f, shade / 255f, shade / 255f, 1f);
+                pixels.fillRectangle(x, y, 2, 2);
+            }
+        }
+        Texture texture = new Texture(pixels);
+        pixels.dispose();
+        texture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        texture.setWrap(Texture.TextureWrap.Repeat, Texture.TextureWrap.Repeat);
+        return texture;
     }
 
     /** Height of the land surface. Water is at zero; river beds are carved below their visible water surface. */
@@ -262,7 +293,8 @@ public final class TerrainWorld implements Disposable {
             | VertexAttributes.Usage.ColorUnpacked;
         builder.begin();
 
-        MeshPartBuilder ground = builder.part("terrain", GL20.GL_TRIANGLES, attributes, whiteMaterial);
+        long groundAttributes = attributes | VertexAttributes.Usage.TextureCoordinates;
+        MeshPartBuilder ground = builder.part("terrain", GL20.GL_TRIANGLES, groundAttributes, terrainMaterial);
         for (int z = 0; z <= GRID; z++) {
             for (int x = 0; x <= GRID; x++) {
                 float worldX = originX + x * step;
@@ -280,6 +312,7 @@ public final class TerrainWorld implements Disposable {
                 chooseGroundColor(worldX, worldZ, height, ny * inverseLength);
                 vertexInfo.setPos(worldX, height, worldZ)
                     .setNor(nx * inverseLength, ny * inverseLength, nz * inverseLength)
+                    .setUV(worldX / 22f, worldZ / 22f)
                     .setCol(vertexColor);
                 vertices[z][x] = ground.vertex(vertexInfo);
             }
@@ -568,6 +601,7 @@ public final class TerrainWorld implements Disposable {
         for (TerrainChunk chunk : chunks.values()) chunk.model.dispose();
         chunks.clear();
         oceanModel.dispose();
+        terrainTexture.dispose();
     }
 
     private static final class TerrainChunk {

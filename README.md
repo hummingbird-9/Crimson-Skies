@@ -14,14 +14,14 @@ The game currently boots directly into an endless free-flight sandbox so flight 
 - Three hostile aircraft remain in the engagement. Enemies perform lead-pursuit attack passes and extend after firing; each recycled enemy slot rotates to a different model and performance profile after it is destroyed, crashes or drifts out of range.
 - Forward guns, selected-target cycling, a timed forward-cone missile lock, velocity-leading missiles with bounded turn rates, and aircraft that generally take multiple missile hits.
 - AC04-inspired heading-up radar, selectable radar scales, target brackets, target range and lock progress, heading/speed/altitude/throttle/damage readouts.
-- The seeded, continuous noise-map world includes streamed terrain chunks, rolling lowlands, large mountain ridges, volcanic cones with lava craters and smoke, meandering rivers, pine forests, coastal shelves, broad sandy beaches, shoreline surf and an ocean plane.
+- The seeded, continuous noise-map world includes streamed terrain chunks, rolling lowlands, large mountain ridges, volcanic cones with lava craters and smoke, meandering rivers, pine forests, coastal shelves, broad sandy beaches, shoreline surf and an ocean plane. A generated nearest-filtered 64×64 ground tile adds a chunky late-90s texture treatment.
 - Terrain and sea-level water are collision surfaces. High-energy ground or water impacts destroy the player's aircraft; gentle, low-energy contact can still skid along the surface. Press **R** after a crash to restart.
-- The flight model reaches the transonic/supersonic range at full afterburner, with a Mach readout, a translucent shock cone near Mach 0.84+, and short-lived wingtip vapor trails under high-speed or high-G conditions.
+- The flight model reaches the transonic/supersonic range at full afterburner, with a Mach readout, a translucent shock cone near Mach 0.84+, and short-lived wingtip vapor trails under high-speed or high-G conditions. Aircraft destruction spawns an animated fireball, expanding smoke, sparks and tumbling fragments.
 - Guns now fire elongated directional tracer rounds. Lock-on missiles use a finned 3D body, pointed nose, visible exhaust plume and velocity inherited from the launching aircraft.
 - Chase, cockpit and HUD camera views, plus a level-off autopilot.
 - The sandbox continues after enemies are eliminated. A fatal player crash freezes the flight until **R** restarts the test area.
 
-The art and rendering remain deliberately low-poly. Terrain is generated in nearby chunks, with one combined model per chunk and shared projectile meshes to keep draw calls and memory use reasonable on low-power hardware.
+The art and rendering lean into a low-poly late-90s look: nearest-filtered pixel terrain, warm sunset lighting and atmospheric distance fog. Terrain is generated in nearby chunks, with one combined model per chunk and shared projectile and explosion meshes to keep memory use bounded on low-power hardware. The player starts high above the nearby ridges to give room to dive, climb and maneuver.
 
 ## Controls
 
