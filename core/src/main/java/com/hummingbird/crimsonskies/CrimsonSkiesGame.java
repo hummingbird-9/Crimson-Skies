@@ -2233,7 +2233,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         static final AircraftStats SU27 = new AircraftStats("SU-27", 0.96f, 1.10f, 0.98f, 0.98f, 1.10f, 1.12f);
         static final AircraftStats F14 = new AircraftStats("F-14", 0.84f, 1.08f, 0.90f, 0.76f, 1.03f, 1.08f);
         static final AircraftStats F15 = new AircraftStats("F-15", 0.93f, 1.10f, 1.05f, 0.87f, 1.00f, 1.05f);
-        static final AircraftStats F22 = new AircraftStats("F-22", 1.00f, 1.16f, 1.00f, 1.08f, 1.14f, 1.08f);
+        static final AircraftStats F22 = new AircraftStats("F-22", 1.12f, 1.16f, 1.00f, 1.08f, 1.14f, 1.08f);
         static final AircraftStats F35 = new AircraftStats("F-35", 0.91f, 1.10f, 1.14f, 0.83f, 1.12f, 1.15f);
         static final AircraftStats FA18 = new AircraftStats("F/A-18", 0.92f, 1.04f, 1.08f, 0.89f, 1.05f, 1.03f);
         static final AircraftStats MIG29 = new AircraftStats("MiG-29", 0.97f, 1.08f, 0.86f, 0.95f, 0.91f, 0.94f);
