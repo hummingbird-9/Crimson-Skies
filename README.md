@@ -10,12 +10,13 @@ The game currently boots directly into an endless free-flight sandbox so flight 
 
 - Eight selectable player aircraft: F-16, F-14, F-15, F-22, F-35, F/A-18, MiG-29 and Eurofighter Typhoon. Each uses its own speed, air-to-air, air-to-ground, mobility, stability and defense profile.
 - The enemy roster rotates through ten types, including Rafale, Gripen and Su-27, with individual aircraft performance profiles.
-- Player and enemy fighters use quaternion attitude, velocity, thrust, aerodynamic lift and drag, gravity, wind, throttle response and stall behavior. The F-16 also animates its aileron/elevon, stabilator and rudder controls.
+- Player and enemy fighters use quaternion attitude, velocity, thrust, aerodynamic lift and drag, gravity, wind, throttle response and stall behavior. Full afterburner can push the player through Mach 1; the F-16 also animates its aileron/elevon, stabilator and rudder controls.
 - Three hostile aircraft remain in the engagement. Enemies perform lead-pursuit attack passes and extend after firing; each recycled enemy slot rotates to a different model and performance profile after it is destroyed, crashes or drifts out of range.
 - Forward guns, selected-target cycling, a timed forward-cone missile lock, velocity-leading missiles with bounded turn rates, and aircraft that generally take multiple missile hits.
 - AC04-inspired heading-up radar, selectable radar scales, target brackets, target range and lock progress, heading/speed/altitude/throttle/damage readouts.
-- The flat training sea is replaced by a seeded, continuous noise-map world: streamed terrain chunks, rolling lowlands, large mountain ridges, volcanic cones with lava craters and smoke, meandering rivers, and low-poly pine forests.
-- Terrain is real collision geometry: the player and enemy aircraft can skim valleys, strike slopes, crash into mountains, or fly over the peaks. Nearby chunks are cached and distant chunks are disposed to keep memory bounded.
+- The seeded, continuous noise-map world includes streamed terrain chunks, rolling lowlands, large mountain ridges, volcanic cones with lava craters and smoke, meandering rivers, pine forests, coastal shelves, broad sandy beaches, shoreline surf and an ocean plane.
+- Terrain and sea-level water are collision surfaces. High-energy ground or water impacts destroy the player's aircraft; gentle, low-energy contact can still skid along the surface. Press **R** after a crash to restart.
+- The flight model reaches the transonic/supersonic range at full afterburner, with a Mach readout, a translucent shock cone near Mach 0.84+, and short-lived wingtip vapor trails under high-speed or high-G conditions.
 - Guns now fire elongated directional tracer rounds. Lock-on missiles use a finned 3D body, pointed nose, visible exhaust plume and velocity inherited from the launching aircraft.
 - Chase, cockpit and HUD camera views, plus a level-off autopilot.
 - The test area does not end when enemies are eliminated or the player takes fatal damage. Press **R** to reset the flight and restore the starting setup.

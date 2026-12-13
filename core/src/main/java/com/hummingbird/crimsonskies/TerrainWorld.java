@@ -41,7 +41,7 @@ public final class TerrainWorld implements Disposable {
     private final Model oceanModel;
     private final ModelInstance oceanInstance;
     private final Material whiteMaterial = new Material(ColorAttribute.createDiffuse(Color.WHITE));
-    private final Material oceanMaterial = new Material(ColorAttribute.createDiffuse(new Color(0.035f, 0.20f, 0.29f, 1f)));
+    private final Material oceanMaterial = new Material(ColorAttribute.createDiffuse(new Color(0.025f, 0.24f, 0.36f, 1f)));
 
     private final Color vertexColor = new Color();
     private final MeshPartBuilder.VertexInfo vertexInfo = new MeshPartBuilder.VertexInfo();
@@ -63,6 +63,9 @@ public final class TerrainWorld implements Disposable {
             height -= 38f * cut * cut;
             if (riverDistance < 8.5f) height = Math.min(height, -3.5f);
         }
+        // Flatten the lowest positive elevations into broad beaches.
+        // The sea remains at zero, leaving a distinct wet-sand/dry-sand shelf.
+        if (height > SEA_LEVEL && height < 20f) height *= 0.58f;
         return height;
     }
 
@@ -252,6 +255,7 @@ public final class TerrainWorld implements Disposable {
         float originZ = chunkZ * CHUNK_SIZE;
         float step = CHUNK_SIZE / (float)GRID;
         short[][] vertices = new short[GRID + 1][GRID + 1];
+        float[][] heights = new float[GRID + 1][GRID + 1];
 
         ModelBuilder builder = new ModelBuilder();
         long attributes = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal
@@ -264,6 +268,7 @@ public final class TerrainWorld implements Disposable {
                 float worldX = originX + x * step;
                 float worldZ = originZ + z * step;
                 float height = heightAt(worldX, worldZ);
+                heights[z][x] = height;
 
                 float slopeX = heightAt(worldX + 5f, worldZ) - heightAt(worldX - 5f, worldZ);
                 float slopeZ = heightAt(worldX, worldZ + 5f) - heightAt(worldX, worldZ - 5f);
@@ -291,6 +296,7 @@ public final class TerrainWorld implements Disposable {
             }
         }
 
+        addShorelineFoam(builder, attributes, originX, originZ, step, heights);
         addRiverWater(builder, attributes, originX, originZ, step);
         addTrees(builder, attributes, originX, originZ, step);
         addVolcanoDetails(builder, attributes, chunkX, chunkZ);
@@ -307,14 +313,90 @@ public final class TerrainWorld implements Disposable {
             vertexColor.set(0.92f, 0.19f + variation, 0.035f, 1f);
         } else if (height > 174f) {
             vertexColor.set(0.78f + variation, 0.82f + variation, 0.84f + variation, 1f);
+        } else if (height >= 0f && height < 3.5f) {
+            vertexColor.set(0.62f + variation, 0.55f + variation, 0.39f + variation, 1f);
+        } else if (height >= 3.5f && height < 8.5f) {
+            vertexColor.set(0.86f + variation, 0.76f + variation, 0.55f + variation, 1f);
+        } else if (height >= 8.5f && height < 16f) {
+            vertexColor.set(0.34f + variation, 0.39f + variation, 0.22f + variation, 1f);
         } else if (normalY < 0.77f || height > 112f || volcanoDistance < 82f) {
             float rock = clamp(0.34f + variation, 0.27f, 0.43f);
             vertexColor.set(rock, rock * 1.04f, rock * 1.08f, 1f);
-        } else if (height < 9f) {
-            vertexColor.set(0.65f + variation, 0.55f + variation, 0.34f + variation, 1f);
         } else {
-            vertexColor.set(0.13f + variation, 0.34f + variation, 0.16f + variation, 1f);
+            vertexColor.set(0.13f + variation, 0.34f + variation, 0.16f, 1f);
         }
+    }
+
+    /** Draw a pale surf line where generated land meets the ocean plane. */
+    private void addShorelineFoam(ModelBuilder builder, long attributes,
+                                  float originX, float originZ, float step, float[][] heights) {
+        MeshPartBuilder foam = null;
+        Color foamColor = new Color(0.68f, 0.88f, 0.86f, 1f);
+        float[] crossX = new float[4];
+        float[] crossZ = new float[4];
+
+        for (int z = 0; z < GRID; z++) {
+            for (int x = 0; x < GRID; x++) {
+                float x0 = originX + x * step;
+                float x1 = x0 + step;
+                float z0 = originZ + z * step;
+                float z1 = z0 + step;
+                float h00 = heights[z][x];
+                float h10 = heights[z][x + 1];
+                float h11 = heights[z + 1][x + 1];
+                float h01 = heights[z + 1][x];
+                int count = 0;
+
+                if ((h00 > SEA_LEVEL) != (h10 > SEA_LEVEL)) {
+                    float t = (SEA_LEVEL - h00) / (h10 - h00);
+                    crossX[count] = x0 + (x1 - x0) * t;
+                    crossZ[count++] = z0;
+                }
+                if ((h10 > SEA_LEVEL) != (h11 > SEA_LEVEL)) {
+                    float t = (SEA_LEVEL - h10) / (h11 - h10);
+                    crossX[count] = x1;
+                    crossZ[count++] = z0 + (z1 - z0) * t;
+                }
+                if ((h11 > SEA_LEVEL) != (h01 > SEA_LEVEL)) {
+                    float t = (SEA_LEVEL - h11) / (h01 - h11);
+                    crossX[count] = x1 + (x0 - x1) * t;
+                    crossZ[count++] = z1;
+                }
+                if ((h01 > SEA_LEVEL) != (h00 > SEA_LEVEL)) {
+                    float t = (SEA_LEVEL - h01) / (h00 - h01);
+                    crossX[count] = x0;
+                    crossZ[count++] = z1 + (z0 - z1) * t;
+                }
+
+                if (count == 2) {
+                    if (foam == null) foam = builder.part("coastal-surf", GL20.GL_TRIANGLES, attributes, whiteMaterial);
+                    addFoamStrip(foam, crossX[0], crossZ[0], crossX[1], crossZ[1], foamColor);
+                } else if (count == 4) {
+                    if (foam == null) foam = builder.part("coastal-surf", GL20.GL_TRIANGLES, attributes, whiteMaterial);
+                    addFoamStrip(foam, crossX[0], crossZ[0], crossX[1], crossZ[1], foamColor);
+                    addFoamStrip(foam, crossX[2], crossZ[2], crossX[3], crossZ[3], foamColor);
+                }
+            }
+        }
+    }
+
+    private void addFoamStrip(MeshPartBuilder foam, float xA, float zA, float xB, float zB, Color color) {
+        float dx = xB - xA;
+        float dz = zB - zA;
+        float length = (float)Math.sqrt(dx * dx + dz * dz);
+        if (length < 0.01f) return;
+        float nx = -dz / length * 1.15f;
+        float nz = dx / length * 1.15f;
+        vertexInfo.setPos(xA + nx, 0.12f, zA + nz).setNor(0f, 1f, 0f).setCol(color);
+        short a = foam.vertex(vertexInfo);
+        vertexInfo.setPos(xB + nx, 0.12f, zB + nz).setNor(0f, 1f, 0f).setCol(color);
+        short b = foam.vertex(vertexInfo);
+        vertexInfo.setPos(xB - nx, 0.12f, zB - nz).setNor(0f, 1f, 0f).setCol(color);
+        short c = foam.vertex(vertexInfo);
+        vertexInfo.setPos(xA - nx, 0.12f, zA - nz).setNor(0f, 1f, 0f).setCol(color);
+        short d = foam.vertex(vertexInfo);
+        foam.triangle(a, d, b);
+        foam.triangle(b, d, c);
     }
 
     private void addRiverWater(ModelBuilder builder, long attributes, float originX, float originZ, float step) {
