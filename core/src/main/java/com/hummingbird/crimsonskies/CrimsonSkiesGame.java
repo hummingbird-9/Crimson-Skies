@@ -523,80 +523,385 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
     }
 
-    private void loadAircraftModels() {
-        GLBLoader loader = new GLBLoader();
-        playerAircraftAsset = loader.load(Gdx.files.internal("aircraft/f16.glb"));
-        rafaleAircraftAsset = loader.load(Gdx.files.internal("aircraft/rafale.glb"));
-        gripenAircraftAsset = loader.load(Gdx.files.internal("aircraft/gripen.glb"));
-        su27AircraftAsset = loader.load(Gdx.files.internal("aircraft/su27.glb"));
-        f14AircraftAsset = loader.load(Gdx.files.internal("aircraft/f14.glb"));
-        f15AircraftAsset = loader.load(Gdx.files.internal("aircraft/f15.glb"));
-        f22AircraftAsset = loader.load(Gdx.files.internal("aircraft/f22.glb"));
-        f35AircraftAsset = loader.load(Gdx.files.internal("aircraft/f35.glb"));
-        fa18AircraftAsset = loader.load(Gdx.files.internal("aircraft/fa18.glb"));
-        mig29AircraftAsset = loader.load(Gdx.files.internal("aircraft/mig29.glb"));
-        typhoonAircraftAsset = loader.load(Gdx.files.internal("aircraft/typhoon.glb"));
-        playerAircraftModels = new SceneAsset[] { playerAircraftAsset, f14AircraftAsset, f15AircraftAsset,
-            f22AircraftAsset, f35AircraftAsset, fa18AircraftAsset, mig29AircraftAsset, typhoonAircraftAsset,
-            rafaleAircraftAsset, gripenAircraftAsset, su27AircraftAsset };
-        playerAircraftProfiles = new AircraftStats[] { AircraftStats.F16, AircraftStats.F14, AircraftStats.F15,
-            AircraftStats.F22, AircraftStats.F35, AircraftStats.FA18, AircraftStats.MIG29, AircraftStats.TYPHOON,
-            AircraftStats.RAFALE, AircraftStats.GRIPEN, AircraftStats.SU27 };
-        enemyAircraftModels = new SceneAsset[] { rafaleAircraftAsset, gripenAircraftAsset, su27AircraftAsset,
-            f14AircraftAsset, f15AircraftAsset, f22AircraftAsset, f35AircraftAsset, fa18AircraftAsset,
-            mig29AircraftAsset, typhoonAircraftAsset };
-        enemyAircraftProfiles = new AircraftStats[] { AircraftStats.RAFALE, AircraftStats.GRIPEN, AircraftStats.SU27,
-            AircraftStats.F14, AircraftStats.F15, AircraftStats.F22, AircraftStats.F35, AircraftStats.FA18,
-            AircraftStats.MIG29, AircraftStats.TYPHOON };
-    }
+    /**
+     * Every flyable aircraft is assembled from project-authored mesh geometry.
+     * This deliberately avoids substituting a shared GLB with different paint.
+     */
+    private void buildAircraftModels() {
+        playerAircraftProfiles = new AircraftStats[] {
+            AircraftStats.F16, AircraftStats.F14, AircraftStats.F15, AircraftStats.F22,
+            AircraftStats.F35, AircraftStats.FA18, AircraftStats.MIG29, AircraftStats.TYPHOON,
+            AircraftStats.RAFALE, AircraftStats.GRIPEN, AircraftStats.SU27,
+            AircraftStats.P40, AircraftStats.T6, AircraftStats.SR71
+        };
+        playerAircraftModels = new AircraftModel[playerAircraftProfiles.length];
+        for (int i = 0; i < playerAircraftProfiles.length; i++) {
+            playerAircraftModels[i] = buildAircraftModel(playerAircraftProfiles[i]);
+        }
 
-    private void createAircraftLiveries() {
-        aircraftLiveryTextures = new Texture[playerAircraftModels.length];
-        for (int i = 0; i < aircraftLiveryTextures.length; i++) {
-            aircraftLiveryTextures[i] = createAircraftLiveryTexture(i);
+        // The opposing roster contains fighters, not unarmed trainers or the Blackbird.
+        int[] enemyIndices = {8, 9, 10, 1, 2, 3, 4, 5, 6, 7, 0};
+        enemyAircraftModels = new AircraftModel[enemyIndices.length];
+        enemyAircraftProfiles = new AircraftStats[enemyIndices.length];
+        for (int i = 0; i < enemyIndices.length; i++) {
+            enemyAircraftModels[i] = playerAircraftModels[enemyIndices[i]];
+            enemyAircraftProfiles[i] = playerAircraftProfiles[enemyIndices[i]];
         }
     }
 
-    private Texture createAircraftLiveryTexture(int seed) {
-        final int size = 256;
-        Pixmap pixels = new Pixmap(size, size, Pixmap.Format.RGBA8888);
-        for (int y = 0; y < size; y++) {
-            for (int x = 0; x < size; x++) {
-                float patch = MathUtils.sin((x + seed * 19f) * 0.041f)
-                    * MathUtils.cos((y - seed * 13f) * 0.033f)
-                    + 0.38f * MathUtils.sin((x + y * 0.72f + seed * 31f) * 0.078f);
-                float shade = patch > 0.72f ? 0.79f : (patch < -0.76f ? 1f : 0.94f);
+    private AircraftModel buildAircraftModel(AircraftStats stats) {
+        AirframeShape shape = stats.shape;
+        ModelBuilder builder = new ModelBuilder();
+        long attributes = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal;
+        builder.begin();
 
-                // Fine panel joins, access-panel outlines and small fastener marks.
-                int seamX = x % 64;
-                int seamY = y % 64;
-                if ((seamX == 0 && (y / 64 + seed) % 2 == 0)
-                    || (seamY == 0 && (x / 64 + seed) % 2 == 0)) shade *= 0.54f;
-                if ((seamX == 1 && seamY > 8 && seamY < 55)
-                    || (seamY == 1 && seamX > 8 && seamX < 55)) shade *= 0.84f;
-                if ((x % 32 == 3 && y % 32 == 3)
-                    || (x % 32 == 29 && y % 32 == 3)) shade *= 0.62f;
+        MeshPartBuilder fuselage = builder.part("fuselage", GL20.GL_TRIANGLES, attributes,
+            aircraftMaterial(shape.paint));
+        addFuselage(fuselage, shape);
 
-                // Occasional pale stencil blocks and dark service panels.
-                if ((x + seed * 17) % 127 < 5 && y % 71 < 18) shade = Math.max(shade, 0.98f);
-                if ((x + seed * 23) % 113 < 9 && (y + seed * 7) % 89 < 7) shade *= 0.70f;
-                pixels.setColor(shade, shade, shade, 1f);
-                pixels.drawPixel(x, y);
+        MeshPartBuilder wings = builder.part("main-wing", GL20.GL_TRIANGLES, attributes,
+            aircraftMaterial(shape.paint.cpy().mul(0.90f, 0.93f, 0.98f, 1f)));
+        addWingPlanform(wings, shape.wingSpan, shape.rootChord, shape.tipChord,
+            shape.sweep, shape.wingY, -shape.length * 0.10f, 0.16f);
+
+        MeshPartBuilder tail = builder.part("tailplanes", GL20.GL_TRIANGLES, attributes,
+            aircraftMaterial(shape.paint.cpy().mul(0.82f, 0.86f, 0.90f, 1f)));
+        addWingPlanform(tail, shape.tailSpan, shape.tailChord, shape.tailChord * 0.46f,
+            shape.tailSweep, -0.02f, shape.length * 0.30f, 0.11f);
+
+        MeshPartBuilder fins = builder.part("vertical-stabilizers", GL20.GL_TRIANGLES, attributes,
+            aircraftMaterial(shape.paint.cpy().mul(0.78f, 0.82f, 0.88f, 1f)));
+        for (int i = 0; i < shape.tailCount; i++) {
+            float side = shape.tailCount == 1 ? 0f : (i == 0 ? -1f : 1f);
+            addVerticalTail(fins, side * shape.engineSpacing * 0.68f, side,
+                shape.length * 0.17f, shape.length * 0.42f, 2.15f,
+                shape.length * 0.22f, shape.tailCant);
+        }
+
+        if (shape.canards) {
+            MeshPartBuilder canards = builder.part("canards", GL20.GL_TRIANGLES, attributes,
+                aircraftMaterial(shape.paint.cpy().mul(0.84f, 0.88f, 0.93f, 1f)));
+            addWingPlanform(canards, shape.wingSpan * 0.34f, shape.rootChord * 0.46f,
+                shape.tipChord * 0.78f, shape.sweep * 0.60f, 0.22f,
+                -shape.length * 0.31f, 0.075f);
+        }
+
+        if (shape.engineCount == 2) {
+            MeshPartBuilder engines = builder.part("engine-nacelles", GL20.GL_TRIANGLES, attributes,
+                aircraftMaterial(shape.paint.cpy().mul(0.64f, 0.68f, 0.72f, 1f)));
+            addEngineNacelle(engines, -shape.engineSpacing * 0.5f, shape, stats.isBlackbird);
+            addEngineNacelle(engines,  shape.engineSpacing * 0.5f, shape, stats.isBlackbird);
+        }
+
+        MeshPartBuilder intake = builder.part("intake-and-exhaust-darkwork", GL20.GL_TRIANGLES,
+            attributes, aircraftMaterial(new Color(0.055f, 0.075f, 0.090f, 1f)));
+        if (shape.engineCount == 2 && !stats.isBlackbird) {
+            addDarkIntake(intake, -shape.engineSpacing * 0.5f, -shape.length * 0.08f, shape.wingY);
+            addDarkIntake(intake,  shape.engineSpacing * 0.5f, -shape.length * 0.08f, shape.wingY);
+        } else if (shape.engineCount == 1 && shape.propeller) {
+            addDarkIntake(intake, 0f, -shape.length * 0.34f, shape.wingY - 0.38f);
+        }
+
+        MeshPartBuilder canopy = builder.part("cockpit-glazing", GL20.GL_TRIANGLES, attributes,
+            new Material(ColorAttribute.createDiffuse(new Color(0.055f, 0.17f, 0.23f, 0.92f)),
+                ColorAttribute.createSpecular(new Color(0.86f, 0.94f, 1f, 1f)),
+                new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA, 0.92f),
+                com.badlogic.gdx.graphics.g3d.attributes.IntAttribute.createCullFace(GL20.GL_NONE)));
+        addCockpit(canopy, shape, stats.isBlackbird);
+
+        if (shape.highWing) {
+            MeshPartBuilder struts = builder.part("high-wing-supports", GL20.GL_TRIANGLES,
+                attributes, aircraftMaterial(new Color(0.46f, 0.40f, 0.28f, 1f)));
+            addWingStruts(struts, shape.wingSpan);
+        }
+        if (shape.propeller) {
+            MeshPartBuilder spinner = builder.part("propeller-spinner", GL20.GL_TRIANGLES, attributes,
+                aircraftMaterial(shape.trim));
+            addSpinner(spinner, shape.length);
+        }
+
+        Model airframe = builder.end();
+        Model aileron = buildControlSurfaceModel(2.1f, 0.62f, shape.trim);
+        Model tailControl = buildControlSurfaceModel(Math.max(1.2f, shape.tailSpan * 0.48f), 0.72f, shape.trim);
+        Model rudder = buildRudderModel(shape.trim);
+        Model propeller = shape.propeller ? buildPropellerModel(shape.trim) : null;
+        return new AircraftModel(airframe, aileron, tailControl, rudder, propeller,
+            shape.wingSpan, shape.length, shape.tailSpan, shape.propeller);
+    }
+
+    private Material aircraftMaterial(Color color) {
+        return new Material(ColorAttribute.createDiffuse(color),
+            ColorAttribute.createSpecular(new Color(0.35f, 0.37f, 0.40f, 1f)),
+            com.badlogic.gdx.graphics.g3d.attributes.IntAttribute.createCullFace(GL20.GL_NONE));
+    }
+
+    private short addMeshVertex(MeshPartBuilder mesh, float x, float y, float z,
+                                float nx, float ny, float nz, Color color) {
+        MeshPartBuilder.VertexInfo info = new MeshPartBuilder.VertexInfo()
+            .setPos(x, y, z).setNor(nx, ny, nz).setUV(0f, 0f).setCol(color);
+        return mesh.vertex(info);
+    }
+
+    private void addFuselage(MeshPartBuilder mesh, AirframeShape shape) {
+        float length = shape.length;
+        float width = shape.bodyWidth;
+        float height = shape.bodyHeight;
+        float[][] sections = {
+            {-0.52f * length, 0.018f, 0.025f, 0.00f},
+            {-0.45f * length, 0.16f * width, 0.16f * height, 0.00f},
+            {-0.34f * length, 0.34f * width, 0.29f * height, 0.015f},
+            {-0.20f * length, 0.48f * width, 0.39f * height, 0.02f},
+            {-0.02f * length, 0.50f * width, 0.41f * height, 0.00f},
+            { 0.18f * length, 0.43f * width, 0.35f * height, 0.00f},
+            { 0.34f * length, 0.32f * width, 0.28f * height, 0.015f},
+            { 0.46f * length, 0.16f * width, 0.15f * height, 0.00f},
+            { 0.52f * length, 0.035f, 0.045f, 0.00f}
+        };
+        if (shape.longChines) {
+            sections[2][1] *= 1.12f;
+            sections[3][1] *= 1.28f;
+            sections[4][1] *= 1.28f;
+            sections[5][1] *= 1.16f;
+            sections[2][2] *= 0.74f;
+            sections[3][2] *= 0.70f;
+            sections[4][2] *= 0.72f;
+            sections[5][2] *= 0.76f;
+        }
+        addLoft(mesh, 0f, sections, 16, shape.paint);
+    }
+
+    /** Elliptical loft along the aircraft's longitudinal Z axis. */
+    private void addLoft(MeshPartBuilder mesh, float offsetX, float[][] sections,
+                         int segments, Color color) {
+        short[][] rings = new short[sections.length][segments];
+        for (int s = 0; s < sections.length; s++) {
+            float z = sections[s][0], rx = Math.max(0.015f, sections[s][1]);
+            float ry = Math.max(0.015f, sections[s][2]), cy = sections[s][3];
+            for (int i = 0; i < segments; i++) {
+                float angle = MathUtils.PI2 * i / segments;
+                float nx = (float)Math.cos(angle), ny = (float)Math.sin(angle);
+                rings[s][i] = addMeshVertex(mesh, offsetX + nx * rx, cy + ny * ry, z,
+                    nx / rx, ny / ry, 0f, color);
             }
         }
-        Texture texture = new Texture(pixels);
-        pixels.dispose();
-        texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
-        texture.setWrap(Texture.TextureWrap.Repeat, Texture.TextureWrap.Repeat);
-        return texture;
+        for (int s = 0; s < sections.length - 1; s++) {
+            for (int i = 0; i < segments; i++) {
+                int next = (i + 1) % segments;
+                short a = rings[s][i], b = rings[s][next];
+                short c = rings[s + 1][next], d = rings[s + 1][i];
+                mesh.triangle(a, b, c);
+                mesh.triangle(a, c, d);
+            }
+        }
+        short nose = addMeshVertex(mesh, offsetX, sections[0][3], sections[0][0], 0f, 0f, -1f, color);
+        int last = sections.length - 1;
+        short tail = addMeshVertex(mesh, offsetX, sections[last][3], sections[last][0], 0f, 0f, 1f, color);
+        for (int i = 0; i < segments; i++) {
+            int next = (i + 1) % segments;
+            mesh.triangle(nose, rings[0][next], rings[0][i]);
+            mesh.triangle(tail, rings[last][i], rings[last][next]);
+        }
     }
 
-    private Texture liveryFor(AircraftStats stats) {
-        if (aircraftLiveryTextures == null) return null;
-        for (int i = 0; i < playerAircraftProfiles.length; i++) {
-            if (playerAircraftProfiles[i] == stats) return aircraftLiveryTextures[i];
+    private void addWingPlanform(MeshPartBuilder mesh, float span, float rootChord,
+                                 float tipChord, float sweep, float wingY,
+                                 float leadingRootZ, float thickness) {
+        for (int side = -1; side <= 1; side += 2) {
+            float rootX = side * 0.22f, tipX = side * span * 0.5f;
+            float tipLeadZ = leadingRootZ + sweep;
+            float[] x = {rootX, tipX, tipX, rootX};
+            float[] z = {leadingRootZ, tipLeadZ, tipLeadZ + tipChord, leadingRootZ + rootChord};
+            short[] top = new short[4], bottom = new short[4];
+            Color upper = new Color(0.73f, 0.76f, 0.79f, 1f);
+            Color lower = new Color(0.55f, 0.59f, 0.63f, 1f);
+            for (int i = 0; i < 4; i++) {
+                top[i] = addMeshVertex(mesh, x[i], wingY + thickness, z[i], 0f, 1f, 0f, upper);
+                bottom[i] = addMeshVertex(mesh, x[i], wingY - thickness, z[i], 0f, -1f, 0f, lower);
+            }
+            mesh.triangle(top[0], top[1], top[2]);
+            mesh.triangle(top[0], top[2], top[3]);
+            mesh.triangle(bottom[0], bottom[2], bottom[1]);
+            mesh.triangle(bottom[0], bottom[3], bottom[2]);
+            for (int edge = 0; edge < 4; edge++) {
+                int next = (edge + 1) % 4;
+                mesh.triangle(top[edge], bottom[edge], bottom[next]);
+                mesh.triangle(top[edge], bottom[next], top[next]);
+            }
         }
-        return aircraftLiveryTextures[0];
+    }
+
+    private void addVerticalTail(MeshPartBuilder mesh, float baseX, float side,
+                                 float baseZ, float aftZ, float height,
+                                 float rootHeight, float cant) {
+        float topX = baseX + side * cant;
+        float[][] q = {
+            {baseX,0.05f,baseZ}, {baseX,0.05f,aftZ},
+            {topX,height,baseZ+rootHeight},
+            {topX,height*0.98f,baseZ+rootHeight+(aftZ-baseZ)*0.50f}
+        };
+        Color color = new Color(0.63f, 0.67f, 0.72f, 1f);
+        short a=addMeshVertex(mesh,q[0][0],q[0][1],q[0][2],side,0f,0f,color);
+        short b=addMeshVertex(mesh,q[1][0],q[1][1],q[1][2],side,0f,0f,color);
+        short c=addMeshVertex(mesh,q[2][0],q[2][1],q[2][2],side,0f,0f,color);
+        short d=addMeshVertex(mesh,q[3][0],q[3][1],q[3][2],side,0f,0f,color);
+        mesh.triangle(a,b,d); mesh.triangle(a,d,c);
+        short a2=addMeshVertex(mesh,q[0][0]+side*0.09f,q[0][1],q[0][2],-side,0f,0f,color);
+        short b2=addMeshVertex(mesh,q[1][0]+side*0.09f,q[1][1],q[1][2],-side,0f,0f,color);
+        short c2=addMeshVertex(mesh,q[2][0]+side*0.09f,q[2][1],q[2][2],-side,0f,0f,color);
+        short d2=addMeshVertex(mesh,q[3][0]+side*0.09f,q[3][1],q[3][2],-side,0f,0f,color);
+        mesh.triangle(a2,d2,b2); mesh.triangle(a2,c2,d2);
+    }
+
+    private void addEngineNacelle(MeshPartBuilder mesh, float x, AirframeShape shape,
+                                  boolean blackbird) {
+        float halfLength = blackbird ? shape.length * 0.31f : shape.length * 0.24f;
+        float radius = blackbird ? 0.95f : 0.34f;
+        float y = blackbird ? -0.02f : shape.wingY - 0.05f;
+        float[][] sections = {
+            {-halfLength,radius*0.76f,radius*0.70f,y},
+            {-halfLength*0.76f,radius,radius*0.82f,y},
+            { halfLength*0.48f,radius*0.92f,radius*0.82f,y},
+            { halfLength*0.72f,radius*1.08f,radius*0.90f,y},
+            { halfLength,radius*0.88f,radius*0.75f,y}
+        };
+        addLoft(mesh, x, sections, 12, blackbird
+            ? new Color(0.055f,0.065f,0.075f,1f)
+            : shape.paint.cpy().mul(0.75f,0.78f,0.82f,1f));
+    }
+
+    private void addDarkIntake(MeshPartBuilder mesh, float x, float z, float y) {
+        float sign = x < 0f ? -1f : 1f, cx = x + sign * 0.20f;
+        short a=addMeshVertex(mesh,cx-0.24f,y-0.16f,z,0f,0f,-1f,Color.BLACK);
+        short b=addMeshVertex(mesh,cx+0.24f,y-0.16f,z,0f,0f,-1f,Color.BLACK);
+        short c=addMeshVertex(mesh,cx+0.18f,y+0.16f,z,0f,0f,-1f,Color.BLACK);
+        short d=addMeshVertex(mesh,cx-0.18f,y+0.16f,z,0f,0f,-1f,Color.BLACK);
+        mesh.triangle(a,b,c); mesh.triangle(a,c,d);
+    }
+
+    private void addCockpit(MeshPartBuilder mesh, AirframeShape shape, boolean blackbird) {
+        float start = blackbird ? -shape.length*0.28f : -shape.length*0.31f;
+        float end = blackbird ? -shape.length*0.04f : -shape.length*0.06f;
+        int stations = blackbird ? 2 : 1;
+        for (int cockpit=0; cockpit<stations; cockpit++) {
+            float offset = stations==2 ? cockpit*(shape.length*0.16f) : 0f;
+            float[][] canopy = {
+                {start+offset,0.025f,0.025f,0.40f},
+                {start+(end-start)*0.25f+offset,0.34f,0.35f,0.43f},
+                {start+(end-start)*0.72f+offset,0.31f,0.27f,0.43f},
+                {end+offset,0.035f,0.045f,0.40f}
+            };
+            addLoft(mesh,0f,canopy,12,new Color(0.12f,0.27f,0.34f,0.92f));
+        }
+    }
+
+    private void addWingStruts(MeshPartBuilder mesh, float span) {
+        Color color = new Color(0.46f,0.40f,0.28f,1f);
+        for(int side=-1;side<=1;side+=2){
+            short a=addMeshVertex(mesh,side*1.05f,0.05f,-0.45f,0f,0f,1f,color);
+            short b=addMeshVertex(mesh,side*(span*0.31f),1.35f,-0.40f,0f,0f,1f,color);
+            short c=addMeshVertex(mesh,side*(span*0.31f),1.35f,0.00f,0f,0f,1f,color);
+            short d=addMeshVertex(mesh,side*1.05f,0.05f,0.10f,0f,0f,1f,color);
+            mesh.triangle(a,b,c); mesh.triangle(a,c,d);
+        }
+    }
+
+    private void addSpinner(MeshPartBuilder mesh, float length) {
+        float z=-length*0.505f;
+        Color trim=new Color(0.73f,0.76f,0.78f,1f);
+        for(int i=0;i<12;i++){
+            float a=MathUtils.PI2*i/12f, b=MathUtils.PI2*(i+1)/12f;
+            short center=addMeshVertex(mesh,0f,0f,z-0.35f,0f,0f,-1f,trim);
+            short v0=addMeshVertex(mesh,(float)Math.cos(a)*0.43f,(float)Math.sin(a)*0.43f,z,0f,0f,-1f,trim);
+            short v1=addMeshVertex(mesh,(float)Math.cos(b)*0.43f,(float)Math.sin(b)*0.43f,z,0f,0f,-1f,trim);
+            mesh.triangle(center,v0,v1);
+        }
+    }
+
+    private Model buildControlSurfaceModel(float span, float chord, Color color) {
+        ModelBuilder builder=new ModelBuilder();
+        long attrs=VertexAttributes.Usage.Position|VertexAttributes.Usage.Normal;
+        return builder.createBox(span,0.055f,chord,aircraftMaterial(color.cpy().mul(0.78f,0.81f,0.86f,1f)),attrs);
+    }
+
+    private Model buildRudderModel(Color color) {
+        ModelBuilder builder=new ModelBuilder();
+        long attrs=VertexAttributes.Usage.Position|VertexAttributes.Usage.Normal;
+        return builder.createBox(0.07f,1.20f,0.76f,aircraftMaterial(color.cpy().mul(0.78f,0.81f,0.86f,1f)),attrs);
+    }
+
+    private Model buildPropellerModel(Color color) {
+        ModelBuilder builder=new ModelBuilder();
+        builder.begin();
+        long attrs=VertexAttributes.Usage.Position|VertexAttributes.Usage.Normal;
+        MeshPartBuilder blades=builder.part("three-blade-propeller",GL20.GL_TRIANGLES,attrs,aircraftMaterial(color));
+        for(int i=0;i<3;i++){
+            Matrix4 transform=new Matrix4().rotate(Vector3.Z,i*120f);
+            blades.setVertexTransform(transform);
+            blades.box(0.15f,1.65f,0.10f);
+        }
+        return builder.end();
+    }
+
+    private void buildCloudFormationModel() {
+        ModelBuilder builder=new ModelBuilder();
+        builder.begin();
+        long attrs=VertexAttributes.Usage.Position|VertexAttributes.Usage.Normal;
+        Material material=new Material(
+            ColorAttribute.createDiffuse(new Color(0.78f,0.83f,0.88f,0.84f)),
+            new BlendingAttribute(GL20.GL_SRC_ALPHA,GL20.GL_ONE_MINUS_SRC_ALPHA,0.84f),
+            com.badlogic.gdx.graphics.g3d.attributes.IntAttribute.createCullFace(GL20.GL_NONE));
+        MeshPartBuilder puffs=builder.part("stratocumulus-bank",GL20.GL_TRIANGLES,attrs,material);
+        float[][] forms={
+            {0f,0f,0f,720f,90f,300f},{-470f,25f,70f,390f,120f,245f},
+            {430f,45f,-55f,430f,135f,270f},{-230f,95f,-240f,340f,150f,245f},
+            {210f,85f,245f,380f,150f,250f},{-760f,0f,-240f,260f,105f,210f},
+            {760f,10f,210f,310f,112f,220f},{0f,105f,440f,320f,125f,230f},
+            {90f,55f,-500f,360f,115f,235f}
+        };
+        for(float[] f:forms){
+            cloudTransform.idt().translate(f[0],f[1],f[2]).scale(f[3],f[4],f[5]);
+            puffs.setVertexTransform(cloudTransform);
+            puffs.sphere(1f,1f,1f,12,8);
+        }
+        cloudFormationModel=builder.end();
+    }
+
+    private void prepareClouds(float worldX,float worldZ) {
+        int cx=MathUtils.floor(worldX/CLOUD_CELL_SIZE), cz=MathUtils.floor(worldZ/CLOUD_CELL_SIZE);
+        for(int z=cz-3;z<=cz+3;z++){
+            for(int x=cx-3;x<=cx+3;x++){
+                long key=(((long)x)<<32)^(z&0xffffffffL);
+                if(cloudInstances.containsKey(key))continue;
+                Random random=new Random(key*6364136223846793005L+1442695040888963407L);
+                if(random.nextFloat()<0.10f)continue;
+                float px=(x+0.5f)*CLOUD_CELL_SIZE+random.nextFloat()*520f-260f;
+                float pz=(z+0.5f)*CLOUD_CELL_SIZE+random.nextFloat()*520f-260f;
+                float py=CLOUD_BASE_ALTITUDE+random.nextFloat()*280f;
+                float scale=0.76f+random.nextFloat()*0.55f;
+                ModelInstance instance=new ModelInstance(cloudFormationModel);
+                instance.transform.idt().translate(px,py,pz)
+                    .rotate(Vector3.Y,random.nextFloat()*360f).scale(scale,scale,scale);
+                cloudInstances.put(key,instance);
+            }
+        }
+        Iterator<Map.Entry<Long,ModelInstance>> iterator=cloudInstances.entrySet().iterator();
+        while(iterator.hasNext()){
+            Map.Entry<Long,ModelInstance> entry=iterator.next();
+            int x=(int)(entry.getKey()>>32), z=(int)(long)entry.getKey();
+            if(Math.abs(x-cx)>3||Math.abs(z-cz)>3)iterator.remove();
+        }
+    }
+
+    private boolean playerAboveClouds() {
+        return player!=null&&player.position.y>CLOUD_HIDE_ALTITUDE;
+    }
+
+    private float airDensityFactor(float altitude) {
+        return MathUtils.clamp((float)Math.exp(-Math.max(0f,altitude)/8500f),0.045f,1f);
+    }
+
+    private float speedOfSoundAtAltitude(float altitude) {
+        return MathUtils.clamp(SPEED_OF_SOUND-Math.max(0f,altitude)*0.0018f,296f,SPEED_OF_SOUND);
     }
 
     private Material material(Color color) {
