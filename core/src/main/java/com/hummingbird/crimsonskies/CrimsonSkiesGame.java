@@ -2693,17 +2693,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         spriteBatch.dispose();
         shapes.dispose();
         font.dispose();
-        if (playerAircraftAsset != null) playerAircraftAsset.dispose();
-        if (rafaleAircraftAsset != null) rafaleAircraftAsset.dispose();
-        if (gripenAircraftAsset != null) gripenAircraftAsset.dispose();
-        if (su27AircraftAsset != null) su27AircraftAsset.dispose();
-        if (f14AircraftAsset != null) f14AircraftAsset.dispose();
-        if (f15AircraftAsset != null) f15AircraftAsset.dispose();
-        if (f22AircraftAsset != null) f22AircraftAsset.dispose();
-        if (f35AircraftAsset != null) f35AircraftAsset.dispose();
-        if (fa18AircraftAsset != null) fa18AircraftAsset.dispose();
-        if (mig29AircraftAsset != null) mig29AircraftAsset.dispose();
-        if (typhoonAircraftAsset != null) typhoonAircraftAsset.dispose();
+        if (playerAircraftModels != null) for (AircraftModel model : playerAircraftModels) model.dispose();
+        if (cloudFormationModel != null) cloudFormationModel.dispose();
+        cloudInstances.clear();
         if (terrainWorld != null) terrainWorld.dispose();
         playerBulletModel.dispose();
         enemyBulletModel.dispose();
@@ -2725,37 +2717,130 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         if (damageMarkModel != null) damageMarkModel.dispose();
         if (missionGunBaseModel != null) missionGunBaseModel.dispose();
         if (missionGunBarrelModel != null) missionGunBarrelModel.dispose();
-        if (aircraftLiveryTextures != null) {
-            for (Texture livery : aircraftLiveryTextures) if (livery != null) livery.dispose();
+    }
+
+    private static final class AirframeShape {
+        final float length, wingSpan, rootChord, tipChord, sweep, wingY;
+        final float tailSpan, tailChord, tailSweep, engineSpacing;
+        final float bodyWidth, bodyHeight, tailCant;
+        final int engineCount, tailCount;
+        final boolean canards, propeller, highWing, longChines;
+        final Color paint, trim;
+
+        AirframeShape(float length, float wingSpan, float rootChord, float tipChord,
+                      float sweep, float wingY, float tailSpan, float tailChord,
+                      float tailSweep, float engineSpacing, int engineCount, int tailCount,
+                      boolean canards, boolean propeller, boolean highWing,
+                      float bodyWidth, float bodyHeight, float tailCant, boolean longChines,
+                      Color paint, Color trim) {
+            this.length=length; this.wingSpan=wingSpan; this.rootChord=rootChord;
+            this.tipChord=tipChord; this.sweep=sweep; this.wingY=wingY;
+            this.tailSpan=tailSpan; this.tailChord=tailChord; this.tailSweep=tailSweep;
+            this.engineSpacing=engineSpacing; this.engineCount=engineCount; this.tailCount=tailCount;
+            this.canards=canards; this.propeller=propeller; this.highWing=highWing;
+            this.bodyWidth=bodyWidth; this.bodyHeight=bodyHeight; this.tailCant=tailCant;
+            this.longChines=longChines; this.paint=paint; this.trim=trim;
         }
     }
 
-    /** F-16 response is the handling baseline for the full roster; speeds stay close. */
     private static final class AircraftStats {
-        static final AircraftStats F16 = new AircraftStats("F-16", 0.92f, 1.00f, 0.95f, 0.88f, 0.98f, 1.00f);
-        static final AircraftStats RAFALE = new AircraftStats("RAFALE", 0.94f, 1.08f, 1.00f, 0.88f, 1.02f, 1.00f);
-        static final AircraftStats GRIPEN = new AircraftStats("GRIPEN", 0.91f, 1.00f, 0.92f, 0.88f, 0.94f, 0.90f);
-        static final AircraftStats SU27 = new AircraftStats("SU-27", 0.95f, 1.10f, 0.98f, 0.88f, 1.10f, 1.12f);
-        static final AircraftStats F14 = new AircraftStats("F-14", 0.90f, 1.08f, 0.90f, 0.88f, 1.03f, 1.08f);
-        static final AircraftStats F15 = new AircraftStats("F-15", 0.94f, 1.10f, 1.05f, 0.88f, 1.00f, 1.05f);
-        static final AircraftStats F22 = new AircraftStats("F-22", 0.97f, 1.16f, 1.00f, 0.88f, 1.14f, 1.08f);
-        static final AircraftStats F35 = new AircraftStats("F-35", 0.93f, 1.10f, 1.14f, 0.88f, 1.12f, 1.15f);
-        static final AircraftStats FA18 = new AircraftStats("F/A-18", 0.92f, 1.04f, 1.08f, 0.88f, 1.05f, 1.03f);
-        static final AircraftStats MIG29 = new AircraftStats("MiG-29", 0.94f, 1.08f, 0.86f, 0.88f, 0.91f, 0.94f);
-        static final AircraftStats TYPHOON = new AircraftStats("TYPHOON", 0.96f, 1.14f, 1.05f, 0.88f, 1.08f, 1.00f);
+        static final AircraftStats F16 = new AircraftStats("F-16",0.98f,1.00f,0.95f,1.00f,1.00f,1.00f,
+            1.00f,1.00f,1.00f,1.00f,1.00f,260f,0.56f,650f,92f,44f,15000f,true,false,
+            new AirframeShape(16.0f,11.0f,4.7f,1.55f,2.65f,-0.08f,5.2f,2.1f,1.7f,1.55f,1,1,false,false,false,1.0f,0.95f,0f,false,
+                new Color(0.43f,0.49f,0.54f,1f),new Color(0.70f,0.74f,0.77f,1f)));
+        static final AircraftStats F14 = new AircraftStats("F-14",0.92f,1.08f,0.90f,0.82f,1.02f,1.08f,
+            0.86f,0.78f,0.88f,0.96f,1.10f,245f,0.58f,650f,90f,44f,14500f,true,false,
+            new AirframeShape(19.1f,19.5f,6.1f,2.1f,5.1f,-0.08f,7.0f,2.25f,2.2f,1.5f,2,2,false,false,false,1.05f,1.02f,0.35f,false,
+                new Color(0.40f,0.48f,0.57f,1f),new Color(0.76f,0.78f,0.80f,1f)));
+        static final AircraftStats F15 = new AircraftStats("F-15",1.12f,1.12f,1.03f,0.92f,1.00f,1.05f,
+            0.90f,0.84f,0.78f,1.03f,0.92f,300f,0.58f,650f,95f,46f,16000f,true,false,
+            new AirframeShape(19.4f,13.0f,4.8f,1.7f,3.6f,-0.08f,6.1f,2.0f,1.6f,1.4f,2,2,false,false,false,1.05f,1.0f,0.42f,false,
+                new Color(0.59f,0.62f,0.65f,1f),new Color(0.80f,0.82f,0.84f,1f)));
+        static final AircraftStats F22 = new AircraftStats("F-22",1.08f,1.17f,1.00f,0.99f,1.16f,1.08f,
+            1.02f,0.98f,0.90f,1.02f,0.96f,285f,0.59f,700f,102f,48f,18000f,true,false,
+            new AirframeShape(18.9f,13.6f,5.25f,1.45f,4.75f,-0.12f,5.9f,2.15f,2.7f,1.65f,2,2,false,false,false,1.10f,0.92f,0.72f,true,
+                new Color(0.28f,0.34f,0.39f,1f),new Color(0.58f,0.64f,0.68f,1f)));
+        static final AircraftStats F35 = new AircraftStats("F-35",0.99f,1.10f,1.12f,0.88f,1.14f,1.15f,
+            0.90f,0.80f,0.82f,0.94f,0.96f,250f,0.58f,700f,92f,44f,15500f,true,false,
+            new AirframeShape(15.7f,10.7f,5.0f,1.9f,3.3f,-0.10f,4.6f,1.9f,1.9f,0f,1,1,false,false,false,1.16f,0.98f,0.25f,true,
+                new Color(0.43f,0.47f,0.51f,1f),new Color(0.70f,0.73f,0.76f,1f)));
+        static final AircraftStats FA18 = new AircraftStats("F/A-18",0.98f,1.06f,1.10f,0.94f,1.06f,1.03f,
+            0.98f,0.92f,1.02f,1.02f,1.00f,255f,0.57f,650f,90f,44f,15000f,true,false,
+            new AirframeShape(17.1f,12.3f,5.0f,1.8f,2.9f,-0.10f,5.3f,1.9f,1.9f,1.42f,2,2,false,false,false,1.08f,1.0f,0.40f,false,
+                new Color(0.46f,0.51f,0.56f,1f),new Color(0.78f,0.81f,0.84f,1f)));
+        static final AircraftStats MIG29 = new AircraftStats("MiG-29",1.06f,1.10f,0.88f,0.94f,0.95f,0.96f,
+            0.96f,0.94f,0.96f,1.00f,1.00f,275f,0.58f,650f,95f,45f,15500f,true,false,
+            new AirframeShape(17.3f,11.4f,5.0f,1.65f,3.7f,-0.06f,5.5f,1.95f,1.7f,1.35f,2,2,false,false,false,1.08f,1.0f,0.32f,false,
+                new Color(0.43f,0.50f,0.60f,1f),new Color(0.72f,0.77f,0.81f,1f)));
+        static final AircraftStats TYPHOON = new AircraftStats("TYPHOON",1.12f,1.15f,1.06f,1.10f,1.08f,1.00f,
+            1.08f,1.12f,1.04f,1.02f,0.98f,285f,0.56f,650f,98f,46f,15500f,true,false,
+            new AirframeShape(16.0f,11.0f,4.55f,1.55f,3.95f,-0.06f,4.8f,1.8f,2.0f,1.28f,2,1,true,false,false,0.96f,0.94f,0f,false,
+                new Color(0.54f,0.59f,0.64f,1f),new Color(0.78f,0.81f,0.83f,1f)));
+        static final AircraftStats RAFALE = new AircraftStats("RAFALE",1.05f,1.10f,1.02f,1.04f,1.02f,1.00f,
+            1.04f,1.06f,1.05f,1.00f,1.02f,270f,0.56f,650f,94f,45f,14500f,true,false,
+            new AirframeShape(15.3f,10.9f,4.65f,1.65f,3.65f,-0.06f,4.8f,1.8f,2.0f,1.22f,2,1,true,false,false,0.98f,0.94f,0f,false,
+                new Color(0.56f,0.59f,0.62f,1f),new Color(0.80f,0.82f,0.84f,1f)));
+        static final AircraftStats GRIPEN = new AircraftStats("GRIPEN",0.99f,1.02f,0.94f,1.16f,0.94f,0.91f,
+            1.08f,1.16f,1.12f,1.04f,0.98f,235f,0.53f,650f,91f,44f,15000f,true,false,
+            new AirframeShape(14.1f,8.4f,4.15f,1.28f,3.45f,-0.02f,4.2f,1.7f,1.8f,0f,1,1,true,false,false,0.90f,0.88f,0f,false,
+                new Color(0.40f,0.48f,0.55f,1f),new Color(0.73f,0.77f,0.80f,1f)));
+        static final AircraftStats SU27 = new AircraftStats("Su-27",1.10f,1.13f,1.00f,0.86f,1.13f,1.12f,
+            0.94f,0.78f,0.86f,1.02f,1.05f,295f,0.62f,700f,98f,46f,15500f,true,false,
+            new AirframeShape(21.9f,14.7f,5.65f,1.85f,4.25f,-0.08f,6.7f,2.2f,1.7f,1.58f,2,2,false,false,false,1.15f,1.05f,0.34f,false,
+                new Color(0.38f,0.50f,0.62f,1f),new Color(0.76f,0.82f,0.86f,1f)));
+        static final AircraftStats P40 = new AircraftStats("P-40 WARHAWK",0.72f,0.50f,0.90f,0.64f,0.88f,1.08f,
+            0.72f,0.58f,0.92f,1.08f,1.24f,165f,0.74f,520f,68f,42f,8800f,true,false,
+            new AirframeShape(9.7f,11.38f,3.25f,1.18f,0.90f,-0.18f,4.0f,1.45f,0.55f,0f,1,1,false,true,false,1.10f,1.00f,0f,false,
+                new Color(0.26f,0.36f,0.22f,1f),new Color(0.78f,0.70f,0.32f,1f)));
+        static final AircraftStats T6 = new AircraftStats("T-6 TEXAN",0.58f,0.0f,0.0f,0.58f,0.94f,0.84f,
+            0.70f,0.55f,0.88f,1.05f,1.36f,132f,0.70f,520f,56f,40f,5200f,false,false,
+            new AirframeShape(9.7f,12.8f,2.55f,1.05f,0.45f,1.32f,3.8f,1.35f,0.55f,0f,1,1,false,true,true,0.78f,0.72f,0f,false,
+                new Color(0.74f,0.57f,0.19f,1f),new Color(0.91f,0.78f,0.33f,1f)));
+        static final AircraftStats SR71 = new AircraftStats("SR-71 BLACKBIRD",6.10f,0f,0f,0.28f,1.15f,1.35f,
+            0.23f,0.15f,0.18f,0.22f,0.82f,1080f,0.90f,7200f,520f,55f,26000f,false,true,
+            new AirframeShape(32.7f,16.94f,12.2f,2.25f,10.3f,-0.08f,4.8f,2.1f,4.1f,5.3f,2,2,false,false,false,1.22f,0.56f,0.68f,true,
+                new Color(0.035f,0.043f,0.052f,1f),new Color(0.24f,0.28f,0.32f,1f)));
 
         final String name;
         final float speed, airToAir, airToGround, mobility, stability, defense;
+        final float pitchControl, rollControl, yawControl, liftScale, dragScale;
+        final float maxVelocity, modelScale, initialAltitude, initialSpeed, initialThrottle, maxAltitude;
+        final boolean armed, isBlackbird;
+        final AirframeShape shape;
 
-        AircraftStats(String name, float speed, float airToAir, float airToGround,
-                      float mobility, float stability, float defense) {
-            this.name = name;
-            this.speed = speed;
-            this.airToAir = airToAir;
-            this.airToGround = airToGround;
-            this.mobility = mobility;
-            this.stability = stability;
-            this.defense = defense;
+        AircraftStats(String name,float speed,float airToAir,float airToGround,float mobility,
+                      float stability,float defense,float pitchControl,float rollControl,float yawControl,
+                      float liftScale,float dragScale,float maxVelocity,float modelScale,float initialAltitude,
+                      float initialSpeed,float initialThrottle,float maxAltitude,boolean armed,boolean isBlackbird,
+                      AirframeShape shape) {
+            this.name=name; this.speed=speed; this.airToAir=airToAir; this.airToGround=airToGround;
+            this.mobility=mobility; this.stability=stability; this.defense=defense;
+            this.pitchControl=pitchControl; this.rollControl=rollControl; this.yawControl=yawControl;
+            this.liftScale=liftScale; this.dragScale=dragScale; this.maxVelocity=maxVelocity;
+            this.modelScale=modelScale; this.initialAltitude=initialAltitude; this.initialSpeed=initialSpeed;
+            this.initialThrottle=initialThrottle; this.maxAltitude=maxAltitude; this.armed=armed;
+            this.isBlackbird=isBlackbird; this.shape=shape;
+        }
+    }
+
+    private static final class AircraftModel {
+        final Model airframe, aileron, tailControl, rudder, propeller;
+        final float wingSpan, length, tailSpan;
+        final boolean hasPropeller;
+
+        AircraftModel(Model airframe,Model aileron,Model tailControl,Model rudder,Model propeller,
+                      float wingSpan,float length,float tailSpan,boolean hasPropeller) {
+            this.airframe=airframe; this.aileron=aileron; this.tailControl=tailControl;
+            this.rudder=rudder; this.propeller=propeller; this.wingSpan=wingSpan;
+            this.length=length; this.tailSpan=tailSpan; this.hasPropeller=hasPropeller;
+        }
+
+        void dispose() {
+            if(airframe!=null)airframe.dispose();
+            if(aileron!=null)aileron.dispose();
+            if(tailControl!=null)tailControl.dispose();
+            if(rudder!=null)rudder.dispose();
+            if(propeller!=null)propeller.dispose();
         }
     }
 
