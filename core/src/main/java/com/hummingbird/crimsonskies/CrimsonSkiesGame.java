@@ -42,6 +42,8 @@ import java.util.Random;
 public final class CrimsonSkiesGame extends ApplicationAdapter {
     private static final boolean DEVELOPMENT_MODE = true;
     private static final int MISSION_ONE_GUN_COUNT = 5;
+    private static final int MISSION_ONE_TUNNEL_COUNT = 3;
+    private static final float[] MISSION_TUNNEL_Z = {-900f, -2200f, -3450f};
     private static final float PLAYER_MAX_HEALTH = 100f;
     private static final int STARTING_MISSILES = 6;
     private static final float MISSILE_LOCK_RANGE = 2600f;
@@ -49,7 +51,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private static final float ENEMY_DETECTION_RANGE = 9000f;
     private static final int[] PLANE_UNLOCK_KILLS = {0, 3, 7, 32, 24, 10, 14, 18, 20, 23, 26, 0, 0, 0};
     private static final float MISSILE_LOCK_SECONDS = 0.60f;
-    private static final float GUN_MUZZLE_SPEED = 480f;
+    private static final float GUN_MUZZLE_SPEED = 820f;
     private static final float SPEED_OF_SOUND = 343f;
     private static final float MISSILE_SPEED = 470f;
     private static final float WORLD_CEILING = 26000f;
@@ -174,6 +176,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private boolean missionOneActive;
     private boolean missionOneComplete;
     private int missionGunsDestroyed;
+    private int missionTunnelsCleared;
+    private float steamVisionOpacity;
+    private boolean insideVolcanicSteam;
     private float menuClock;
     private String menuMessage = "";
     private int radarScaleIndex = 2;
@@ -1042,7 +1047,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         if (Gdx.input.isKeyJustPressed(Input.Keys.TAB)) {
             missionOneSelected = !missionOneSelected;
             menuMessage = missionOneSelected
-                ? "OPERATION 01 SELECTED  /  HYDRAULIC FRONT"
+                ? "OPERATION 01 SELECTED  /  JARBENDELLER MINING"
                 : "FREE FLIGHT TEST RANGE SELECTED";
             startSandbox();
         }
@@ -1185,9 +1190,35 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             width * 0.068f, height * 0.765f);
         font.setColor(new Color(0.58f, 0.70f, 0.76f, 1f));
         font.draw(spriteBatch, missionOneSelected
-            ? "HYDRAULIC FRONT  /  STOP MERIDIAN MINERAL'S GUN SITES"
+            ? "JARBENDELLER MINING CO.  /  ILLEGAL HYDRAULIC EXTRACTION"
             : "CAREER KILLS  " + totalKills + "     /     FREE FLIGHT TEST RANGE",
             width * 0.068f, height * 0.725f);
+
+        if (missionOneSelected) {
+            font.getData().setScale(0.86f);
+            font.setColor(new Color(0.80f, 0.85f, 0.87f, 1f));
+            font.draw(spriteBatch, "JARBENDELLER IS ILLEGALLY USING HIGH-PRESSURE",
+                width * 0.068f, height * 0.678f);
+            font.draw(spriteBatch, "HYDRAULIC MINING TO EXTRACT RARE RESOURCES.",
+                width * 0.068f, height * 0.649f);
+            font.draw(spriteBatch, "THE WASHOUT IS POISONING RIVERS AND DESTROYING",
+                width * 0.068f, height * 0.620f);
+            font.draw(spriteBatch, "THE HIGHLANDS. THEIR SECURITY FIGHTERS ARE",
+                width * 0.068f, height * 0.591f);
+            font.draw(spriteBatch, "PROTECTING THE ILLEGAL SITE.",
+                width * 0.068f, height * 0.562f);
+            font.setColor(new Color(0.43f, 0.82f, 0.88f, 1f));
+            font.draw(spriteBatch, "FLIGHT TEST: THREAD THREE LOW MINE TUNNELS,",
+                width * 0.068f, height * 0.518f);
+            font.draw(spriteBatch, "DESTROY FIVE HYDRAULIC MONITORS, AND EVADE",
+                width * 0.068f, height * 0.489f);
+            font.draw(spriteBatch, "JARBENDELLER'S FIGHTER PATROLS.",
+                width * 0.068f, height * 0.460f);
+            font.setColor(new Color(0.72f, 0.78f, 0.81f, 1f));
+            font.draw(spriteBatch, "STAY LOW. BANK THROUGH THE CUTS. WATCH THE ROCK.",
+                width * 0.068f, height * 0.421f);
+            font.getData().setScale(0.98f);
+        }
 
         font.setColor(new Color(0.75f, 0.84f, 0.88f, 1f));
         font.draw(spriteBatch, "AIRCRAFT DISPLAY", width * 0.068f, height * 0.285f);
@@ -1247,6 +1278,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         missionOneActive = missionOneSelected;
         missionOneComplete = false;
         missionGunsDestroyed = 0;
+        missionTunnelsCleared = 0;
+        steamVisionOpacity = 0f;
+        insideVolcanicSteam = false;
         missionGroundGuns.clear();
         TerrainWorld.setHydraulicMiningActive(missionOneActive);
         enemies.clear();
@@ -1301,7 +1335,11 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
         if (missionOneActive) {
             addMissionGroundGuns();
-            showWeaponMessage("OPERATION 01  /  DESTROY MERIDIAN GUN EMPLACEMENTS");
+            addEnemy(-330f, startingAltitude + 92f, -650f);
+            addEnemy(280f, startingAltitude + 54f, -980f);
+            addEnemy(-160f, startingAltitude + 118f, -1510f);
+            addEnemy(410f, startingAltitude + 70f, -2250f);
+            showWeaponMessage("OPERATION 01  /  JARBENDELLER MINING SITE");
         } else {
             addEnemy(-150f, startingAltitude + 22f, -620f);
             addEnemy(165f, startingAltitude - 18f, -790f);
@@ -1309,10 +1347,50 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         }
     }
 
+    private void updateMissionTunnelPassage() {
+        if (!missionOneActive || missionOneComplete
+            || missionTunnelsCleared >= MISSION_ONE_TUNNEL_COUNT) return;
+
+        float previousZ = positionBeforeStep.z;
+        float currentZ = player.position.z;
+        if (currentZ >= previousZ) return;
+        float tunnelZ = MISSION_TUNNEL_Z[missionTunnelsCleared];
+        if (previousZ < tunnelZ || currentZ > tunnelZ) return;
+
+        float crossing = (previousZ - tunnelZ) / Math.max(0.001f, previousZ - currentZ);
+        float crossingX = MathUtils.lerp(positionBeforeStep.x, player.position.x, crossing);
+        float crossingY = MathUtils.lerp(positionBeforeStep.y, player.position.y, crossing);
+        float centerX = TerrainWorld.miningChannelCenterX(tunnelZ);
+        float ceiling = TerrainWorld.miningTunnelCeilingAt(crossingX, tunnelZ);
+        boolean centered = Math.abs(crossingX - centerX) < 50f;
+        boolean clearOfFloor = crossingY > 15f;
+        boolean clearOfRoof = crossingY < ceiling - 9f;
+
+        if (centered && clearOfFloor && clearOfRoof) {
+            missionTunnelsCleared++;
+            score += 125;
+            showWeaponMessage("TUNNEL CLEARED  /  " + missionTunnelsCleared
+                + " OF " + MISSION_ONE_TUNNEL_COUNT);
+            checkMissionOneComplete();
+        } else {
+            showWeaponMessage("TUNNEL MISSED  /  LINE UP WITH THE OPENING");
+        }
+    }
+
+    private void checkMissionOneComplete() {
+        if (!missionOneActive || missionOneComplete) return;
+        if (missionGunsDestroyed >= MISSION_ONE_GUN_COUNT
+            && missionTunnelsCleared >= MISSION_ONE_TUNNEL_COUNT) {
+            missionOneComplete = true;
+            score += 1000;
+            showWeaponMessage("OPERATION COMPLETE  /  JARBENDELLER SITE DISABLED");
+        }
+    }
+
     private void addMissionGroundGuns() {
         float[][] sites = {
-            {-390f, -1450f}, {420f, -2100f}, {-510f, -2750f},
-            {465f, -3420f}, {-80f, -4070f}
+            {-560f, -1180f}, {520f, -1780f}, {-650f, -2540f},
+            {620f, -3150f}, {-180f, -3940f}
         };
         for (float[] site : sites) {
             float ground = TerrainWorld.surfaceHeightAt(site[0], site[1]);
@@ -1398,6 +1476,36 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
         if (started) drawHud();
         else drawStartScreen();
+    }
+
+    private void updateVolcanicHazard(float delta) {
+        float density = terrainWorld == null ? 0f
+            : terrainWorld.steamObscurationAt(player.position.x, player.position.y, player.position.z);
+        float desiredOpacity = MathUtils.clamp(density * 0.68f, 0f, 0.62f);
+        steamVisionOpacity = MathUtils.lerp(steamVisionOpacity, desiredOpacity,
+            1f - (float)Math.exp(-3.2f * delta));
+
+        boolean inHazard = density > 0.12f;
+        if (inHazard && !insideVolcanicSteam) {
+            showWeaponMessage(density > 0.55f
+                ? "DANGER VOLCANO  /  STEAM CLOUD AHEAD"
+                : "VOLCANIC STEAM  /  VISIBILITY REDUCED");
+        } else if (!inHazard && insideVolcanicSteam) {
+            showWeaponMessage("CLEAR OF VOLCANIC STEAM");
+        }
+        insideVolcanicSteam = inHazard;
+
+        if (density > 0.08f && !playerLanded) {
+            float turbulence = density * 7.5f;
+            playerVelocity.x += MathUtils.sin(missionTime * 2.7f + player.position.z * 0.01f)
+                * turbulence * delta;
+            playerVelocity.y += MathUtils.cos(missionTime * 3.1f + player.position.x * 0.01f)
+                * turbulence * 0.62f * delta;
+            playerVelocity.z += MathUtils.sin(missionTime * 1.9f) * turbulence * 0.35f * delta;
+            cameraShakeIntensity = Math.max(cameraShakeIntensity, density * 0.40f);
+            playerHealth = Math.max(0f, playerHealth - density * 2.2f * delta);
+            if (playerHealth <= 0f && !playerCrashed) crashPlayer(0f);
+        }
     }
 
     private void update(float delta) {
@@ -1647,6 +1755,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             player.position.y = Math.min(WORLD_CEILING, player.stats.maxAltitude);
             if (playerVelocity.y > 0f) playerVelocity.y = 0f;
         }
+        updateMissionTunnelPassage();
+        updateVolcanicHazard(delta);
+        if (playerCrashed) return;
         if (Gdx.input.isKeyPressed(Input.Keys.X) && gunCooldown <= 0f) {
             if (player.stats.armed) fireGun();
             else showWeaponMessage("UNARMED AIRCRAFT  /  RECON OR TRAINING ROLE");
@@ -1689,6 +1800,13 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         for (int segment = 1; segment <= sweepSegments; segment++) {
             float currentT = segment / (float)sweepSegments;
             sweepPosition.set(positionBeforeStep).lerp(positionAfterStep, currentT);
+            float tunnelRoof = TerrainWorld.miningTunnelCeilingAt(sweepPosition.x, sweepPosition.z);
+            if (Float.isFinite(tunnelRoof) && sweepPosition.y > tunnelRoof - 7.5f) {
+                player.position.set(sweepPosition);
+                collisionPoint.set(sweepPosition.x, tunnelRoof, sweepPosition.z);
+                crashPlayer(Math.max(22f, playerVelocity.len() * 0.20f), collisionPoint);
+                return true;
+            }
             float surface = TerrainWorld.surfaceHeightAt(sweepPosition.x, sweepPosition.z);
             if (sweepPosition.y > surface + hullClearance) {
                 previousT = currentT;
@@ -2074,12 +2192,28 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private void fireGun() {
         player.getForward(forward);
         player.getOrientation(aircraftRotation);
-        Vector3 shotVelocity = new Vector3(forward).scl(GUN_MUZZLE_SPEED)
+
+        // A gentle convergence assist helps maintain a proper lead at range.
+        // It only engages when the selected target is already near the nose;
+        // it does not turn the gunsight into an off-axis auto-aim weapon.
+        Vector3 firingDirection = new Vector3(forward);
+        Enemy aimTarget = selectedTarget();
+        if (aimTarget != null && aimTarget.active
+            && player.position.dst(aimTarget.aircraft.position) < 5200f
+            && calculateGunAimPoint(aimTarget)) {
+            gunAimRelativePosition.set(gunAimPoint).sub(player.position);
+            if (gunAimRelativePosition.len2() > 0.01f) {
+                gunAimRelativePosition.nor();
+                float alignment = forward.dot(gunAimRelativePosition);
+                float assist = MathUtils.clamp((alignment - 0.70f) / 0.30f, 0f, 1f) * 0.28f;
+                firingDirection.lerp(gunAimRelativePosition, assist).nor();
+            }
+        }
+
+        Vector3 shotVelocity = new Vector3(firingDirection).scl(GUN_MUZZLE_SPEED)
             .mulAdd(playerVelocity, 0.78f);
 
         if (player.stats == AircraftStats.P40) {
-            // Six wing-mounted .50-calibre guns: a wider, lighter stream than
-            // the modern cannon, with no missile rails on this aircraft.
             float[] gunStations = {-1.80f, -1.25f, -0.70f, 0.70f, 1.25f, 1.80f};
             for (float station : gunStations) {
                 Vector3 origin = new Vector3(station, -0.14f, -1.25f)
@@ -2126,7 +2260,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             if (t2 > 0f && (interceptTime < 0f || t2 < interceptTime)) interceptTime = t2;
         }
 
-        if (interceptTime <= 0f || interceptTime > 4.5f) return false;
+        if (interceptTime <= 0f || interceptTime > 6.0f) return false;
         gunAimPoint.set(target.aircraft.position).mulAdd(target.velocity, interceptTime);
         return true;
     }
@@ -2459,10 +2593,11 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
             if (projectile.playerOwned) {
                 if (projectile.target != null) {
-                    float hitRadius = projectile.missile ? 14f : 13.5f;
+                    float hitRadius = projectile.missile ? 14f : 19.5f;
                     if (projectile.target.active && distanceSquaredToSegment(
                         projectile.target.aircraft.position, projectile.previousPosition, projectile.position)
                         < hitRadius * hitRadius) {
+                        projectile.target.lastHitWasGun = !projectile.missile;
                         projectile.target.health -= projectile.damage / projectile.target.aircraft.stats.defense;
                         applyAircraftImpactDamage(projectile.target.aircraft, projectile.position,
                             projectile.velocity, projectile.damage);
@@ -2472,10 +2607,11 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                     }
                 } else {
                     for (Enemy enemy : enemies) {
-                        float hitRadius = projectile.missile ? 14f : 13.5f;
+                        float hitRadius = projectile.missile ? 14f : 19.5f;
                         if (enemy.active && distanceSquaredToSegment(
                             enemy.aircraft.position, projectile.previousPosition, projectile.position)
                             < hitRadius * hitRadius) {
+                            enemy.lastHitWasGun = !projectile.missile;
                             enemy.health -= projectile.damage / enemy.aircraft.stats.defense;
                             applyAircraftImpactDamage(enemy.aircraft, projectile.position,
                                 projectile.velocity, projectile.damage);
@@ -2493,11 +2629,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                                     gun.active = false;
                                     missionGunsDestroyed++;
                                     spawnExplosion(gun.position, 1.15f);
-                                    showWeaponMessage("HYDRAULIC GUN EMPLACEMENT DESTROYED");
-                                    if (missionGunsDestroyed >= MISSION_ONE_GUN_COUNT) {
-                                        missionOneComplete = true;
-                                        showWeaponMessage("MISSION COMPLETE  /  MERIDIAN GUN LINE SILENCED");
-                                    }
+                                    showWeaponMessage("BULLSEYE!  /  JARBENDELLER MONITOR DESTROYED");
+                                    checkMissionOneComplete();
                                 }
                                 break;
                             }
@@ -2524,11 +2657,19 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 destroyed++;
                 totalKills++;
                 saveCareerProgress();
+                String unlocked = null;
                 for (int i = 1; i < PLANE_UNLOCK_KILLS.length; i++) {
                     if (totalKills == PLANE_UNLOCK_KILLS[i]) {
-                        showWeaponMessage("NEW AIRCRAFT UNLOCKED  /  "
-                            + playerAircraftProfiles[i].name.toUpperCase(java.util.Locale.ROOT));
+                        unlocked = playerAircraftProfiles[i].name.toUpperCase(java.util.Locale.ROOT);
+                        break;
                     }
+                }
+                if (unlocked != null) {
+                    showWeaponMessage("NEW AIRCRAFT UNLOCKED  /  " + unlocked);
+                } else {
+                    showWeaponMessage(enemy.lastHitWasGun
+                        ? "BULLSEYE!  /  BANDIT DOWN"
+                        : "SPLASH ONE  /  BANDIT DOWN");
                 }
                 score += 150;
             }
@@ -2642,22 +2783,39 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         float radarRange = radarScaleIndex == 0 ? 1000f : (radarScaleIndex == 1 ? 4000f : 10000f);
         String radarRangeLabel = radarScaleIndex == 0 ? "1.0" : (radarScaleIndex == 1 ? "4.0" : "10.0");
 
+        if (steamVisionOpacity > 0.01f) {
+            Gdx.gl.glEnable(GL20.GL_BLEND);
+            Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+            shapes.setProjectionMatrix(cameraProjection(width, height));
+            shapes.begin(ShapeRenderer.ShapeType.Filled);
+            shapes.setColor(new Color(0.82f, 0.89f, 0.93f, steamVisionOpacity));
+            shapes.rect(0f, 0f, width, height);
+            shapes.end();
+            Gdx.gl.glDisable(GL20.GL_BLEND);
+        }
+
         spriteBatch.setProjectionMatrix(cameraProjection(width, height));
         spriteBatch.begin();
         font.setColor(Color.WHITE);
         font.draw(spriteBatch, "CRIMSON SKIES  /  " + player.stats.name + "  /  "
-            + (missionOneActive ? "MISSION 01 - HYDRAULIC FRONT" : "FREE FLIGHT TEST AREA"),
+            + (missionOneActive ? "MISSION 01 - JARBENDELLER" : "FREE FLIGHT TEST AREA"),
             22f, height - 24f);
         font.setColor(new Color(0.65f, 0.86f, 0.96f, 1f));
         font.draw(spriteBatch, missionOneActive
-            ? "MERIDIAN MINING  /  GUN SITES  " + missionGunsDestroyed + " OF " + MISSION_ONE_GUN_COUNT
-                + "      " + (missionOneComplete ? "OBJECTIVE COMPLETE" : "FLY THE CUTS / DESTROY THE EMPLACEMENTS")
+            ? "TUNNELS  " + missionTunnelsCleared + "/" + MISSION_ONE_TUNNEL_COUNT
+                + "    /    MONITORS  " + missionGunsDestroyed + "/" + MISSION_ONE_GUN_COUNT
+                + "    /    JARBENDELLER MINING CO."
             : "SCORE  " + score + "      HOSTILES  " + activeEnemyCount()
                 + "      DESTROYED  " + destroyed + "      CAREER KILLS  " + totalKills,
             22f, height - 49f);
         if (playerAboveClouds()) {
             font.setColor(new Color(0.95f, 0.84f, 0.62f, 1f));
             font.draw(spriteBatch, "ABOVE CLOUD DECK  /  RADAR SHADOW  /  HOSTILE FIGHTERS CANNOT TRACK YOU",
+                22f, height - 74f);
+        } else if (steamVisionOpacity > 0.12f) {
+            font.setColor(new Color(0.95f, 0.91f, 0.78f, 1f));
+            font.draw(spriteBatch, "VOLCANIC STEAM  /  VISIBILITY "
+                + (int)((1f - steamVisionOpacity) * 100f) + "%  /  CLEAR THE PLUME",
                 22f, height - 74f);
         }
         font.draw(spriteBatch, "HDG  " + String.format(java.util.Locale.ROOT, "%03.0f", headingDegrees)
@@ -2695,8 +2853,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             font.draw(spriteBatch, weaponMessage, 22f, 76f);
         } else if (missionOneActive) {
             font.draw(spriteBatch, missionOneComplete
-                ? "MISSION COMPLETE  /  RETURN TO BASE OR CONTINUE FLYING"
-                : "OBJECTIVE  /  DESTROY THE MERIDIAN HYDRAULIC GUN EMPLACEMENTS",
+                ? "OPERATION COMPLETE  /  JARBENDELLER'S MINING OPERATION DISABLED"
+                : (missionTunnelsCleared < MISSION_ONE_TUNNEL_COUNT
+                    ? "FLIGHT TEST  /  THREAD THREE LOW TUNNELS, THEN DESTROY THE MONITORS"
+                    : "OBJECTIVE  /  DESTROY THE FIVE JARBENDELLER HYDRAULIC MONITORS"),
                 22f, 76f);
         } else if (stalled) {
             font.draw(spriteBatch, "STALL WARNING  /  EASE THE NOSE DOWN AND RECOVER AIRSPEED", 22f, 76f);
@@ -2789,27 +2949,25 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         shapes.line(cx - 5f, cy, cx + 5f, cy);
         shapes.end();
 
-        // The gun lead/boresight reticle is only shown in first-person views.
-        if (cameraMode != 0) {
-            boolean hasLeadSolution = calculateGunAimPoint(target);
-            targetScreen.set(gunAimPoint);
-            camera.project(targetScreen);
-            if (targetScreen.z > 0f && targetScreen.x > 8f && targetScreen.x < width - 8f
-                && targetScreen.y > 8f && targetScreen.y < height - 8f) {
-                float reticleX = targetScreen.x;
-                float reticleY = targetScreen.y;
-                shapes.begin(ShapeRenderer.ShapeType.Line);
-                shapes.setColor(hasLeadSolution ? new Color(1f, 0.76f, 0.24f, 0.96f)
-                    : new Color(0.36f, 0.92f, 1f, 0.92f));
-                shapes.circle(reticleX, reticleY, 8f, 16);
-                shapes.line(reticleX - 18f, reticleY, reticleX - 10f, reticleY);
-                shapes.line(reticleX + 10f, reticleY, reticleX + 18f, reticleY);
-                shapes.line(reticleX, reticleY - 18f, reticleX, reticleY - 10f);
-                shapes.line(reticleX, reticleY + 10f, reticleX, reticleY + 18f);
-                shapes.line(reticleX - 3f, reticleY, reticleX + 3f, reticleY);
-                shapes.line(reticleX, reticleY - 3f, reticleX, reticleY + 3f);
-                shapes.end();
-            }
+        // Keep the lead/boresight reticle visible in all three camera modes.
+        boolean hasLeadSolution = calculateGunAimPoint(target);
+        targetScreen.set(gunAimPoint);
+        camera.project(targetScreen);
+        if (targetScreen.z > 0f && targetScreen.x > 8f && targetScreen.x < width - 8f
+            && targetScreen.y > 8f && targetScreen.y < height - 8f) {
+            float reticleX = targetScreen.x;
+            float reticleY = targetScreen.y;
+            shapes.begin(ShapeRenderer.ShapeType.Line);
+            shapes.setColor(hasLeadSolution ? new Color(1f, 0.76f, 0.24f, 0.96f)
+                : new Color(0.36f, 0.92f, 1f, 0.92f));
+            shapes.circle(reticleX, reticleY, 8f, 16);
+            shapes.line(reticleX - 18f, reticleY, reticleX - 10f, reticleY);
+            shapes.line(reticleX + 10f, reticleY, reticleX + 18f, reticleY);
+            shapes.line(reticleX, reticleY - 18f, reticleX, reticleY - 10f);
+            shapes.line(reticleX, reticleY + 10f, reticleX, reticleY + 18f);
+            shapes.line(reticleX - 3f, reticleY, reticleX + 3f, reticleY);
+            shapes.line(reticleX, reticleY - 3f, reticleX, reticleY + 3f);
+            shapes.end();
         }
 
         // Box the selected hostile when it is in front of the camera.
@@ -3331,6 +3489,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         int modelIndex;
         boolean active = true;
         boolean stalled;
+        boolean lastHitWasGun;
 
         Enemy(Aircraft aircraft, int index) {
             this.aircraft = aircraft;
@@ -3373,7 +3532,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             this.damage = damage;
             this.target = target;
             this.missile = missile;
-            life = missile ? 7.0f : (playerOwned ? 2.2f : 2.8f);
+            life = missile ? 7.0f : (playerOwned ? 5.6f : 2.8f);
             instance = new ModelInstance(missile ? missileModel : (playerOwned ? playerBulletModel : enemyBulletModel));
             flameInstance = missile ? new ModelInstance(missileFlameModel) : null;
             coreFlameInstance = missile ? new ModelInstance(missileCoreModel) : null;
