@@ -147,6 +147,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private Model explosionSmokeModel;
     private Texture explosionFireTexture;
     private Texture explosionSmokeTexture;
+    private Texture sunsetSkyTexture;
     private Model explosionDebrisModel;
     private Model explosionSparkModel;
     private Model landingStrutModel;
@@ -205,10 +206,11 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     @Override
     public void create() {
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
-        Gdx.gl.glClearColor(0.42f, 0.13f, 0.22f, 1f);
+        Gdx.gl.glClearColor(0.025f, 0.012f, 0.040f, 1f);
 
         modelBatch = new ModelBatch();
         spriteBatch = new SpriteBatch();
+        sunsetSkyTexture = createSunsetSkyTexture();
         shapes = new ShapeRenderer();
         font = new BitmapFont();
         font.getData().setScale(1.05f);
@@ -219,9 +221,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
         environment = new Environment();
         // Warm late-day key light, cool sky fill and distance haze.
-        environment.set(new ColorAttribute(ColorAttribute.AmbientLight, 0.43f, 0.47f, 0.54f, 1f));
-        environment.set(new ColorAttribute(ColorAttribute.Fog, 0.66f, 0.25f, 0.37f, 1f));
-        environment.add(new DirectionalLight().set(0.98f, 0.73f, 0.59f, -0.48f, -0.30f, -0.62f));
+        environment.set(new ColorAttribute(ColorAttribute.AmbientLight, 0.49f, 0.34f, 0.43f, 1f));
+        environment.set(new ColorAttribute(ColorAttribute.Fog, 0.74f, 0.31f, 0.32f, 1f));
+        environment.add(new DirectionalLight().set(1.0f, 0.57f, 0.38f, -0.48f, -0.30f, -0.62f));
 
         buildModels();
         loadAircraftModels();
@@ -417,6 +419,77 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         texture.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
         pixmap.dispose();
         return texture;
+    }
+
+    private Texture createSunsetSkyTexture() {
+        final int width = 640, height = 320;
+        Pixmap pixels = new Pixmap(width, height, Pixmap.Format.RGBA8888);
+        for (int y = 0; y < height; y++) {
+            float t = y / (float)(height - 1);
+            float r, g, b;
+            if (t < 0.46f) {
+                float f = t / 0.46f;
+                r = MathUtils.lerp(0.98f, 0.89f, f);
+                g = MathUtils.lerp(0.43f, 0.24f, f);
+                b = MathUtils.lerp(0.18f, 0.32f, f);
+            } else if (t < 0.72f) {
+                float f = (t - 0.46f) / 0.26f;
+                r = MathUtils.lerp(0.89f, 0.42f, f);
+                g = MathUtils.lerp(0.24f, 0.13f, f);
+                b = MathUtils.lerp(0.32f, 0.31f, f);
+            } else {
+                float f = (t - 0.72f) / 0.28f;
+                r = MathUtils.lerp(0.42f, 0.075f, f);
+                g = MathUtils.lerp(0.13f, 0.055f, f);
+                b = MathUtils.lerp(0.31f, 0.15f, f);
+            }
+            float horizonGlow = (float)Math.exp(-Math.pow((t - 0.48f) / 0.17f, 2.0));
+            r = MathUtils.clamp(r + horizonGlow * 0.12f, 0f, 1f);
+            g = MathUtils.clamp(g + horizonGlow * 0.075f, 0f, 1f);
+            b = MathUtils.clamp(b + horizonGlow * 0.015f, 0f, 1f);
+            for (int x = 0; x < width; x++) {
+                float nx = x / (float)width;
+                float cloudBand = (float)Math.sin(nx * 31f + Math.sin(t * 19f) * 1.4f)
+                    * (float)Math.sin(nx * 13f - t * 9f);
+                float cloudEnvelope = (float)Math.exp(-Math.pow((t - 0.49f) / 0.095f, 2.0));
+                float cloud = MathUtils.clamp((cloudBand - 0.12f) * 0.27f, 0f, 0.20f) * cloudEnvelope;
+                float sunDx = (nx - 0.72f) * width;
+                float sunDy = (t - 0.485f) * height;
+                float sunDistance = (float)Math.sqrt(sunDx * sunDx + sunDy * sunDy);
+                float sunGlow = MathUtils.clamp(1f - sunDistance / 112f, 0f, 1f);
+                float sr = r * (1f - cloud) + 0.91f * cloud;
+                float sg = g * (1f - cloud) + 0.43f * cloud;
+                float sb = b * (1f - cloud) + 0.43f * cloud;
+                sr = MathUtils.clamp(sr + sunGlow * 0.28f, 0f, 1f);
+                sg = MathUtils.clamp(sg + sunGlow * 0.16f, 0f, 1f);
+                sb = MathUtils.clamp(sb + sunGlow * 0.045f, 0f, 1f);
+                if (sunDistance < 25f) {
+                    sr = MathUtils.lerp(sr, 1f, 0.90f);
+                    sg = MathUtils.lerp(sg, 0.82f, 0.90f);
+                    sb = MathUtils.lerp(sb, 0.52f, 0.90f);
+                }
+                int rgba = ((int)(sr * 255f) << 24) | ((int)(sg * 255f) << 16)
+                    | ((int)(sb * 255f) << 8) | 255;
+                pixels.drawPixel(x, y, rgba);
+            }
+        }
+        Texture texture = new Texture(pixels);
+        texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+        texture.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
+        pixels.dispose();
+        return texture;
+    }
+
+    private void drawSunsetSkyBackdrop() {
+        if (sunsetSkyTexture == null) return;
+        Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
+        float width = Gdx.graphics.getWidth(), height = Gdx.graphics.getHeight();
+        spriteBatch.setProjectionMatrix(cameraProjection(width, height));
+        spriteBatch.begin();
+        spriteBatch.setColor(Color.WHITE);
+        spriteBatch.draw(sunsetSkyTexture, 0f, 0f, width, height);
+        spriteBatch.end();
+        Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
     }
 
     private void loadAircraftModels() {
@@ -829,9 +902,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             return;
         }
 
-        Gdx.gl.glClearColor(0.42f, 0.13f, 0.22f, 1f);
+        Gdx.gl.glClearColor(0.025f, 0.012f, 0.040f, 1f);
         updateCamera(delta);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
+        drawSunsetSkyBackdrop();
 
         terrainWorld.prepare(player.position.x, player.position.z);
         modelBatch.begin(camera);
@@ -1241,7 +1315,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
     private void updateLandingRoll(float delta) {
         boolean takeoffInput = Gdx.input.isKeyPressed(Input.Keys.S);
-        if (takeoffInput) throttle = Math.min(80f, throttle + 62f * delta);
+        boolean noseUpInput = Gdx.input.isKeyPressed(Input.Keys.W);
+        if (takeoffInput) throttle = Math.min(80f, throttle + 70f * delta);
         else if (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT)
             || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)) throttle = Math.min(80f, throttle + 24f * delta);
         else if (Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT)
@@ -1255,10 +1330,11 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         player.getForward(forward);
         float runwayForwardSpeed = playerVelocity.dot(forward);
         // Keep the takeoff attitude shallow: S provides thrust while grounded.
-        if (takeoffInput && !bellyLanding && runwayForwardSpeed > 54f) {
+        if ((takeoffInput || noseUpInput) && runwayForwardSpeed > 36f) {
             float noseUp = forward.dot(groundNormal);
-            if (noseUp < 0.14f) {
-                float rotationRate = MathUtils.clamp((runwayForwardSpeed - 50f) * 0.22f, 4.0f, 10.0f);
+            if (noseUp < 0.18f) {
+                float rotationRate = noseUpInput ? 10.5f
+                    : MathUtils.clamp((runwayForwardSpeed - 34f) * 0.25f, 4.5f, 11.5f);
                 player.orientation.mul(attitudeStep.setFromAxis(Vector3.X, rotationRate * delta)).nor();
                 player.getForward(forward);
                 runwayForwardSpeed = playerVelocity.dot(forward);
@@ -1269,18 +1345,18 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             || Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT)
             || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT);
         float enginePush = runwayPower
-            ? MathUtils.clamp((throttle * 2.10f - runwayForwardSpeed) * 0.55f, 0f, 42f) : 0f;
+            ? MathUtils.clamp((throttle * 2.10f - runwayForwardSpeed) * 0.68f, 0f, 56f) : 0f;
         playerVelocity.mulAdd(forward, enginePush * delta);
 
         float rollingDrag = Gdx.input.isKeyPressed(Input.Keys.SPACE) ? 3.4f
-            : (bellyLanding ? 0.74f : 0.12f);
+            : (bellyLanding ? 0.22f : 0.095f);
         playerVelocity.scl((float)Math.exp(-rollingDrag * delta));
         float rudderSteering = axis(Input.Keys.E, Input.Keys.Q);
         float aileronSteering = axis(Input.Keys.D, Input.Keys.A);
-        float steering = MathUtils.clamp(rudderSteering * 0.72f + aileronSteering * 0.62f, -1f, 1f);
-        if (Math.abs(steering) > 0.01f && playerVelocity.len() > 1f) {
-            float steeringRate = MathUtils.lerp(12f, 30f,
-                MathUtils.clamp(playerVelocity.len() / 75f, 0f, 1f));
+        float steering = MathUtils.clamp(rudderSteering * 0.78f + aileronSteering * 0.70f, -1f, 1f);
+        if (Math.abs(steering) > 0.01f && playerVelocity.len() > 0.8f) {
+            float steeringRate = MathUtils.lerp(14f, 36f,
+                MathUtils.clamp(playerVelocity.len() / 70f, 0f, 1f));
             player.orientation.mul(attitudeStep.setFromAxis(groundNormal, steering * steeringRate * delta)).nor();
         }
 
@@ -1306,12 +1382,14 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         player.position.y = surface + PLAYER_GROUND_CLEARANCE;
         if (playerVelocity.len2() < 0.64f) playerVelocity.setZero();
         float noseUpAngle = forward.dot(groundNormal);
-        if (!bellyLanding && takeoffInput && throttle > 58f
-            && playerVelocity.len() > 62f && noseUpAngle > 0.065f) {
+        if ((takeoffInput || noseUpInput) && throttle > 43f
+            && playerVelocity.len() > 48f && noseUpAngle > 0.045f) {
             playerLanded = false;
-            player.position.y += 0.10f;
-            blockPitchUntilSReleased = Gdx.input.isKeyPressed(Input.Keys.S);
-            showWeaponMessage("ROTATION  /  LIFTOFF");
+            bellyLanding = false;
+            playerVelocity.mulAdd(groundNormal, 7.5f);
+            player.position.y += 0.55f;
+            blockPitchUntilSReleased = takeoffInput && Gdx.input.isKeyPressed(Input.Keys.S);
+            showWeaponMessage("LIFTOFF  /  CLIMB AWAY");
         }
     }
 
@@ -2302,6 +2380,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         if (explosionDebrisModel != null) explosionDebrisModel.dispose();
         if (explosionFireTexture != null) explosionFireTexture.dispose();
         if (explosionSmokeTexture != null) explosionSmokeTexture.dispose();
+        if (sunsetSkyTexture != null) sunsetSkyTexture.dispose();
         if (explosionSparkModel != null) explosionSparkModel.dispose();
         if (landingStrutModel != null) landingStrutModel.dispose();
         if (landingWheelModel != null) landingWheelModel.dispose();
