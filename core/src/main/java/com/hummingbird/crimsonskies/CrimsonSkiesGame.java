@@ -46,7 +46,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private static final int STARTING_MISSILES = 6;
     private static final float MISSILE_LOCK_RANGE = 1050f;
     private static final float MISSILE_LOCK_DOT = 0.88f;
-    private static final float ENEMY_DETECTION_RANGE = 2200f;
+    private static final float ENEMY_DETECTION_RANGE = 9000f;
     private static final int[] PLANE_UNLOCK_KILLS = {0, 3, 7, 32, 24, 10, 14, 18};
     private static final float MISSILE_LOCK_SECONDS = 0.72f;
     private static final float SPEED_OF_SOUND = 343f;
@@ -202,7 +202,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
         camera = new PerspectiveCamera(67f, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
         camera.near = 0.1f;
-        camera.far = 4400f;
+        camera.far = 11000f;
 
         environment = new Environment();
         // Warm late-day key light, cool sky fill and distance haze.
@@ -1515,6 +1515,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 projectile.life = 0f;
             }
 
+            projectile.previousPosition.set(projectile.position);
             projectile.position.mulAdd(projectile.velocity, delta);
             if (projectile.missile && projectile.life > 0f) {
                 projectile.trailAccumulator += delta;
@@ -1536,7 +1537,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
             if (projectile.playerOwned) {
                 if (projectile.target != null) {
-                    if (projectile.target.active && projectile.position.dst2(projectile.target.aircraft.position) < 13f) {
+                    float hitRadius = projectile.missile ? 14f : 9.5f;
+                    if (projectile.target.active && distanceSquaredToSegment(
+                        projectile.target.aircraft.position, projectile.previousPosition, projectile.position)
+                        < hitRadius * hitRadius) {
                         projectile.target.health -= projectile.damage / projectile.target.aircraft.stats.defense;
                         applyAircraftImpactDamage(projectile.target.aircraft, projectile.position,
                             projectile.velocity, projectile.damage);
@@ -1546,7 +1550,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                     }
                 } else {
                     for (Enemy enemy : enemies) {
-                        if (enemy.active && projectile.position.dst2(enemy.aircraft.position) < 13f) {
+                        float hitRadius = projectile.missile ? 14f : 9.5f;
+                        if (enemy.active && distanceSquaredToSegment(
+                            enemy.aircraft.position, projectile.previousPosition, projectile.position)
+                            < hitRadius * hitRadius) {
                             enemy.health -= projectile.damage / enemy.aircraft.stats.defense;
                             applyAircraftImpactDamage(enemy.aircraft, projectile.position,
                                 projectile.velocity, projectile.damage);
@@ -1585,6 +1592,18 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             }
         }
         if (playerHealth <= 0f && !playerCrashed) crashPlayer(0f);
+    }
+
+    /** Returns the squared distance from a target point to a projectile's travelled segment. */
+    private float distanceSquaredToSegment(Vector3 point, Vector3 segmentStart, Vector3 segmentEnd) {
+        collisionPoint.set(segmentEnd).sub(segmentStart);
+        float segmentLengthSquared = collisionPoint.len2();
+        if (segmentLengthSquared < 0.0001f) return point.dst2(segmentStart);
+        float along = MathUtils.clamp(
+            radarContact.set(point).sub(segmentStart).dot(collisionPoint) / segmentLengthSquared,
+            0f, 1f);
+        collisionPoint.scl(along).add(segmentStart);
+        return point.dst2(collisionPoint);
     }
 
     private void updateCamera(float delta) {
@@ -1629,7 +1648,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
         applyCameraShudder();
         camera.fieldOfView = 67f;
-        camera.far = 4400f;
+        camera.far = 11000f;
         camera.viewportWidth = Gdx.graphics.getWidth();
         camera.viewportHeight = Gdx.graphics.getHeight();
         camera.update();
@@ -1678,8 +1697,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         boolean locked = findLockTarget() != null;
         String targetName = target == null ? "NONE" : target.aircraft.stats.name;
         String cameraName = cameraMode == 0 ? "CHASE" : (cameraMode == 1 ? "COCKPIT" : "HUD");
-        float radarRange = radarScaleIndex == 0 ? 700f : (radarScaleIndex == 1 ? 1400f : 2800f);
-        String radarRangeLabel = radarScaleIndex == 0 ? "0.7" : (radarScaleIndex == 1 ? "1.4" : "2.8");
+        float radarRange = radarScaleIndex == 0 ? 1000f : (radarScaleIndex == 1 ? 4000f : 10000f);
+        String radarRangeLabel = radarScaleIndex == 0 ? "1.0" : (radarScaleIndex == 1 ? "4.0" : "10.0");
 
         spriteBatch.setProjectionMatrix(cameraProjection(width, height));
         spriteBatch.begin();
@@ -1838,7 +1857,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 camera.project(targetScreen);
                 if (targetScreen.x > 12f && targetScreen.x < width - 12f
                     && targetScreen.y > 12f && targetScreen.y < height - 12f) {
-                    float box = locked ? 22f : 15f;
+                    float box = locked ? 23f : (targetDistance > 3000f ? 21f : (targetDistance > 1300f ? 18f : 15f));
                     shapes.begin(ShapeRenderer.ShapeType.Line);
                     shapes.setColor(locked ? new Color(0.35f, 1f, 0.6f, 0.95f)
                         : new Color(1f, 0.82f, 0.3f, 0.8f));
@@ -2179,6 +2198,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
     private final class Projectile {
         final Vector3 position;
+        final Vector3 previousPosition;
         final Vector3 velocity;
         final boolean playerOwned;
         final float damage;
@@ -2197,6 +2217,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         Projectile(Vector3 position, Vector3 velocity, boolean playerOwned, float damage,
                    Enemy target, boolean missile) {
             this.position = new Vector3(position);
+            previousPosition = new Vector3(position);
             this.velocity = new Vector3(velocity);
             this.playerOwned = playerOwned;
             this.damage = damage;
