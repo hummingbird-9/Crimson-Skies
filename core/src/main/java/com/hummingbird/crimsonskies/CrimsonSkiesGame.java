@@ -81,6 +81,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private final Vector3 collisionPoint = new Vector3();
     private final Vector3 vaporDirection = new Vector3();
     private final Vector3 vaporSpawnOffset = new Vector3();
+    private final Vector3 gunAimPoint = new Vector3();
+    private final Vector3 gunAimRelativePosition = new Vector3();
+    private final Vector3 gunAimRelativeVelocity = new Vector3();
     private boolean cameraInitialized;
     private float cameraShakeClock;
     private float cameraShakeIntensity;
@@ -370,7 +373,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             projectile.orientation.setFromCross(Vector3.Y, projectile.direction);
             projectile.instance.transform.idt().translate(projectile.position).rotate(projectile.orientation);
             modelBatch.render(projectile.instance, environment);
-            if (projectile.target != null) {
+            if (projectile.missile) {
                 projectile.flamePosition.set(projectile.position).mulAdd(projectile.direction, -1.05f);
                 projectile.flameInstance.transform.idt().translate(projectile.flamePosition)
                     .scale(1f, 0.85f, 0.85f);
@@ -771,21 +774,53 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         player.getForward(forward);
         Vector3 origin = new Vector3(player.position).mulAdd(forward, 3.3f);
         Vector3 shotVelocity = new Vector3(forward).scl(285f).mulAdd(playerVelocity, 0.78f);
-        projectiles.add(new Projectile(origin, shotVelocity, true, 6f * player.stats.airToAir, null));
+        projectiles.add(new Projectile(origin, shotVelocity, true, 6f * player.stats.airToAir, null, false));
+    }
+
+    /**
+     * Places the cockpit gunsight on the predicted intercept point for the
+     * selected hostile. Without a target it defaults to the nose boresight.
+     */
+    private boolean calculateGunAimPoint(Enemy target) {
+        player.getForward(forward);
+        gunAimPoint.set(player.position).mulAdd(forward, 260f);
+        if (target == null || !target.active) return false;
+
+        gunAimRelativePosition.set(target.aircraft.position).sub(player.position)
+            .mulAdd(forward, -3.3f);
+        gunAimRelativeVelocity.set(target.velocity).mulAdd(playerVelocity, -0.78f);
+
+        final float gunMuzzleSpeed = 285f;
+        float a = gunAimRelativeVelocity.len2() - gunMuzzleSpeed * gunMuzzleSpeed;
+        float b = 2f * gunAimRelativePosition.dot(gunAimRelativeVelocity);
+        float c = gunAimRelativePosition.len2();
+        float discriminant = b * b - 4f * a * c;
+        float interceptTime = -1f;
+
+        if (Math.abs(a) < 0.0001f) {
+            if (Math.abs(b) > 0.0001f) interceptTime = -c / b;
+        } else if (discriminant >= 0f) {
+            float root = (float)Math.sqrt(discriminant);
+            float t1 = (-b - root) / (2f * a);
+            float t2 = (-b + root) / (2f * a);
+            if (t1 > 0f) interceptTime = t1;
+            if (t2 > 0f && (interceptTime < 0f || t2 < interceptTime)) interceptTime = t2;
+        }
+
+        if (interceptTime <= 0f || interceptTime > 4.5f) return false;
+        gunAimPoint.set(target.aircraft.position).mulAdd(target.velocity, interceptTime);
+        return true;
     }
 
     private void fireMissile() {
         Enemy target = findLockTarget();
-        if (target == null) {
-            showWeaponMessage("NO LOCK  /  KEEP THE TARGET CENTERED");
-            return;
-        }
         missiles--;
         player.getForward(forward);
         Vector3 origin = new Vector3(player.position).mulAdd(forward, 4f);
         Vector3 launchVelocity = new Vector3(forward).scl(250f).mulAdd(playerVelocity, 0.78f);
-        projectiles.add(new Projectile(origin, launchVelocity, true, 58f * player.stats.airToAir, target));
-        showWeaponMessage("MISSILE AWAY");
+        projectiles.add(new Projectile(origin, launchVelocity, true,
+            58f * player.stats.airToAir, target, true));
+        showWeaponMessage(target != null ? "LOCKED MISSILE AWAY" : "UNGUIDED MISSILE AWAY");
     }
 
     private void showWeaponMessage(String message) {
@@ -904,7 +939,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             enemy.inverseOrientationMatrix.set(enemy.orientationMatrix).inv();
             enemy.forward.set(0f, 0f, -1f).rot(enemy.orientationMatrix).nor();
             float forwardSpeed = enemy.velocity.dot(enemy.forward);
-            float commandedSpeed = 72f * 3.15f * aircraft.stats.speed;
+            float commandedSpeed = 58f * 2.75f * aircraft.stats.speed;
             enemy.velocity.mulAdd(enemy.forward,
                 MathUtils.clamp((commandedSpeed - forwardSpeed) * 0.55f, -22f, 22f) * delta);
 
@@ -957,7 +992,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 aircraft.position.y = WORLD_CEILING + 10f;
                 enemy.velocity.y = Math.min(0f, enemy.velocity.y);
             }
-            enemy.velocity.limit(400f * aircraft.stats.speed);
+            enemy.velocity.limit(255f * aircraft.stats.speed);
             if (aircraft.position.dst2(player.position) > 650f * 650f) enemy.health = 0f;
 
             enemy.fireTimer -= delta;
@@ -970,7 +1005,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 if (shotDistance < 155f && noseAlignment > 0.86f && enemy.fireTimer <= 0f) {
                     Vector3 origin = new Vector3(aircraft.position).mulAdd(enemy.forward, 3.5f);
                     Vector3 shotVelocity = new Vector3(enemy.shotDirection).scl(330f).mulAdd(enemy.velocity, 0.68f);
-                    projectiles.add(new Projectile(origin, shotVelocity, false, 7f, null));
+                    projectiles.add(new Projectile(origin, shotVelocity, false, 7f, null, false));
                     enemy.fireTimer = 1.15f + MathUtils.random(0.75f);
                     enemy.extendTimer = 2.8f + MathUtils.random(0.9f);
                 }
@@ -984,7 +1019,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             Projectile projectile = iterator.next();
             projectile.life -= delta;
 
-            if (projectile.target != null && projectile.target.active) {
+            if (projectile.missile && projectile.target != null && projectile.target.active) {
                 float timeToTarget = Math.min(1.8f, projectile.position.dst(projectile.target.aircraft.position) / MISSILE_SPEED * 0.58f);
                 Vector3 predictedTarget = new Vector3(projectile.target.aircraft.position)
                     .mulAdd(projectile.target.velocity, timeToTarget);
@@ -998,7 +1033,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                     currentDirection.rotate(turnAxis, Math.min(angle, 165f * delta));
                 }
                 projectile.velocity.set(currentDirection).scl(MISSILE_SPEED);
-            } else if (projectile.target != null) {
+            } else if (projectile.missile && projectile.target != null) {
                 projectile.life = 0f;
             }
 
@@ -1126,6 +1161,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         if (headingDegrees < 0f) headingDegrees += 360f;
         float pitchDegrees = MathUtils.asin(MathUtils.clamp(forward.y, -1f, 1f)) * MathUtils.radiansToDegrees;
         float bankDegrees = MathUtils.atan2(-right.y, aircraftUp.y) * MathUtils.radiansToDegrees;
+        float groundHeight = TerrainWorld.surfaceHeightAt(player.position.x, player.position.z);
+        float altitudeAgl = Math.max(0f, player.position.y - groundHeight);
+        boolean pullUpWarning = !playerCrashed && (altitudeAgl < 55f
+            || (altitudeAgl < 165f && playerVelocity.y < -8f));
         Enemy target = selectedTarget();
         float targetDistance = target == null ? -1f : player.position.dst(target.aircraft.position);
         boolean locked = findLockTarget() != null;
@@ -1143,10 +1182,12 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             + "      DESTROYED  " + destroyed, 22f, height - 49f);
         font.draw(spriteBatch, "HDG  " + String.format(java.util.Locale.ROOT, "%03.0f", headingDegrees)
             + "    SPD  " + (int)(speed * 3.6f) + " KM/H    M " + String.format(java.util.Locale.ROOT, "%.2f", currentMach)
-            + "    ALT  " + (int)player.position.y
+            + "    AGL  " + (int)altitudeAgl + " M"
             + "    PITCH  " + String.format(java.util.Locale.ROOT, "%+.0f", pitchDegrees) + "°"
             + "    BANK  " + String.format(java.util.Locale.ROOT, "%+.0f", bankDegrees) + "°",
             width - 510f, height - 28f);
+        font.draw(spriteBatch, "AGL  " + (int)altitudeAgl + " M ABOVE GROUND",
+            width - 205f, height - 76f);
         font.draw(spriteBatch, "THR  " + (int)throttle + "%"
             + (throttle >= 100f ? "  A/B" : "")
             + "    G  " + String.format(java.util.Locale.ROOT, "%.1f", gLoad)
@@ -1171,6 +1212,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 : "SEEKING  /  ALIGN NOSE AND CLOSE RANGE");
             font.draw(spriteBatch, "TGT  " + targetName + "   RNG  " + (int)targetDistance
                 + "   " + lockText, 22f, 76f);
+        }
+        if (pullUpWarning) {
+            font.setColor(new Color(1f, 0.18f, 0.12f, 1f));
+            font.draw(spriteBatch, "PULL UP  /  TERRAIN", width * 0.5f - 76f, height * 0.76f);
         }
         if (playerCrashed) {
             font.setColor(new Color(1f, 0.34f, 0.22f, 1f));
@@ -1205,7 +1250,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         shapes.setColor(new Color(0.08f, 0.12f, 0.16f, 0.72f));
         shapes.rect(tapeX, tapeY, 8f, tapeH);
         shapes.setColor(new Color(0.25f, 0.82f, 0.95f, 1f));
-        shapes.rect(tapeX - 4f, tapeY + MathUtils.clamp(player.position.y / WORLD_CEILING, 0f, 1f) * tapeH - 2f, 16f, 4f);
+        shapes.rect(tapeX - 4f, tapeY + MathUtils.clamp(altitudeAgl / 600f, 0f, 1f) * tapeH - 2f, 16f, 4f);
         shapes.end();
 
         // Heading-up radar with three selectable scales.
@@ -1247,6 +1292,29 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         shapes.line(cx + 6f, cy + 6f * MathUtils.sin(markAngle), cx + mx, cy + my);
         shapes.line(cx - 5f, cy, cx + 5f, cy);
         shapes.end();
+
+        // The gun lead/boresight reticle is only shown in first-person views.
+        if (cameraMode != 0) {
+            boolean hasLeadSolution = calculateGunAimPoint(target);
+            targetScreen.set(gunAimPoint);
+            camera.project(targetScreen);
+            if (targetScreen.z > 0f && targetScreen.x > 8f && targetScreen.x < width - 8f
+                && targetScreen.y > 8f && targetScreen.y < height - 8f) {
+                float reticleX = targetScreen.x;
+                float reticleY = targetScreen.y;
+                shapes.begin(ShapeRenderer.ShapeType.Line);
+                shapes.setColor(hasLeadSolution ? new Color(1f, 0.76f, 0.24f, 0.96f)
+                    : new Color(0.36f, 0.92f, 1f, 0.92f));
+                shapes.circle(reticleX, reticleY, 8f, 16);
+                shapes.line(reticleX - 18f, reticleY, reticleX - 10f, reticleY);
+                shapes.line(reticleX + 10f, reticleY, reticleX + 18f, reticleY);
+                shapes.line(reticleX, reticleY - 18f, reticleX, reticleY - 10f);
+                shapes.line(reticleX, reticleY + 10f, reticleX, reticleY + 18f);
+                shapes.line(reticleX - 3f, reticleY, reticleX + 3f, reticleY);
+                shapes.line(reticleX, reticleY - 3f, reticleX, reticleY + 3f);
+                shapes.end();
+            }
+        }
 
         // Box the selected hostile when it is in front of the camera.
         if (target != null) {
@@ -1510,7 +1578,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         void initialize(Vector3 target) {
             targetDirection.set(target).sub(aircraft.position).nor();
             aircraft.orientation.setFromCross(localForward, targetDirection);
-            velocity.set(targetDirection).scl(255f);
+            velocity.set(targetDirection).scl(175f);
         }
     }
 
@@ -1528,16 +1596,20 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         final Vector3 flamePosition = new Vector3();
         float life;
 
-        Projectile(Vector3 position, Vector3 velocity, boolean playerOwned, float damage, Enemy target) {
+        final boolean missile;
+
+        Projectile(Vector3 position, Vector3 velocity, boolean playerOwned, float damage,
+                   Enemy target, boolean missile) {
             this.position = new Vector3(position);
             this.velocity = new Vector3(velocity);
             this.playerOwned = playerOwned;
             this.damage = damage;
             this.target = target;
-            life = target != null ? 5.2f : (playerOwned ? 2.2f : 2.8f);
-            instance = new ModelInstance(target != null ? missileModel : (playerOwned ? playerBulletModel : enemyBulletModel));
-            flameInstance = target != null ? new ModelInstance(missileFlameModel) : null;
-            coreFlameInstance = target != null ? new ModelInstance(missileCoreModel) : null;
+            this.missile = missile;
+            life = missile ? 5.2f : (playerOwned ? 2.2f : 2.8f);
+            instance = new ModelInstance(missile ? missileModel : (playerOwned ? playerBulletModel : enemyBulletModel));
+            flameInstance = missile ? new ModelInstance(missileFlameModel) : null;
+            coreFlameInstance = missile ? new ModelInstance(missileCoreModel) : null;
         }
     }
 }
