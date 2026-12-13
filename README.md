@@ -41,7 +41,7 @@ The art and rendering lean into a low-poly late-90s look: nearest-filtered pixel
 | 1–8 | Select F-16, F-14, F-15, F-22, F-35, F/A-18, MiG-29 or Typhoon |
 | R | Reset the test area |
 
-The control layout follows the broad Normal-mode pattern of AC04: pitch and roll are the primary flight axes, while yaw is reserved for slower corrections. For a tighter turn, roll into the turn and pull back: banked lift now bends the actual velocity vector, with a modest coordinated-turn bias and induced drag that increases during hard pulls.
+The control layout follows the broad Normal-mode pattern of AC04: pitch and roll are the primary flight axes, while yaw is reserved for slower corrections. Pitch and roll response are tuned for quicker arcade handling, with stronger elevon authority and more wing lift for faster pull-ups and banked turns. For a tighter turn, roll into the turn and pull back: banked lift bends the actual velocity vector, with induced drag increasing during hard pulls.
 
 ## Build
 
