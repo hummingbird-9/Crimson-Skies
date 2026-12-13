@@ -150,7 +150,6 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private Model explosionSparkModel;
     private Model landingStrutModel;
     private Model landingWheelModel;
-    private Model canardModel;
     private Model damageMarkModel;
     private Model missionGunBaseModel;
     private Model missionGunBarrelModel;
@@ -355,10 +354,6 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         // Compact retractable gear sized to the aircraft.
         landingStrutModel = builder.createCylinder(0.065f, 2.55f, 0.065f, 10, gearMetal, attributes);
         landingWheelModel = builder.createCylinder(0.28f, 0.17f, 0.28f, 16, tyreRubber, attributes);
-        Material canardMaterial = new Material(
-            ColorAttribute.createDiffuse(new Color(0.46f, 0.52f, 0.57f, 1f)),
-            ColorAttribute.createSpecular(new Color(0.20f, 0.24f, 0.27f, 1f)));
-        canardModel = builder.createBox(1.55f, 0.075f, 0.72f, canardMaterial, attributes);
         damageMarkModel = builder.createSphere(1f, 0.12f, 0.74f, 12, 8, impactScorch, attributes);
 
         Material mineGunMetal = new Material(
@@ -1014,7 +1009,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         player.rightElevonDeflection = MathUtils.lerp(player.rightElevonDeflection,
             (pitchElevon - rollElevon) * (1f - player.rightWingDamage * 0.68f),
             Math.min(1f, delta * 14f));
-        player.animateControlSurfaces(player.leftElevonDeflection + rollElevon * 0.35f,
+        player.animateControlSurfaces(player.leftElevonDeflection, player.rightElevonDeflection,
             (player.leftElevonDeflection + player.rightElevonDeflection) * 0.5f, yawInput * 14f);
         if (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)) throttle = Math.min(80f, throttle + 24f * delta);
         else if (Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT) || Gdx.input.isKeyPressed(Input.Keys.CONTROL_RIGHT)) throttle = Math.max(14f, throttle - 24f * delta);
@@ -2257,7 +2252,6 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         if (explosionSparkModel != null) explosionSparkModel.dispose();
         if (landingStrutModel != null) landingStrutModel.dispose();
         if (landingWheelModel != null) landingWheelModel.dispose();
-        if (canardModel != null) canardModel.dispose();
         if (damageMarkModel != null) damageMarkModel.dispose();
         if (missionGunBaseModel != null) missionGunBaseModel.dispose();
         if (missionGunBarrelModel != null) missionGunBarrelModel.dispose();
@@ -2266,19 +2260,19 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         }
     }
 
-    /** AC04-style aircraft traits. Development mobility is capped at 1.08; F-22 is the top-mobility airframe. */
+    /** F-16 response is the handling baseline for the full roster; speeds stay close. */
     private static final class AircraftStats {
         static final AircraftStats F16 = new AircraftStats("F-16", 0.92f, 1.00f, 0.95f, 0.88f, 0.98f, 1.00f);
-        static final AircraftStats RAFALE = new AircraftStats("RAFALE", 0.95f, 1.08f, 1.00f, 0.96f, 1.02f, 1.00f);
-        static final AircraftStats GRIPEN = new AircraftStats("GRIPEN", 0.91f, 1.00f, 0.92f, 0.94f, 0.94f, 0.90f);
-        static final AircraftStats SU27 = new AircraftStats("SU-27", 0.96f, 1.10f, 0.98f, 0.98f, 1.10f, 1.12f);
-        static final AircraftStats F14 = new AircraftStats("F-14", 0.84f, 1.08f, 0.90f, 0.76f, 1.03f, 1.08f);
-        static final AircraftStats F15 = new AircraftStats("F-15", 0.93f, 1.10f, 1.05f, 0.87f, 1.00f, 1.05f);
-        static final AircraftStats F22 = new AircraftStats("F-22", 1.12f, 1.16f, 1.00f, 1.08f, 1.14f, 1.08f);
-        static final AircraftStats F35 = new AircraftStats("F-35", 0.91f, 1.10f, 1.14f, 0.83f, 1.12f, 1.15f);
-        static final AircraftStats FA18 = new AircraftStats("F/A-18", 0.92f, 1.04f, 1.08f, 0.89f, 1.05f, 1.03f);
-        static final AircraftStats MIG29 = new AircraftStats("MiG-29", 0.97f, 1.08f, 0.86f, 0.95f, 0.91f, 0.94f);
-        static final AircraftStats TYPHOON = new AircraftStats("TYPHOON", 0.98f, 1.14f, 1.05f, 1.00f, 1.08f, 1.00f);
+        static final AircraftStats RAFALE = new AircraftStats("RAFALE", 0.94f, 1.08f, 1.00f, 0.88f, 1.02f, 1.00f);
+        static final AircraftStats GRIPEN = new AircraftStats("GRIPEN", 0.91f, 1.00f, 0.92f, 0.88f, 0.94f, 0.90f);
+        static final AircraftStats SU27 = new AircraftStats("SU-27", 0.95f, 1.10f, 0.98f, 0.88f, 1.10f, 1.12f);
+        static final AircraftStats F14 = new AircraftStats("F-14", 0.90f, 1.08f, 0.90f, 0.88f, 1.03f, 1.08f);
+        static final AircraftStats F15 = new AircraftStats("F-15", 0.94f, 1.10f, 1.05f, 0.88f, 1.00f, 1.05f);
+        static final AircraftStats F22 = new AircraftStats("F-22", 0.97f, 1.16f, 1.00f, 0.88f, 1.14f, 1.08f);
+        static final AircraftStats F35 = new AircraftStats("F-35", 0.93f, 1.10f, 1.14f, 0.88f, 1.12f, 1.15f);
+        static final AircraftStats FA18 = new AircraftStats("F/A-18", 0.92f, 1.04f, 1.08f, 0.88f, 1.05f, 1.03f);
+        static final AircraftStats MIG29 = new AircraftStats("MiG-29", 0.94f, 1.08f, 0.86f, 0.88f, 0.91f, 0.94f);
+        static final AircraftStats TYPHOON = new AircraftStats("TYPHOON", 0.96f, 1.14f, 1.05f, 0.88f, 1.08f, 1.00f);
 
         final String name;
         final float speed, airToAir, airToGround, mobility, stability, defense;
@@ -2319,6 +2313,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         AircraftStats stats;
         final Quaternion orientation = new Quaternion();
         final Node wingControl;
+        final Node wingControlLeft;
+        final Node wingControlRight;
         final Node stabilatorControl;
         final Node finControl;
         final Vector3 pivot = new Vector3();
@@ -2331,7 +2327,6 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         Node rightWingNode;
         ModelInstance leftWingDebris;
         ModelInstance rightWingDebris;
-        ModelInstance[] canards = new ModelInstance[0];
         final Vector3 leftWingDebrisPosition = new Vector3();
         final Vector3 rightWingDebrisPosition = new Vector3();
         final Vector3 leftWingDebrisVelocity = new Vector3();
@@ -2356,7 +2351,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             this.stats = stats;
             configureVisual(source);
             wingControl = hostile ? null : visual.modelInstance.getNode("wing_control", true);
-            stabilatorControl = hostile ? null : visual.modelInstance.getNode("stabilator_control", true);
+            wingControlLeft = visual.modelInstance.getNode("wing_control_left", true);
+            wingControlRight = visual.modelInstance.getNode("wing_control_right", true);
+            stabilatorControl = hostile ? null : firstNode(visual, "stabilator_control", "stabilator");
             finControl = hostile ? null : visual.modelInstance.getNode("fin_control", true);
             landingStruts = hostile ? new ModelInstance[0] : new ModelInstance[] {
                 new ModelInstance(landingStrutModel), new ModelInstance(landingStrutModel),
@@ -2401,9 +2398,6 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             }
             leftWingDetached = rightWingDetached = false;
             leftWingDebrisAge = rightWingDebrisAge = 0f;
-            canards = usesCanards(stats)
-                ? new ModelInstance[] {new ModelInstance(canardModel), new ModelInstance(canardModel)}
-                : new ModelInstance[0];
         }
 
         private void applyAirframeLivery(ModelInstance instance, Texture livery) {
@@ -2415,18 +2409,14 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             }
         }
 
-        private boolean usesCanards(AircraftStats aircraftStats) {
-            return "RAFALE".equals(aircraftStats.name)
-                || "GRIPEN".equals(aircraftStats.name)
-                || "TYPHOON".equals(aircraftStats.name);
-        }
-
         void detachWing(boolean leftSide) {
             Node sourceNode = leftSide ? leftWingNode : rightWingNode;
             ModelInstance fragment = leftSide ? leftWingDebris : rightWingDebris;
             if (sourceNode == null || fragment == null
                 || (leftSide ? leftWingDetached : rightWingDetached)) return;
             sourceNode.scale.set(0.001f, 0.001f, 0.001f);
+            Node controlNode = leftSide ? wingControlLeft : wingControlRight;
+            if (controlNode != null) controlNode.scale.set(0.001f, 0.001f, 0.001f);
             getForward(forward);
             aircraftRotation.idt().rotate(orientation);
             Vector3 sideAxis = new Vector3(leftSide ? -1f : 1f, 0f, 0f).rot(aircraftRotation).nor();
@@ -2477,13 +2467,6 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             float frameDelta = Math.min(Gdx.graphics.getDeltaTime(), 1f / 30f);
             renderDetachedWing(batch, true, frameDelta);
             renderDetachedWing(batch, false, frameDelta);
-            for (int i = 0; i < canards.length; i++) {
-                float side = i == 0 ? -1f : 1f;
-                canards[i].transform.idt().translate(position).rotate(orientation)
-                    .translate(side * 1.47f, 0.18f, -3.35f).rotate(Vector3.Y, side * 9f)
-                    .scale(modelScale, modelScale, modelScale);
-                batch.render(canards[i], environment);
-            }
             if (!hostile && gearDeployment > 0.025f) {
                 float extension = gearDeployment;
                 float[] gearX = {0f, -2.15f, 2.15f};
@@ -2521,21 +2504,35 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             out.idt().rotate(orientation);
         }
 
+        private Node firstNode(Scene scene, String primary, String fallback) {
+            Node node = scene.modelInstance.getNode(primary, true);
+            return node != null ? node : scene.modelInstance.getNode(fallback, true);
+        }
+
         void getForward(Vector3 out) {
             getOrientation(aircraftRotation);
             out.set(0f, 0f, -1f).rot(aircraftRotation).nor();
         }
 
-        void animateControlSurfaces(float wingDeflection, float stabilatorDeflection, float rudderDeflection) {
-            setSurfaceAngle(wingControl, wingDeflection * 0.55f, -0.12f, 2.98f);
+        void animateControlSurfaces(float leftDeflection, float rightDeflection,
+                                    float stabilatorDeflection, float rudderDeflection) {
+            float commonElevon = (leftDeflection + rightDeflection) * 0.5f
+                + (leftDeflection - rightDeflection) * 0.35f;
+            setSurfaceAngle(wingControl, commonElevon * 0.55f, -0.12f, 2.98f);
+            setSurfaceAngle(wingControlLeft, leftDeflection * 0.55f, -1.25f, -0.12f, 2.98f);
+            setSurfaceAngle(wingControlRight, rightDeflection * 0.55f, 1.25f, -0.12f, 2.98f);
             setSurfaceAngle(stabilatorControl, stabilatorDeflection, -0.18f, 6.65f);
             setRudderAngle(finControl, rudderDeflection, 0.85f, 5.45f);
         }
 
         private void setSurfaceAngle(Node node, float degrees, float pivotY, float pivotZ) {
+            setSurfaceAngle(node, degrees, 0f, pivotY, pivotZ);
+        }
+
+        private void setSurfaceAngle(Node node, float degrees, float pivotX, float pivotY, float pivotZ) {
             if (node == null) return;
             surfaceRotation.setFromAxis(Vector3.X, degrees);
-            pivot.set(0f, pivotY, pivotZ);
+            pivot.set(pivotX, pivotY, pivotZ);
             surfaceRotationMatrix.idt().rotate(surfaceRotation);
             rotatedPivot.set(pivot).rot(surfaceRotationMatrix);
             node.rotation.set(surfaceRotation);
