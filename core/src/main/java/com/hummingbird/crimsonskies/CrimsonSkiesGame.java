@@ -54,6 +54,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private static final float SPEED_OF_SOUND = 343f;
     private static final float MISSILE_SPEED = 470f;
     private static final float WORLD_CEILING = 1200f;
+    private static final float PLAYER_GROUND_CLEARANCE = 1.42f;
 
     private final Vector3 forward = new Vector3();
     private final Matrix4 aircraftRotation = new Matrix4();
@@ -149,6 +150,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private Model explosionSparkModel;
     private Model landingStrutModel;
     private Model landingWheelModel;
+    private Model canardModel;
     private Model damageMarkModel;
     private Model missionGunBaseModel;
     private Model missionGunBarrelModel;
@@ -191,6 +193,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private float gearDeployment;
     private boolean playerLanded;
     private boolean bellyLanding;
+    private boolean blockPitchUntilSReleased;
     private final Vector3 localHitPoint = new Vector3();
     private final Vector3 localHitNormal = new Vector3();
     private final Vector3 renderedPoint = new Vector3();
@@ -349,8 +352,13 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         Material impactScorch = new Material(
             ColorAttribute.createDiffuse(new Color(0.12f, 0.105f, 0.095f, 1f)),
             ColorAttribute.createEmissive(new Color(0.055f, 0.018f, 0.008f, 1f)));
-        landingStrutModel = builder.createCylinder(0.085f, 4.7f, 0.085f, 10, gearMetal, attributes);
-        landingWheelModel = builder.createCylinder(0.43f, 0.22f, 0.43f, 16, tyreRubber, attributes);
+        // Compact retractable gear sized to the aircraft.
+        landingStrutModel = builder.createCylinder(0.065f, 2.55f, 0.065f, 10, gearMetal, attributes);
+        landingWheelModel = builder.createCylinder(0.28f, 0.17f, 0.28f, 16, tyreRubber, attributes);
+        Material canardMaterial = new Material(
+            ColorAttribute.createDiffuse(new Color(0.46f, 0.52f, 0.57f, 1f)),
+            ColorAttribute.createSpecular(new Color(0.20f, 0.24f, 0.27f, 1f)));
+        canardModel = builder.createBox(1.55f, 0.075f, 0.72f, canardMaterial, attributes);
         damageMarkModel = builder.createSphere(1f, 0.12f, 0.74f, 12, 8, impactScorch, attributes);
 
         Material mineGunMetal = new Material(
@@ -746,6 +754,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         gearDeployment = 0f;
         playerLanded = false;
         bellyLanding = false;
+        blockPitchUntilSReleased = false;
         currentMach = 0f;
         vaporSpawnAccumulator = 0f;
         float startZ = missionOneActive ? 220f : 0f;
@@ -834,18 +843,17 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         if (cameraMode == 0) player.render(modelBatch);
         for (Enemy enemy : enemies) if (enemy.active) enemy.aircraft.render(modelBatch);
         for (GroundGun gun : missionGroundGuns) if (gun.active) gun.render(modelBatch);
-        if (!playerCrashed && (currentMach >= 0.48f || gLoad >= 2.8f)
+        if (!playerCrashed && (currentMach >= 0.36f || gLoad >= 2.1f)
             && playerVelocity.len2() > 0.001f) {
             vaporDirection.set(playerVelocity).nor();
             vaporOrientation.setFromCross(Vector3.Y, vaporDirection);
-            float gCondensation = MathUtils.clamp((gLoad - 2.8f) / 2.6f, 0f, 1f);
-            float coneScale = MathUtils.clamp(
-                0.24f + Math.max(0f, currentMach - 0.48f) * 1.55f + gCondensation * 0.24f,
-                0.24f, 0.72f);
+            float gCondensation = MathUtils.clamp((gLoad - 2.1f) / 2.5f, 0f, 1f);
+            float machCondensation = MathUtils.clamp((currentMach - 0.36f) / 0.22f, 0f, 1f);
+            float coneStrength = Math.max(machCondensation, gCondensation);
+            float coneScale = MathUtils.clamp(0.22f + coneStrength * 0.34f, 0.22f, 0.62f);
             BlendingAttribute coneBlend = (BlendingAttribute)vaporConeInstance.materials.get(0)
                 .get(BlendingAttribute.Type);
-            if (coneBlend != null) coneBlend.opacity = 0.30f + 0.34f
-                * Math.max(MathUtils.clamp((currentMach - 0.48f) / 0.20f, 0f, 1f), gCondensation);
+            if (coneBlend != null) coneBlend.opacity = 0.10f + 0.34f * coneStrength;
             vaporConeInstance.transform.idt().translate(player.position).rotate(vaporOrientation)
                 .scale(coneScale, 1f, coneScale);
             modelBatch.render(vaporConeInstance, environment);
@@ -934,6 +942,12 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         // AC04 Normal-style layout: pitch and roll on the main axes, with
         // slower independent yaw for fine heading corrections.
         float pitchInput = axis(Input.Keys.S, Input.Keys.W);
+        // S also powers the runway run. After liftoff, ignore it until released
+        // so the held throttle key cannot become a sustained pitch-up command.
+        if (blockPitchUntilSReleased) {
+            if (!Gdx.input.isKeyPressed(Input.Keys.S)) blockPitchUntilSReleased = false;
+            else pitchInput = 0f;
+        }
         float rollInput = axis(Input.Keys.D, Input.Keys.A);
         float yawInput = axis(Input.Keys.E, Input.Keys.Q);
         if (Gdx.input.isKeyJustPressed(Input.Keys.P)) autopilot = !autopilot;
@@ -983,6 +997,11 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         player.orientation.mul(attitudeStep.setFromAxis(Vector3.X, pitchRate * delta));
         player.orientation.mul(attitudeStep.setFromAxis(Vector3.Z, -rollRate * delta));
         player.orientation.mul(attitudeStep.setFromAxis(Vector3.Y, -yawRate * delta));
+        float asymmetricWingDamage = player.leftWingDamage - player.rightWingDamage;
+        if (Math.abs(asymmetricWingDamage) > 0.02f) {
+            player.orientation.mul(attitudeStep.setFromAxis(Vector3.Z,
+                -asymmetricWingDamage * 18f * delta));
+        }
         player.orientation.nor();
 
         // The F-16 exposes separate wing-control and stabilator-control meshes.
@@ -1134,7 +1153,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     }
 
     private boolean resolvePlayerGroundContact() {
-        final float hullClearance = 2.8f;
+        final float hullClearance = PLAYER_GROUND_CLEARANCE;
         final int sweepSegments = 6;
         positionAfterStep.set(player.position);
         float previousT = 0f;
@@ -1212,27 +1231,24 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
     private void updateLandingRoll(float delta) {
         boolean takeoffInput = Gdx.input.isKeyPressed(Input.Keys.S);
-        if (takeoffInput) {
-            throttle = Math.min(80f, throttle + 42f * delta);
-        } else if (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT)
-            || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)) {
-            throttle = Math.min(80f, throttle + 24f * delta);
-        } else if (Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT)
-            || Gdx.input.isKeyPressed(Input.Keys.CONTROL_RIGHT)) {
-            throttle = Math.max(14f, throttle - 24f * delta);
-        }
+        if (takeoffInput) throttle = Math.min(80f, throttle + 42f * delta);
+        else if (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT)
+            || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)) throttle = Math.min(80f, throttle + 24f * delta);
+        else if (Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT)
+            || Gdx.input.isKeyPressed(Input.Keys.CONTROL_RIGHT)) throttle = Math.max(14f, throttle - 24f * delta);
 
+        float surfaceBeforeMove = TerrainWorld.surfaceHeightAt(player.position.x, player.position.z);
         TerrainWorld.surfaceNormalAt(player.position.x, player.position.z, groundNormal);
         float normalSpeed = playerVelocity.dot(groundNormal);
         if (normalSpeed < 0f) playerVelocity.mulAdd(groundNormal, -normalSpeed);
 
-        // A landed aircraft rolls out and decelerates unless the pilot adds power.
         player.getForward(forward);
         float runwayForwardSpeed = playerVelocity.dot(forward);
-        if (takeoffInput && !bellyLanding && runwayForwardSpeed > 72f) {
+        // Keep the takeoff attitude shallow: S provides thrust while grounded.
+        if (takeoffInput && !bellyLanding && runwayForwardSpeed > 82f) {
             float noseUp = forward.dot(groundNormal);
-            if (noseUp < 0.20f) {
-                float rotationRate = MathUtils.clamp((runwayForwardSpeed - 62f) * 0.20f, 4f, 17f);
+            if (noseUp < 0.12f) {
+                float rotationRate = MathUtils.clamp((runwayForwardSpeed - 76f) * 0.11f, 2.5f, 7.0f);
                 player.orientation.mul(attitudeStep.setFromAxis(Vector3.X, rotationRate * delta)).nor();
                 player.getForward(forward);
                 runwayForwardSpeed = playerVelocity.dot(forward);
@@ -1242,34 +1258,44 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         boolean runwayPower = takeoffInput
             || Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT)
             || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT);
-        // Idle rollout does not keep driving the aircraft forward. S/Shift
-        // supplies positive thrust for a powered takeoff run.
         float enginePush = runwayPower
-            ? MathUtils.clamp((throttle * 2.10f - runwayForwardSpeed) * 0.28f, 0f, 28f)
-            : 0f;
+            ? MathUtils.clamp((throttle * 2.10f - runwayForwardSpeed) * 0.28f, 0f, 28f) : 0f;
         playerVelocity.mulAdd(forward, enginePush * delta);
 
-        // Rolling friction slows an unpowered rollout; Space is the firm brake.
         float rollingDrag = Gdx.input.isKeyPressed(Input.Keys.SPACE) ? 3.4f
             : (bellyLanding ? 0.74f : 0.12f);
         playerVelocity.scl((float)Math.exp(-rollingDrag * delta));
-
         float steering = axis(Input.Keys.E, Input.Keys.Q);
-        if (Math.abs(steering) > 0.01f && playerVelocity.len() > 1f) {
+        if (Math.abs(steering) > 0.01f && playerVelocity.len() > 1f)
             player.orientation.mul(attitudeStep.setFromAxis(groundNormal, steering * 24f * delta)).nor();
-        }
+
         player.position.mulAdd(playerVelocity, delta);
         float surface = TerrainWorld.surfaceHeightAt(player.position.x, player.position.z);
-        player.position.y = surface + 2.8f;
+        player.getForward(forward);
+        float aheadSurface = TerrainWorld.surfaceHeightAt(
+            player.position.x + forward.x * 7f, player.position.z + forward.z * 7f);
         speed = playerVelocity.len();
 
+        // Let the aircraft leave a sharp edge on its existing momentum. Do not
+        // snap it to lower ground or add a strong artificial vertical impulse.
+        float stepDown = surfaceBeforeMove - surface;
+        float dropAhead = surface - aheadSurface;
+        if (!bellyLanding && speed > 32f && (stepDown > 1.25f || dropAhead > 3.0f)) {
+            player.position.y = Math.max(player.position.y, surfaceBeforeMove + PLAYER_GROUND_CLEARANCE);
+            playerLanded = false;
+            blockPitchUntilSReleased = Gdx.input.isKeyPressed(Input.Keys.S);
+            showWeaponMessage("RUNWAY EDGE  /  AIRBORNE");
+            return;
+        }
+
+        player.position.y = surface + PLAYER_GROUND_CLEARANCE;
         if (playerVelocity.len2() < 0.64f) playerVelocity.setZero();
         float noseUpAngle = forward.dot(groundNormal);
-        if (!bellyLanding && takeoffInput && throttle > 70f
-            && playerVelocity.len() > 105f && noseUpAngle > 0.11f) {
+        if (!bellyLanding && takeoffInput && throttle > 68f
+            && playerVelocity.len() > 92f && noseUpAngle > 0.075f) {
             playerLanded = false;
-            player.position.y += 0.45f;
-            playerVelocity.mulAdd(groundNormal, 9.0f);
+            player.position.y += 0.10f;
+            blockPitchUntilSReleased = Gdx.input.isKeyPressed(Input.Keys.S);
             showWeaponMessage("ROTATION  /  LIFTOFF");
         }
     }
@@ -1297,8 +1323,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         localHitPoint.set(worldPoint).sub(aircraft.position)
             .rot(inverseAircraftRotation).scl(1f / aircraft.modelScale);
 
-        if (Math.abs(localHitPoint.x) > 1.35f && localHitPoint.z > -4.2f
-            && localHitPoint.z < 4.2f) {
+        if (Math.abs(localHitPoint.x) > 1.35f && localHitPoint.z > -5.5f
+            && localHitPoint.z < 5.5f) {
             float componentDamage = amount / 78f;
             if (localHitPoint.x < 0f) {
                 aircraft.leftWingDamage = MathUtils.clamp(
@@ -1312,6 +1338,14 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         } else {
             aircraft.fuselageDamage = MathUtils.clamp(
                 aircraft.fuselageDamage + amount / 110f, 0f, 1f);
+        }
+        if (aircraft.leftWingDamage >= 0.68f) {
+            aircraft.leftWingDamage = 1f;
+            aircraft.detachWing(true);
+        }
+        if (aircraft.rightWingDamage >= 0.68f) {
+            aircraft.rightWingDamage = 1f;
+            aircraft.detachWing(false);
         }
 
         localHitPoint.x = MathUtils.clamp(localHitPoint.x, -6.2f, 6.2f);
@@ -1409,43 +1443,49 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             VaporParticle particle = iterator.next();
             particle.life -= delta;
             particle.position.mulAdd(particle.drift, delta);
-            if (particle.life <= 0f) {
-                iterator.remove();
-                continue;
-            }
+            if (particle.life <= 0f) { iterator.remove(); continue; }
             float fade = MathUtils.clamp(particle.life / particle.maxLife, 0f, 1f);
             BlendingAttribute blend = (BlendingAttribute) particle.instance.materials.get(0)
                 .get(BlendingAttribute.Type);
-            if (blend != null) blend.opacity = 0.52f * fade;
+            if (blend != null) blend.opacity = particle.opacity * fade;
             particle.instance.transform.idt().translate(particle.position)
                 .rotate(particle.orientation).scale(1.05f, 0.30f + 0.95f * fade, 1.05f);
         }
-
         if (playerCrashed) return;
         airVelocity.set(playerVelocity).sub(wind);
-        currentMach = airVelocity.len() / SPEED_OF_SOUND;
-        float speedCondensation = MathUtils.clamp((currentMach - 0.38f) / 0.20f, 0f, 1f);
-        float highGCondensation = MathUtils.clamp((gLoad - 2.6f) / 2.5f, 0f, 1f);
-        float condensation = Math.max(speedCondensation, highGCondensation);
-        if (condensation < 0.05f || airVelocity.len2() < 1f) {
-            vaporSpawnAccumulator = 0f;
-            return;
-        }
-
+        float airspeed = airVelocity.len();
+        currentMach = airspeed / SPEED_OF_SOUND;
         player.getOrientation(aircraftRotation);
+        inverseAircraftRotation.set(aircraftRotation).inv();
+        localAir.set(airVelocity).rot(inverseAircraftRotation);
+        float forwardAir = Math.max(1f, -localAir.z);
+        float angleOfAttack = Math.abs(MathUtils.atan2(-localAir.y, forwardAir));
+
+        // Condensation starts at moderate speed and also appears under higher
+        // angle of attack and turning loads.
+        float speedCondensation = MathUtils.clamp((currentMach - 0.20f) / 0.24f, 0f, 1f);
+        float highGCondensation = MathUtils.clamp((gLoad - 1.55f) / 2.20f, 0f, 1f);
+        float aoaCondensation = MathUtils.clamp((angleOfAttack - 0.035f) / 0.12f, 0f, 1f)
+            * MathUtils.clamp(airspeed / 65f, 0f, 1f);
+        float condensation = Math.max(speedCondensation,
+            Math.max(highGCondensation, aoaCondensation * 0.82f));
+        if (condensation < 0.035f || airspeed < 34f) { vaporSpawnAccumulator = 0f; return; }
+
         vaporDirection.set(airVelocity).nor();
-        vaporSpawnAccumulator += delta * (15f + 30f * condensation);
+        vaporSpawnAccumulator += delta * (6f + 22f * condensation);
         while (vaporSpawnAccumulator >= 1f) {
             vaporSpawnAccumulator -= 1f;
             for (int side = -1; side <= 1; side += 2) {
                 for (int section = 0; section < 2; section++) {
                     float span = section == 0 ? 4.1f : 3.35f;
-                    float aft = section == 0 ? 1.2f : 0.05f;
-                    vaporSpawnOffset.set(side * span, 0.05f, aft).rot(aircraftRotation);
+                    float aft = section == 0 ? 1.15f : 0.05f;
+                    vaporSpawnOffset.set(side * span, 0.05f, aft)
+                        .scl(player.modelScale).rot(aircraftRotation);
                     Vector3 spawn = new Vector3(player.position).add(vaporSpawnOffset);
                     Vector3 drift = new Vector3(wind).scl(0.06f)
-                        .mulAdd(vaporDirection, -4.5f - section * 1.2f);
-                    vaporParticles.add(new VaporParticle(spawn, vaporDirection, drift));
+                        .mulAdd(vaporDirection, -3.8f - section * 1.2f);
+                    vaporParticles.add(new VaporParticle(spawn, vaporDirection, drift,
+                        0.24f + 0.52f * condensation));
                 }
             }
             while (vaporParticles.size() > 180) vaporParticles.remove(0);
@@ -2217,6 +2257,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         if (explosionSparkModel != null) explosionSparkModel.dispose();
         if (landingStrutModel != null) landingStrutModel.dispose();
         if (landingWheelModel != null) landingWheelModel.dispose();
+        if (canardModel != null) canardModel.dispose();
         if (damageMarkModel != null) damageMarkModel.dispose();
         if (missionGunBaseModel != null) missionGunBaseModel.dispose();
         if (missionGunBarrelModel != null) missionGunBarrelModel.dispose();
@@ -2286,6 +2327,21 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         final List<DamageMark> damageMarks = new ArrayList<>();
         final ModelInstance[] landingStruts;
         final ModelInstance[] landingWheels;
+        Node leftWingNode;
+        Node rightWingNode;
+        ModelInstance leftWingDebris;
+        ModelInstance rightWingDebris;
+        ModelInstance[] canards = new ModelInstance[0];
+        final Vector3 leftWingDebrisPosition = new Vector3();
+        final Vector3 rightWingDebrisPosition = new Vector3();
+        final Vector3 leftWingDebrisVelocity = new Vector3();
+        final Vector3 rightWingDebrisVelocity = new Vector3();
+        final Quaternion leftWingDebrisRotation = new Quaternion();
+        final Quaternion rightWingDebrisRotation = new Quaternion();
+        float leftWingDebrisAge;
+        float rightWingDebrisAge;
+        boolean leftWingDetached;
+        boolean rightWingDetached;
         float leftElevonDeflection;
         float rightElevonDeflection;
         float leftWingDamage;
@@ -2323,15 +2379,91 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             visual = new Scene(source.scene);
             MaterialConverter.makeCompatible(visual);
             Node fixedGear = visual.modelInstance.getNode("gear", true);
-            if (fixedGear != null) {
-                fixedGear.scale.set(0.001f, 0.001f, 0.001f);
-            }
+            if (fixedGear != null) fixedGear.scale.set(0.001f, 0.001f, 0.001f);
+
             Texture livery = liveryFor(stats);
-            if (livery != null) {
-                for (Material partMaterial : visual.modelInstance.materials) {
-                    partMaterial.set(TextureAttribute.createDiffuse(livery));
-                }
+            applyAirframeLivery(visual.modelInstance, livery);
+            leftWingNode = visual.modelInstance.getNode("wing_detach_left", true);
+            rightWingNode = visual.modelInstance.getNode("wing_detach_right", true);
+            leftWingDebris = leftWingNode == null ? null
+                : new ModelInstance(visual.modelInstance.model, leftWingNode.id);
+            rightWingDebris = rightWingNode == null ? null
+                : new ModelInstance(visual.modelInstance.model, rightWingNode.id);
+            if (leftWingNode != null) leftWingNode.scale.set(0.001f, 0.001f, 0.001f);
+            if (rightWingNode != null) rightWingNode.scale.set(0.001f, 0.001f, 0.001f);
+            if (leftWingDebris != null) {
+                applyAirframeLivery(leftWingDebris, livery);
+                leftWingDebris.calculateTransforms();
             }
+            if (rightWingDebris != null) {
+                applyAirframeLivery(rightWingDebris, livery);
+                rightWingDebris.calculateTransforms();
+            }
+            leftWingDetached = rightWingDetached = false;
+            leftWingDebrisAge = rightWingDebrisAge = 0f;
+            canards = usesCanards(stats)
+                ? new ModelInstance[] {new ModelInstance(canardModel), new ModelInstance(canardModel)}
+                : new ModelInstance[0];
+        }
+
+        private void applyAirframeLivery(ModelInstance instance, Texture livery) {
+            if (instance == null || livery == null) return;
+            // Preserve original canopy glass, exhaust, panel and metal colours.
+            for (Material partMaterial : instance.materials) {
+                partMaterial.set(TextureAttribute.createDiffuse(livery));
+                break;
+            }
+        }
+
+        private boolean usesCanards(AircraftStats aircraftStats) {
+            return "RAFALE".equals(aircraftStats.name)
+                || "GRIPEN".equals(aircraftStats.name)
+                || "TYPHOON".equals(aircraftStats.name);
+        }
+
+        void detachWing(boolean leftSide) {
+            Node sourceNode = leftSide ? leftWingNode : rightWingNode;
+            ModelInstance fragment = leftSide ? leftWingDebris : rightWingDebris;
+            if (sourceNode == null || fragment == null
+                || (leftSide ? leftWingDetached : rightWingDetached)) return;
+            sourceNode.scale.set(0.001f, 0.001f, 0.001f);
+            getForward(forward);
+            Vector3 sideAxis = new Vector3(leftSide ? -1f : 1f, 0f, 0f).rot(orientation).nor();
+            Vector3 offset = new Vector3(sideAxis).scl(2.0f * modelScale);
+            if (leftSide) {
+                leftWingDetached = true;
+                leftWingDebrisPosition.set(position).add(offset);
+                leftWingDebrisVelocity.set(forward).scl(58f).mulAdd(sideAxis, 7.5f).add(0f, -2.4f, 0f);
+                leftWingDebrisRotation.set(orientation);
+                leftWingDebrisAge = 0f;
+            } else {
+                rightWingDetached = true;
+                rightWingDebrisPosition.set(position).add(offset);
+                rightWingDebrisVelocity.set(forward).scl(58f).mulAdd(sideAxis, 7.5f).add(0f, -2.4f, 0f);
+                rightWingDebrisRotation.set(orientation);
+                rightWingDebrisAge = 0f;
+            }
+        }
+
+        private void renderDetachedWing(ModelBatch batch, boolean leftSide, float delta) {
+            ModelInstance fragment = leftSide ? leftWingDebris : rightWingDebris;
+            if (fragment == null) return;
+            Vector3 debrisPosition = leftSide ? leftWingDebrisPosition : rightWingDebrisPosition;
+            Vector3 debrisVelocity = leftSide ? leftWingDebrisVelocity : rightWingDebrisVelocity;
+            Quaternion debrisRotation = leftSide ? leftWingDebrisRotation : rightWingDebrisRotation;
+            if (leftSide) leftWingDebrisAge += delta; else rightWingDebrisAge += delta;
+            float age = leftSide ? leftWingDebrisAge : rightWingDebrisAge;
+            if (age > 10f) {
+                if (leftSide) leftWingDebris = null; else rightWingDebris = null;
+                return;
+            }
+            debrisPosition.mulAdd(debrisVelocity, delta);
+            debrisVelocity.y -= 9.8f * delta;
+            surfaceRotation.setFromAxis(Vector3.Z, (leftSide ? -1f : 1f) * 175f * delta);
+            debrisRotation.mul(surfaceRotation).nor();
+            fragment.transform.idt().translate(debrisPosition).rotate(debrisRotation)
+                .scale(modelScale, modelScale, modelScale);
+            batch.render(fragment, environment);
         }
 
         void addDamageMark(Vector3 localPosition, Vector3 localNormal, float size) {
@@ -2341,18 +2473,28 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
         private void renderAuxiliaryGeometry(ModelBatch batch) {
             getOrientation(aircraftRotation);
+            float frameDelta = Math.min(Gdx.graphics.getDeltaTime(), 1f / 30f);
+            renderDetachedWing(batch, true, frameDelta);
+            renderDetachedWing(batch, false, frameDelta);
+            for (int i = 0; i < canards.length; i++) {
+                float side = i == 0 ? -1f : 1f;
+                canards[i].transform.idt().translate(position).rotate(orientation)
+                    .translate(side * 1.47f, 0.18f, -3.35f).rotate(Vector3.Y, side * 9f)
+                    .scale(modelScale, modelScale, modelScale);
+                batch.render(canards[i], environment);
+            }
             if (!hostile && gearDeployment > 0.025f) {
                 float extension = gearDeployment;
                 float[] gearX = {0f, -2.15f, 2.15f};
                 float[] gearZ = {-4.55f, 1.15f, 1.15f};
                 for (int i = 0; i < 3; i++) {
-                    renderedPoint.set(gearX[i], -2.35f * extension, gearZ[i])
+                    renderedPoint.set(gearX[i], -1.22f * extension, gearZ[i])
                         .scl(modelScale).rot(aircraftRotation).add(position);
                     landingStruts[i].transform.idt().translate(renderedPoint)
                         .rotate(orientation).scale(modelScale, modelScale * extension, modelScale);
                     batch.render(landingStruts[i], environment);
 
-                    renderedPoint.set(gearX[i], -4.72f * extension, gearZ[i])
+                    renderedPoint.set(gearX[i], -2.25f * extension, gearZ[i])
                         .scl(modelScale).rot(aircraftRotation).add(position);
                     landingWheels[i].transform.idt().translate(renderedPoint)
                         .rotate(orientation).rotate(wheelAxisRotation)
@@ -2482,13 +2624,15 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         final Quaternion orientation = new Quaternion();
         final ModelInstance instance;
         final float maxLife;
+        final float opacity;
         float life;
 
-        VaporParticle(Vector3 spawn, Vector3 direction, Vector3 driftVelocity) {
+        VaporParticle(Vector3 spawn, Vector3 direction, Vector3 driftVelocity, float strength) {
             position = new Vector3(spawn);
             drift = new Vector3(driftVelocity);
+            opacity = MathUtils.clamp(strength, 0.12f, 0.70f);
             orientation.setFromCross(Vector3.Y, direction);
-            maxLife = 1.45f + MathUtils.random(0.38f);
+            maxLife = 1.65f + MathUtils.random(0.48f);
             life = maxLife;
             instance = new ModelInstance(vaporStreakModel);
             instance.transform.idt().translate(position).rotate(orientation);
