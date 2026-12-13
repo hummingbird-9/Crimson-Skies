@@ -1699,6 +1699,11 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             if (currentAgl < 72f) {
                 enemy.velocity.y = Math.max(enemy.velocity.y, 8f + (72f - currentAgl) * 0.28f);
             }
+            // Rebuild the steering vector after changing the pursuit altitude;
+            // otherwise the turn controller would still follow the old dive vector.
+            enemy.targetDirection.set(enemy.targetPoint).sub(aircraft.position);
+            if (enemy.targetDirection.len2() < 0.0001f) continue;
+            enemy.targetDirection.nor();
 
             aircraft.getOrientation(enemy.orientationMatrix);
             enemy.forward.set(0f, 0f, -1f).rot(enemy.orientationMatrix).nor();
