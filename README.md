@@ -19,7 +19,7 @@ The game currently boots directly into an endless free-flight sandbox so flight 
 - The flight model reaches the transonic/supersonic range at full afterburner, with a Mach readout, a translucent shock cone near Mach 0.84+, and short-lived wingtip vapor trails under high-speed or high-G conditions.
 - Guns now fire elongated directional tracer rounds. Lock-on missiles use a finned 3D body, pointed nose, visible exhaust plume and velocity inherited from the launching aircraft.
 - Chase, cockpit and HUD camera views, plus a level-off autopilot.
-- The test area does not end when enemies are eliminated or the player takes fatal damage. Press **R** to reset the flight and restore the starting setup.
+- The sandbox continues after enemies are eliminated. A fatal player crash freezes the flight until **R** restarts the test area.
 
 The art and rendering remain deliberately low-poly. Terrain is generated in nearby chunks, with one combined model per chunk and shared projectile meshes to keep draw calls and memory use reasonable on low-power hardware.
 

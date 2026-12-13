@@ -1286,6 +1286,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             maxLife = 1.05f + MathUtils.random(0.18f);
             life = maxLife;
             instance = new ModelInstance(vaporStreakModel);
+            instance.transform.idt().translate(position).rotate(orientation);
         }
     }
 

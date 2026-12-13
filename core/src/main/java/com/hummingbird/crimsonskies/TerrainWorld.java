@@ -395,8 +395,8 @@ public final class TerrainWorld implements Disposable {
         short c = foam.vertex(vertexInfo);
         vertexInfo.setPos(xA - nx, 0.12f, zA - nz).setNor(0f, 1f, 0f).setCol(color);
         short d = foam.vertex(vertexInfo);
-        foam.triangle(a, d, b);
-        foam.triangle(b, d, c);
+        foam.triangle(a, b, d);
+        foam.triangle(b, c, d);
     }
 
     private void addRiverWater(ModelBuilder builder, long attributes, float originX, float originZ, float step) {
