@@ -1320,7 +1320,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             ? STARTING_MISSILES : 0;
         destroyed = 0;
         score = 0;
-        radarScaleIndex = 1;
+        radarScaleIndex = 2;
         pitchRate = rollRate = yawRate = 0f;
         stallSeverity = 0f;
         missionTime = 0f;
@@ -2884,6 +2884,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             font.setColor(Color.WHITE);
             font.draw(spriteBatch, "PRESS R TO RESTART FLIGHT", width * 0.5f - 112f, height * 0.5f - 2f);
         }
+        if (missionOneActive) {
+            font.setColor(new Color(1f, 0.35f, 0.30f, 1f));
+            font.draw(spriteBatch, "RED SQUARES  MONITORS    RED BOXES  TUNNELS", 22f, 245f);
+        }
         spriteBatch.end();
 
         shapes.setProjectionMatrix(cameraProjection(width, height));
@@ -2914,12 +2918,14 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         shapes.end();
 
         // Heading-up radar with three selectable scales.
-        float radarX = 92f, radarY = 130f, radarRadius = 58f;
+        float radarX = 108f, radarY = 154f, radarRadius = 82f;
         inverseAircraftRotation.set(aircraftRotation).inv();
         shapes.begin(ShapeRenderer.ShapeType.Line);
         shapes.setColor(new Color(0.28f, 0.72f, 0.78f, 0.78f));
         shapes.circle(radarX, radarY, radarRadius, 36);
+        shapes.circle(radarX, radarY, radarRadius * 0.25f, 36);
         shapes.circle(radarX, radarY, radarRadius * 0.5f, 36);
+        shapes.circle(radarX, radarY, radarRadius * 0.75f, 36);
         shapes.line(radarX - radarRadius, radarY, radarX + radarRadius, radarY);
         shapes.line(radarX, radarY - radarRadius, radarX, radarY + radarRadius);
         shapes.line(radarX - radarRadius * 0.7f, radarY - radarRadius * 0.7f,
@@ -2941,6 +2947,42 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         shapes.setColor(new Color(0.35f, 0.95f, 1f, 1f));
         shapes.line(radarX - 5f, radarY, radarX + 5f, radarY);
         shapes.line(radarX, radarY - 5f, radarX, radarY + 5f);
+
+        // Mission objectives are independent of hostile aircraft contacts.
+        // Red squares mark hydraulic monitors; red double-bars mark tunnels.
+        if (missionOneActive) {
+            for (GroundGun gun : missionGroundGuns) {
+                if (!gun.active) continue;
+                radarContact.set(gun.position).sub(player.position).rot(inverseAircraftRotation);
+                float mx = radarX + radarContact.x / radarRange * radarRadius;
+                float my = radarY - radarContact.z / radarRange * radarRadius;
+                float dx = mx - radarX, dy = my - radarY;
+                float distance2 = dx * dx + dy * dy;
+                if (distance2 > radarRadius * radarRadius) {
+                    float edge = radarRadius / (float)Math.sqrt(distance2);
+                    mx = radarX + dx * edge;
+                    my = radarY + dy * edge;
+                }
+                shapes.setColor(new Color(1f, 0.16f, 0.13f, 1f));
+                shapes.rect(mx - 4f, my - 4f, 8f, 8f);
+            }
+            for (int i = 0; i < MISSION_TUNNEL_Z.length; i++) {
+                float tz = MISSION_TUNNEL_Z[i];
+                float tx = TerrainWorld.miningChannelCenterX(tz);
+                radarContact.set(tx, player.position.y, tz).sub(player.position).rot(inverseAircraftRotation);
+                float mx = radarX + radarContact.x / radarRange * radarRadius;
+                float my = radarY - radarContact.z / radarRange * radarRadius;
+                float dx = mx - radarX, dy = my - radarY;
+                float distance2 = dx * dx + dy * dy;
+                if (distance2 <= radarRadius * radarRadius) {
+                    shapes.setColor(i < missionTunnelsCleared
+                        ? new Color(0.25f, 0.86f, 0.58f, 1f)
+                        : new Color(1f, 0.16f, 0.13f, 1f));
+                    shapes.rect(mx - 4.5f, my - 4.5f, 9f, 9f);
+                    shapes.rect(mx - 1.5f, my - 6f, 3f, 12f);
+                }
+            }
+        }
 
         // Aircraft reference mark / whiskey mark, tilted with the current bank.
         float cx = width * 0.5f, cy = height * 0.5f;
@@ -2994,6 +3036,44 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                     shapes.end();
                 }
             }
+        }
+
+
+        // World-space red boxes identify every remaining monitor and tunnel.
+        if (missionOneActive && !missionOneComplete) {
+            shapes.begin(ShapeRenderer.ShapeType.Line);
+            shapes.setColor(new Color(1f, 0.16f, 0.13f, 0.96f));
+            for (GroundGun gun : missionGroundGuns) {
+                if (!gun.active) continue;
+                targetScreen.set(gun.position).add(0f, 13f, 0f);
+                radarContact.set(targetScreen).sub(camera.position);
+                if (radarContact.dot(camera.direction) <= 0f) continue;
+                camera.project(targetScreen);
+                if (targetScreen.z <= 0f || targetScreen.x < -40f || targetScreen.x > width + 40f
+                    || targetScreen.y < -40f || targetScreen.y > height + 40f) continue;
+                float box = MathUtils.clamp(2100f / Math.max(80f, player.position.dst(gun.position)), 10f, 26f);
+                shapes.rect(targetScreen.x - box, targetScreen.y - box, box * 2f, box * 2f);
+                shapes.line(targetScreen.x - box - 5f, targetScreen.y,
+                    targetScreen.x - box + 3f, targetScreen.y);
+                shapes.line(targetScreen.x + box - 3f, targetScreen.y,
+                    targetScreen.x + box + 5f, targetScreen.y);
+            }
+            // The three tunnel passages are marked in order; the next is larger.
+            for (int i = missionTunnelsCleared; i < MISSION_TUNNEL_COUNT; i++) {
+                float tz = MISSION_TUNNEL_Z[i];
+                float tx = TerrainWorld.miningChannelCenterX(tz);
+                float ty = TerrainWorld.surfaceHeightAt(tx, tz) + 42f;
+                targetScreen.set(tx, ty, tz);
+                radarContact.set(targetScreen).sub(camera.position);
+                if (radarContact.dot(camera.direction) <= 0f) continue;
+                camera.project(targetScreen);
+                if (targetScreen.z <= 0f || targetScreen.x < -40f || targetScreen.x > width + 40f
+                    || targetScreen.y < -40f || targetScreen.y > height + 40f) continue;
+                float box = i == missionTunnelsCleared ? 27f : 17f;
+                shapes.setColor(new Color(1f, 0.16f, 0.13f, i == missionTunnelsCleared ? 1f : 0.62f));
+                shapes.rect(targetScreen.x - box, targetScreen.y - box, box * 2f, box * 2f);
+            }
+            shapes.end();
         }
 
         if (Gdx.input.isKeyJustPressed(Input.Keys.R)) startSandbox();
