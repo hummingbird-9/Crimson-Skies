@@ -267,8 +267,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         // A translucent shock cone appears as the aircraft enters the
         // transonic region. Short-lived wingtip filaments leave a visible wake.
         Material coneVapor = new Material(
-            ColorAttribute.createDiffuse(new Color(0.78f, 0.91f, 1f, 0.22f)),
-            new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA, 0.22f));
+            ColorAttribute.createDiffuse(new Color(0.78f, 0.91f, 1f, 0.42f)),
+            new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA, 0.42f));
         vaporConeModel = builder.createCone(8.6f, 17f, 8.6f, 18, coneVapor, attributes);
         vaporConeInstance = new ModelInstance(vaporConeModel);
 
@@ -462,7 +462,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 0.24f, 0.72f);
             BlendingAttribute coneBlend = (BlendingAttribute)vaporConeInstance.materials.get(0)
                 .get(BlendingAttribute.Type);
-            if (coneBlend != null) coneBlend.opacity = 0.10f + 0.18f
+            if (coneBlend != null) coneBlend.opacity = 0.30f + 0.34f
                 * Math.max(MathUtils.clamp((currentMach - 0.48f) / 0.20f, 0f, 1f), gCondensation);
             vaporConeInstance.transform.idt().translate(player.position).rotate(vaporOrientation)
                 .scale(coneScale, 1f, coneScale);
