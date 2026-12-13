@@ -42,6 +42,7 @@ import net.mgsx.gltf.scene3d.utils.MaterialConverter;
  * bundled glTF aircraft, quaternion attitude and AC04-inspired combat systems.
  */
 public final class CrimsonSkiesGame extends ApplicationAdapter {
+    private static final boolean DEVELOPMENT_MODE = true;
     private static final float PLAYER_MAX_HEALTH = 100f;
     private static final int STARTING_MISSILES = 6;
     private static final float MISSILE_LOCK_RANGE = 1050f;
@@ -424,7 +425,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
     private boolean isPlaneUnlocked(int index) {
         return index >= 0 && index < PLANE_UNLOCK_KILLS.length
-            && totalKills >= PLANE_UNLOCK_KILLS[index];
+            && (DEVELOPMENT_MODE || totalKills >= PLANE_UNLOCK_KILLS[index]);
     }
 
     private void saveCareerProgress() {
@@ -487,72 +488,152 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         }
     }
 
+    private void renderTitleScreen() {
+        updateTitleCamera();
+        Gdx.gl.glClearColor(0.012f, 0.026f, 0.043f, 1f);
+        Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
+
+        // The hangar preview contains only the selected aircraft: no live terrain,
+        // enemies, weapons, radar contacts or flight HUD are rendered on this screen.
+        modelBatch.begin(camera);
+        if (player != null) player.render(modelBatch);
+        modelBatch.end();
+        drawStartScreen();
+    }
+
+    private void updateTitleCamera() {
+        if (player == null) return;
+
+        // A fixed three-quarter showroom angle keeps the preview composed while
+        // the aircraft slowly rotates on its display position.
+        camera.position.set(player.position).add(18f, 7f, 20f);
+        camera.direction.set(player.position).sub(camera.position).nor();
+        camera.up.set(Vector3.Y);
+        cameraRight.set(camera.direction).crs(camera.up).nor();
+        cameraTarget.set(player.position).mulAdd(cameraRight, 7.5f);
+        camera.direction.set(cameraTarget).sub(camera.position).nor();
+        camera.fieldOfView = 45f;
+        camera.near = 0.1f;
+        camera.far = 2500f;
+        camera.viewportWidth = Gdx.graphics.getWidth();
+        camera.viewportHeight = Gdx.graphics.getHeight();
+        camera.update();
+    }
+
     private void drawStartScreen() {
         float width = Gdx.graphics.getWidth();
         float height = Gdx.graphics.getHeight();
-        float panelX = width * 0.075f;
-        float panelY = height * 0.075f;
-        float panelWidth = width * 0.85f;
-        float panelHeight = height * 0.85f;
-        float listTop = height * 0.63f;
+        float panelX = width * 0.625f;
+        float panelY = height * 0.065f;
+        float panelWidth = width * 0.325f;
+        float panelHeight = height * 0.87f;
+        float rowGap = MathUtils.clamp(height * 0.037f, 26f, 40f);
+        float listTop = panelY + panelHeight - 132f;
+        AircraftStats selected = playerAircraftProfiles[playerAircraftIndex];
 
         Gdx.gl.glEnable(GL20.GL_BLEND);
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
         shapes.setProjectionMatrix(cameraProjection(width, height));
         shapes.begin(ShapeRenderer.ShapeType.Filled);
-        shapes.setColor(new Color(0.015f, 0.045f, 0.075f, 0.90f));
+
+        // Opaque selector panel, not a translucent overlay over the flight world.
+        shapes.setColor(new Color(0.012f, 0.031f, 0.050f, 0.985f));
         shapes.rect(panelX, panelY, panelWidth, panelHeight);
-        shapes.setColor(new Color(0.12f, 0.62f, 0.73f, 0.90f));
-        shapes.rect(panelX, panelY + panelHeight - 5f, panelWidth, 5f);
+        shapes.setColor(new Color(0.10f, 0.57f, 0.68f, 1f));
+        shapes.rect(panelX, panelY + panelHeight - 4f, panelWidth, 4f);
+        shapes.rect(panelX - 2f, panelY, 2f, panelHeight);
+
+        // Selected aircraft highlight and mobility meter.
         for (int i = 0; i < playerAircraftModels.length; i++) {
             if (i == playerAircraftIndex) {
-                float rowY = listTop - i * 31f;
-                shapes.setColor(new Color(0.10f, 0.31f, 0.38f, 0.92f));
-                shapes.rect(width * 0.12f, rowY - 21f, width * 0.76f, 26f);
+                float rowY = listTop - i * rowGap;
+                shapes.setColor(new Color(0.055f, 0.19f, 0.24f, 1f));
+                shapes.rect(panelX + 17f, rowY - 9f, panelWidth - 34f, rowGap - 2f);
+                shapes.setColor(new Color(0.18f, 0.82f, 0.91f, 1f));
+                shapes.rect(panelX + 17f, rowY - 9f, 3f, rowGap - 2f);
             }
         }
+
+        shapes.setColor(new Color(0.09f, 0.20f, 0.25f, 1f));
+        shapes.rect(panelX + 24f, panelY + 91f, panelWidth - 48f, 6f);
+        shapes.setColor(new Color(0.19f, 0.78f, 0.87f, 1f));
+        shapes.rect(panelX + 24f, panelY + 91f,
+            (panelWidth - 48f) * MathUtils.clamp(selected.mobility / 1.08f, 0f, 1f), 6f);
         shapes.end();
         Gdx.gl.glDisable(GL20.GL_BLEND);
 
+        // Minimal hangar guide marks keep the preview area intentional without
+        // painting a world or scenery layer behind the title screen.
+        shapes.begin(ShapeRenderer.ShapeType.Line);
+        shapes.setColor(new Color(0.12f, 0.31f, 0.38f, 0.55f));
+        shapes.line(width * 0.055f, height * 0.23f, width * 0.57f, height * 0.23f);
+        shapes.line(width * 0.055f, height * 0.23f, width * 0.11f, height * 0.17f);
+        shapes.line(width * 0.57f, height * 0.23f, width * 0.52f, height * 0.17f);
+        shapes.end();
+
         spriteBatch.setProjectionMatrix(cameraProjection(width, height));
         spriteBatch.begin();
-        font.getData().setScale(2.45f);
-        font.setColor(Color.WHITE);
-        font.draw(spriteBatch, "CRIMSON SKIES", width * 0.12f, height * 0.84f);
-        font.getData().setScale(1.05f);
-        font.setColor(new Color(0.45f, 0.88f, 0.96f, 1f));
-        font.draw(spriteBatch, "FLIGHT COMBAT  /  CAREER HANGAR", width * 0.12f, height * 0.775f);
-        font.setColor(new Color(0.92f, 0.94f, 0.96f, 1f));
-        font.draw(spriteBatch, "CAREER KILLS  " + totalKills, width * 0.12f, height * 0.715f);
 
-        for (int i = 0; i < playerAircraftModels.length; i++) {
-            float rowY = listTop - i * 31f;
-            String planeName = playerAircraftProfiles[i].name;
-            String state = isPlaneUnlocked(i)
-                ? (i == playerAircraftIndex ? "SELECTED" : "UNLOCKED")
-                : "LOCKED  /  " + PLANE_UNLOCK_KILLS[i] + " KILLS";
-            font.setColor(!isPlaneUnlocked(i) ? new Color(0.48f, 0.57f, 0.62f, 1f)
-                : (i == playerAircraftIndex ? new Color(1f, 0.86f, 0.42f, 1f)
-                : new Color(0.73f, 0.88f, 0.91f, 1f)));
-            font.draw(spriteBatch, (i + 1) + "  " + planeName, width * 0.14f, rowY);
-            font.draw(spriteBatch, state, width * 0.55f, rowY);
-        }
-
-        font.setColor(new Color(0.42f, 0.88f, 0.96f, 1f));
-        font.draw(spriteBatch, "SELECTED  " + playerAircraftProfiles[playerAircraftIndex].name
-            + "   /   MOBILITY  " + String.format(java.util.Locale.ROOT, "%.2f",
-                playerAircraftProfiles[playerAircraftIndex].mobility),
-            width * 0.12f, height * 0.235f);
+        font.getData().setScale(2.55f);
         font.setColor(Color.WHITE);
-        font.draw(spriteBatch, "LEFT / RIGHT  SELECT AIRCRAFT     1-8  QUICK SELECT     ENTER  START FLIGHT",
-            width * 0.12f, height * 0.17f);
-        font.setColor(new Color(0.69f, 0.77f, 0.82f, 1f));
-        font.draw(spriteBatch, "Earn kills to unlock faster, more manoeuvrable fighters. Career progress saves automatically.",
-            width * 0.12f, height * 0.125f);
+        font.draw(spriteBatch, "CRIMSON SKIES", width * 0.065f, height * 0.875f);
+
+        font.getData().setScale(1.08f);
+        font.setColor(new Color(0.42f, 0.85f, 0.93f, 1f));
+        font.draw(spriteBatch, "FLIGHT COMBAT  /  TACTICAL AIRCRAFT TEST", width * 0.068f, height * 0.815f);
+
+        font.setColor(new Color(0.82f, 0.88f, 0.91f, 1f));
+        font.draw(spriteBatch, "DEVELOPMENT BUILD  /  FULL FLEET ACCESS", width * 0.068f, height * 0.765f);
+        font.setColor(new Color(0.58f, 0.70f, 0.76f, 1f));
+        font.draw(spriteBatch, "CAREER KILLS  " + totalKills + "     /     TEST SORTIES UNRESTRICTED",
+            width * 0.068f, height * 0.725f);
+
+        font.setColor(new Color(0.75f, 0.84f, 0.88f, 1f));
+        font.draw(spriteBatch, "AIRCRAFT DISPLAY", width * 0.068f, height * 0.285f);
+        font.setColor(new Color(0.42f, 0.85f, 0.93f, 1f));
+        font.draw(spriteBatch, selected.name + "  /  MOBILITY "
+            + String.format(java.util.Locale.ROOT, "%.2f", selected.mobility),
+            width * 0.068f, height * 0.245f);
+
+        font.getData().setScale(1.25f);
+        font.setColor(Color.WHITE);
+        font.draw(spriteBatch, "ENTER  /  SPACE     START FLIGHT", width * 0.068f, height * 0.145f);
+        font.getData().setScale(0.98f);
+        font.setColor(new Color(0.63f, 0.76f, 0.81f, 1f));
+        font.draw(spriteBatch, "LEFT / RIGHT OR 1-8  SELECT AIRCRAFT", width * 0.068f, height * 0.105f);
         if (!menuMessage.isEmpty()) {
             font.setColor(new Color(1f, 0.55f, 0.35f, 1f));
-            font.draw(spriteBatch, menuMessage, width * 0.12f, height * 0.09f);
+            font.draw(spriteBatch, menuMessage, width * 0.068f, height * 0.065f);
         }
+
+        font.getData().setScale(1.13f);
+        font.setColor(new Color(0.78f, 0.87f, 0.90f, 1f));
+        font.draw(spriteBatch, "SELECT AIRCRAFT", panelX + 24f, panelY + panelHeight - 52f);
+        font.getData().setScale(0.88f);
+        font.setColor(new Color(0.43f, 0.64f, 0.71f, 1f));
+        font.draw(spriteBatch, "DEVELOPMENT  /  ALL 8 UNLOCKED",
+            panelX + 24f, panelY + panelHeight - 82f);
+
+        font.getData().setScale(1.02f);
+        for (int i = 0; i < playerAircraftModels.length; i++) {
+            float rowY = listTop - i * rowGap;
+            boolean selectedRow = i == playerAircraftIndex;
+            font.setColor(selectedRow ? new Color(1f, 0.88f, 0.48f, 1f)
+                : new Color(0.77f, 0.87f, 0.90f, 1f));
+            font.draw(spriteBatch, (i + 1) + "   " + playerAircraftProfiles[i].name,
+                panelX + 31f, rowY + 2f);
+            font.setColor(selectedRow ? new Color(0.34f, 0.91f, 0.95f, 1f)
+                : new Color(0.43f, 0.68f, 0.74f, 1f));
+            font.draw(spriteBatch, selectedRow ? "SELECTED" : "READY",
+                panelX + panelWidth - 107f, rowY + 2f);
+        }
+
+        font.setColor(new Color(0.43f, 0.83f, 0.90f, 1f));
+        font.draw(spriteBatch, "SELECTED  " + selected.name, panelX + 24f, panelY + 145f);
+        font.setColor(new Color(0.72f, 0.82f, 0.86f, 1f));
+        font.draw(spriteBatch, "MOBILITY  "
+            + String.format(java.util.Locale.ROOT, "%.2f", selected.mobility)
+            + "  /  1.08 MAX", panelX + 24f, panelY + 117f);
         spriteBatch.end();
         font.getData().setScale(1.05f);
     }
@@ -624,6 +705,12 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         if (started) update(delta);
         else updateStartScreen(delta);
 
+        if (!started) {
+            renderTitleScreen();
+            return;
+        }
+
+        Gdx.gl.glClearColor(0.43f, 0.59f, 0.69f, 1f);
         updateCamera(delta);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
 
@@ -691,7 +778,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
             started = false;
             menuMessage = "";
-            cameraInitialized = false;
+            startSandbox();
             return;
         }
         if (playerCrashed) {
@@ -1923,19 +2010,19 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         if (damageMarkModel != null) damageMarkModel.dispose();
     }
 
-    /** AC04-style aircraft traits, kept as lightweight multipliers for the shared flight model. */
+    /** AC04-style aircraft traits. Development mobility is capped at 1.08; F-22 is the top-mobility airframe. */
     private static final class AircraftStats {
-        static final AircraftStats F16 = new AircraftStats("F-16", 1.00f, 1.00f, 0.95f, 1.08f, 0.98f, 1.00f);
-        static final AircraftStats RAFALE = new AircraftStats("RAFALE", 1.02f, 1.08f, 1.00f, 1.07f, 1.02f, 1.00f);
-        static final AircraftStats GRIPEN = new AircraftStats("GRIPEN", 0.98f, 1.00f, 0.92f, 1.13f, 0.94f, 0.90f);
-        static final AircraftStats SU27 = new AircraftStats("SU-27", 1.08f, 1.10f, 0.98f, 0.98f, 1.10f, 1.12f);
-        static final AircraftStats F14 = new AircraftStats("F-14", 1.08f, 1.08f, 0.90f, 0.90f, 1.03f, 1.08f);
+        static final AircraftStats F16 = new AircraftStats("F-16", 1.00f, 1.00f, 0.95f, 1.00f, 0.98f, 1.00f);
+        static final AircraftStats RAFALE = new AircraftStats("RAFALE", 1.02f, 1.08f, 1.00f, 1.01f, 1.02f, 1.00f);
+        static final AircraftStats GRIPEN = new AircraftStats("GRIPEN", 0.98f, 1.00f, 0.92f, 0.99f, 0.94f, 0.90f);
+        static final AircraftStats SU27 = new AircraftStats("SU-27", 1.08f, 1.10f, 0.98f, 0.97f, 1.10f, 1.12f);
+        static final AircraftStats F14 = new AircraftStats("F-14", 1.08f, 1.08f, 0.90f, 0.88f, 1.03f, 1.08f);
         static final AircraftStats F15 = new AircraftStats("F-15", 1.08f, 1.10f, 1.05f, 0.98f, 1.00f, 1.05f);
-        static final AircraftStats F22 = new AircraftStats("F-22", 1.12f, 1.16f, 1.00f, 1.16f, 1.14f, 1.08f);
-        static final AircraftStats F35 = new AircraftStats("F-35", 1.02f, 1.10f, 1.14f, 1.04f, 1.12f, 1.15f);
-        static final AircraftStats FA18 = new AircraftStats("F/A-18", 0.98f, 1.04f, 1.08f, 1.07f, 1.05f, 1.03f);
-        static final AircraftStats MIG29 = new AircraftStats("MiG-29", 1.06f, 1.08f, 0.86f, 1.13f, 0.91f, 0.94f);
-        static final AircraftStats TYPHOON = new AircraftStats("TYPHOON", 1.05f, 1.14f, 1.05f, 1.12f, 1.08f, 1.00f);
+        static final AircraftStats F22 = new AircraftStats("F-22", 1.12f, 1.16f, 1.00f, 1.08f, 1.14f, 1.08f);
+        static final AircraftStats F35 = new AircraftStats("F-35", 1.02f, 1.10f, 1.14f, 0.94f, 1.12f, 1.15f);
+        static final AircraftStats FA18 = new AircraftStats("F/A-18", 0.98f, 1.04f, 1.08f, 0.99f, 1.05f, 1.03f);
+        static final AircraftStats MIG29 = new AircraftStats("MiG-29", 1.06f, 1.08f, 0.86f, 1.03f, 0.91f, 0.94f);
+        static final AircraftStats TYPHOON = new AircraftStats("TYPHOON", 1.05f, 1.14f, 1.05f, 1.05f, 1.08f, 1.00f);
 
         final String name;
         final float speed, airToAir, airToGround, mobility, stability, defense;
