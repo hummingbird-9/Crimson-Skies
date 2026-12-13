@@ -463,8 +463,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         speed = playerVelocity.len();
         float forwardSpeed = playerVelocity.dot(forward);
         // Lower cruise speed; full afterburner can still reach the transonic region.
+        float commandedSpeed = throttle * 3.15f * player.stats.speed;
         playerVelocity.mulAdd(forward,
-            MathUtils.clamp((throttle * 3.35f * player.stats.speed - forwardSpeed) * 0.68f, -28f, 36f) * delta);
+            MathUtils.clamp((commandedSpeed - forwardSpeed) * 0.55f, -22f, 22f) * delta);
         airVelocity.set(playerVelocity).sub(wind);
         float airspeed = airVelocity.len();
 
@@ -472,6 +473,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         // evaluate relative airflow in body axes, then apply lift and drag.
         player.getOrientation(aircraftRotation);
         right.set(Vector3.X).rot(aircraftRotation).nor();
+        aircraftUp.set(Vector3.Y).rot(aircraftRotation).nor();
+        float bankAngle = MathUtils.atan2(-right.y, aircraftUp.y);
+        float bankCosine = Math.max(0.35f, Math.abs(MathUtils.cos(bankAngle)));
+        float coordinatedTurnBias = (1f / bankCosine - 1f) * 0.08f;
         inverseAircraftRotation.set(aircraftRotation).inv();
         localAir.set(airVelocity).rot(inverseAircraftRotation);
         velocityBeforePhysics.set(playerVelocity);
@@ -479,15 +484,15 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         float angleOfAttack = MathUtils.atan2(-localAir.y, Math.max(1f, forwardAir));
         float elevonLift = (player.leftElevonDeflection + player.rightElevonDeflection)
             * 0.5f * MathUtils.degreesToRadians * 0.65f;
-        float effectiveAngleOfAttack = angleOfAttack + elevonLift;
+        float effectiveAngleOfAttack = angleOfAttack + elevonLift + coordinatedTurnBias;
 
         // A little positive lift at neutral stick keeps the aircraft flying
         // level at cruise. The higher CL limit allows firm arcade pull-ups.
-        float liftCoefficient = MathUtils.clamp((effectiveAngleOfAttack + 0.13f) * 3.4f, -1.45f, 1.60f);
+        float liftCoefficient = MathUtils.clamp((effectiveAngleOfAttack + 0.10f) * 3.6f, -1.50f, 1.85f);
 
         // Accelerated stall: the required stall speed rises with aerodynamic
         // load factor, but ordinary banks no longer trigger an instant stall.
-        float estimatedLiftG = Math.abs(liftCoefficient) * airspeed * airspeed * 0.00042f / 9.81f;
+        float estimatedLiftG = Math.abs(liftCoefficient) * airspeed * airspeed * 0.00055f / 9.81f;
         float acceleratedStallSpeed = 75f * (float)Math.sqrt(Math.max(1f, estimatedLiftG))
             / player.stats.stability;
         float lowSpeedStall = MathUtils.clamp((acceleratedStallSpeed - airspeed) / 11f, 0f, 1f);
@@ -503,10 +508,12 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         airflowDirection.set(airVelocity).nor();
         liftDirection.mulAdd(airflowDirection, -liftDirection.dot(airflowDirection));
         if (liftDirection.len2() > 0.0001f) liftDirection.nor();
-        playerVelocity.mulAdd(liftDirection, airspeed * airspeed * 0.00042f * liftCoefficient * delta);
+        playerVelocity.mulAdd(liftDirection, airspeed * airspeed * 0.00055f * liftCoefficient * delta);
 
-        float drag = 0.00018f * airspeed * airspeed
-            + 0.000025f * airspeed * airspeed * liftCoefficient * liftCoefficient;
+        // Lower parasite drag preserves energy in a sustained turn; induced
+        // drag still rises with lift coefficient, so hard pulls cost speed.
+        float drag = 0.00004f * airspeed * airspeed
+            + 0.000045f * airspeed * airspeed * liftCoefficient * liftCoefficient;
         playerVelocity.mulAdd(airVelocity, -drag / Math.max(1f, airspeed) * delta);
         playerVelocity.y -= 9.8f * delta;
         // Vertical-tail stability damps sideslip relative to the air mass.
@@ -897,8 +904,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             enemy.inverseOrientationMatrix.set(enemy.orientationMatrix).inv();
             enemy.forward.set(0f, 0f, -1f).rot(enemy.orientationMatrix).nor();
             float forwardSpeed = enemy.velocity.dot(enemy.forward);
+            float commandedSpeed = 72f * 3.15f * aircraft.stats.speed;
             enemy.velocity.mulAdd(enemy.forward,
-                MathUtils.clamp((75f * 3.35f * aircraft.stats.speed - forwardSpeed) * 0.68f, -28f, 36f) * delta);
+                MathUtils.clamp((commandedSpeed - forwardSpeed) * 0.55f, -22f, 22f) * delta);
 
             enemy.airVelocity.set(enemy.velocity).sub(wind);
             float airspeed = enemy.airVelocity.len();
@@ -910,8 +918,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             float bankLiftBias = (1f / Math.max(0.42f,
                 MathUtils.cos(commandedBank * MathUtils.degreesToRadians)) - 1f) * 0.10f;
             float effectiveAngleOfAttack = angleOfAttack + bankLiftBias;
-            float liftCoefficient = MathUtils.clamp((effectiveAngleOfAttack + 0.105f) * 3.4f, -1.35f, 1.55f);
-            float estimatedLiftG = Math.abs(liftCoefficient) * airspeed * airspeed * 0.00042f / 9.81f;
+            float liftCoefficient = MathUtils.clamp((effectiveAngleOfAttack + 0.10f) * 3.6f, -1.45f, 1.80f);
+            float estimatedLiftG = Math.abs(liftCoefficient) * airspeed * airspeed * 0.00055f / 9.81f;
             float acceleratedStallSpeed = 75f * (float)Math.sqrt(Math.max(1f, estimatedLiftG))
                 / aircraft.stats.stability;
             float lowSpeedStall = MathUtils.clamp((acceleratedStallSpeed - airspeed) / 11f, 0f, 1f);
@@ -927,10 +935,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 -enemy.liftDirection.dot(enemy.airflowDirection));
             if (enemy.liftDirection.len2() > 0.0001f) enemy.liftDirection.nor();
             enemy.velocity.mulAdd(enemy.liftDirection,
-                airspeed * airspeed * 0.00042f * liftCoefficient * delta);
+                airspeed * airspeed * 0.00055f * liftCoefficient * delta);
 
-            float drag = 0.00018f * airspeed * airspeed
-                + 0.000025f * airspeed * airspeed * liftCoefficient * liftCoefficient;
+            float drag = 0.00004f * airspeed * airspeed
+                + 0.000045f * airspeed * airspeed * liftCoefficient * liftCoefficient;
             enemy.velocity.mulAdd(enemy.airVelocity,
                 -drag / Math.max(1f, airspeed) * delta);
             enemy.velocity.y -= 9.81f * delta;
