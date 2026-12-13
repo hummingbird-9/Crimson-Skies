@@ -3,6 +3,7 @@ package com.hummingbird.crimsonskies;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
+import com.badlogic.gdx.Preferences;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
@@ -43,8 +44,10 @@ import net.mgsx.gltf.scene3d.utils.MaterialConverter;
 public final class CrimsonSkiesGame extends ApplicationAdapter {
     private static final float PLAYER_MAX_HEALTH = 100f;
     private static final int STARTING_MISSILES = 6;
-    private static final float MISSILE_LOCK_RANGE = 320f;
-    private static final float MISSILE_LOCK_DOT = 0.91f;
+    private static final float MISSILE_LOCK_RANGE = 1050f;
+    private static final float MISSILE_LOCK_DOT = 0.88f;
+    private static final float ENEMY_DETECTION_RANGE = 2200f;
+    private static final int[] PLANE_UNLOCK_KILLS = {0, 3, 7, 32, 24, 10, 14, 18};
     private static final float MISSILE_LOCK_SECONDS = 0.72f;
     private static final float SPEED_OF_SOUND = 343f;
     private static final float MISSILE_SPEED = 470f;
@@ -109,6 +112,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private ShapeRenderer shapes;
     private BitmapFont font;
     private Environment environment;
+    private Preferences progress;
 
     private SceneAsset playerAircraftAsset;
     private SceneAsset rafaleAircraftAsset;
@@ -155,7 +159,11 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private int missiles = STARTING_MISSILES;
     private int destroyed;
     private int score;
-    private int radarScaleIndex = 1;
+    private int totalKills;
+    private boolean started;
+    private float menuClock;
+    private String menuMessage = "";
+    private int radarScaleIndex = 2;
     private Enemy selectedTarget;
     private Enemy missileLockTarget;
     private float missileLockTimer;
@@ -192,6 +200,12 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         buildModels();
         loadAircraftModels();
         terrainWorld = new TerrainWorld();
+        progress = Gdx.app.getPreferences("CrimsonSkiesCareer");
+        totalKills = Math.max(0, progress.getInteger("totalKills", 0));
+        int savedPlane = progress.getInteger("selectedPlane", 0);
+        playerAircraftIndex = savedPlane >= 0 && savedPlane < playerAircraftModels.length
+            && isPlaneUnlocked(savedPlane) ? savedPlane : 0;
+        started = false;
         startSandbox();
     }
 
@@ -275,7 +289,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         Material streakVapor = new Material(
             ColorAttribute.createDiffuse(new Color(0.78f, 0.91f, 1f, 0.34f)),
             new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA, 0.34f));
-        vaporStreakModel = builder.createCylinder(0.16f, 4.2f, 0.16f, 6, streakVapor, attributes);
+        vaporStreakModel = builder.createCylinder(0.13f, 7.8f, 0.13f, 10, streakVapor, attributes);
 
         // Soft procedural textures turn fire and smoke into camera-facing
         // clouds with feathered edges instead of opaque low-poly balls.
@@ -383,7 +397,143 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         return new Material(ColorAttribute.createDiffuse(color));
     }
 
+    private boolean isPlaneUnlocked(int index) {
+        return index >= 0 && index < PLANE_UNLOCK_KILLS.length
+            && totalKills >= PLANE_UNLOCK_KILLS[index];
+    }
+
+    private void saveCareerProgress() {
+        if (progress == null) return;
+        progress.putInteger("totalKills", totalKills);
+        progress.putInteger("selectedPlane", playerAircraftIndex);
+        progress.flush();
+    }
+
+    private void selectMenuPlane(int direction) {
+        for (int step = 1; step <= playerAircraftModels.length; step++) {
+            int candidate = Math.floorMod(playerAircraftIndex + direction * step,
+                playerAircraftModels.length);
+            if (isPlaneUnlocked(candidate)) {
+                playerAircraftIndex = candidate;
+                menuMessage = "";
+                saveCareerProgress();
+                startSandbox();
+                return;
+            }
+        }
+    }
+
+    private void updateStartScreen(float delta) {
+        menuClock += delta;
+        if (player != null) {
+            player.orientation.setFromAxis(Vector3.Y, MathUtils.sin(menuClock * 0.28f) * 12f);
+            player.orientation.mul(attitudeStep.setFromAxis(Vector3.Z,
+                -5f + MathUtils.sin(menuClock * 0.42f) * 2f)).nor();
+        }
+
+        if (Gdx.input.isKeyJustPressed(Input.Keys.LEFT)) selectMenuPlane(-1);
+        else if (Gdx.input.isKeyJustPressed(Input.Keys.RIGHT)) selectMenuPlane(1);
+
+        int requested = -1;
+        if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_1)) requested = 0;
+        else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_2)) requested = 1;
+        else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_3)) requested = 2;
+        else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_4)) requested = 3;
+        else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_5)) requested = 4;
+        else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_6)) requested = 5;
+        else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_7)) requested = 6;
+        else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_8)) requested = 7;
+        if (requested >= 0) {
+            if (isPlaneUnlocked(requested)) {
+                playerAircraftIndex = requested;
+                menuMessage = "";
+                saveCareerProgress();
+                startSandbox();
+            } else {
+                menuMessage = "LOCKED - REQUIRES " + PLANE_UNLOCK_KILLS[requested] + " CAREER KILLS";
+            }
+        }
+
+        if (Gdx.input.isKeyJustPressed(Input.Keys.ENTER)
+            || Gdx.input.isKeyJustPressed(Input.Keys.SPACE)) {
+            started = true;
+            menuMessage = "";
+            startSandbox();
+        }
+    }
+
+    private void drawStartScreen() {
+        float width = Gdx.graphics.getWidth();
+        float height = Gdx.graphics.getHeight();
+        float panelX = width * 0.075f;
+        float panelY = height * 0.075f;
+        float panelWidth = width * 0.85f;
+        float panelHeight = height * 0.85f;
+        float listTop = height * 0.63f;
+
+        Gdx.gl.glEnable(GL20.GL_BLEND);
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        shapes.setProjectionMatrix(cameraProjection(width, height));
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        shapes.setColor(new Color(0.015f, 0.045f, 0.075f, 0.90f));
+        shapes.rect(panelX, panelY, panelWidth, panelHeight);
+        shapes.setColor(new Color(0.12f, 0.62f, 0.73f, 0.90f));
+        shapes.rect(panelX, panelY + panelHeight - 5f, panelWidth, 5f);
+        for (int i = 0; i < playerAircraftModels.length; i++) {
+            if (i == playerAircraftIndex) {
+                float rowY = listTop - i * 31f;
+                shapes.setColor(new Color(0.10f, 0.31f, 0.38f, 0.92f));
+                shapes.rect(width * 0.12f, rowY - 21f, width * 0.76f, 26f);
+            }
+        }
+        shapes.end();
+        Gdx.gl.glDisable(GL20.GL_BLEND);
+
+        spriteBatch.setProjectionMatrix(cameraProjection(width, height));
+        spriteBatch.begin();
+        font.getData().setScale(2.45f);
+        font.setColor(Color.WHITE);
+        font.draw(spriteBatch, "CRIMSON SKIES", width * 0.12f, height * 0.84f);
+        font.getData().setScale(1.05f);
+        font.setColor(new Color(0.45f, 0.88f, 0.96f, 1f));
+        font.draw(spriteBatch, "FLIGHT COMBAT  /  CAREER HANGAR", width * 0.12f, height * 0.775f);
+        font.setColor(new Color(0.92f, 0.94f, 0.96f, 1f));
+        font.draw(spriteBatch, "CAREER KILLS  " + totalKills, width * 0.12f, height * 0.715f);
+
+        for (int i = 0; i < playerAircraftModels.length; i++) {
+            float rowY = listTop - i * 31f;
+            String planeName = playerAircraftProfiles[i].name;
+            String state = isPlaneUnlocked(i)
+                ? (i == playerAircraftIndex ? "SELECTED" : "UNLOCKED")
+                : "LOCKED  /  " + PLANE_UNLOCK_KILLS[i] + " KILLS";
+            font.setColor(!isPlaneUnlocked(i) ? new Color(0.48f, 0.57f, 0.62f, 1f)
+                : (i == playerAircraftIndex ? new Color(1f, 0.86f, 0.42f, 1f)
+                : new Color(0.73f, 0.88f, 0.91f, 1f)));
+            font.draw(spriteBatch, (i + 1) + "  " + planeName, width * 0.14f, rowY);
+            font.draw(spriteBatch, state, width * 0.55f, rowY);
+        }
+
+        font.setColor(new Color(0.42f, 0.88f, 0.96f, 1f));
+        font.draw(spriteBatch, "SELECTED  " + playerAircraftProfiles[playerAircraftIndex].name
+            + "   /   MOBILITY  " + String.format(java.util.Locale.ROOT, "%.2f",
+                playerAircraftProfiles[playerAircraftIndex].mobility),
+            width * 0.12f, height * 0.235f);
+        font.setColor(Color.WHITE);
+        font.draw(spriteBatch, "LEFT / RIGHT  SELECT AIRCRAFT     1-8  QUICK SELECT     ENTER  START FLIGHT",
+            width * 0.12f, height * 0.17f);
+        font.setColor(new Color(0.69f, 0.77f, 0.82f, 1f));
+        font.draw(spriteBatch, "Earn kills to unlock faster, more manoeuvrable fighters. Career progress saves automatically.",
+            width * 0.12f, height * 0.125f);
+        if (!menuMessage.isEmpty()) {
+            font.setColor(new Color(1f, 0.55f, 0.35f, 1f));
+            font.draw(spriteBatch, menuMessage, width * 0.12f, height * 0.09f);
+        }
+        spriteBatch.end();
+        font.getData().setScale(1.05f);
+    }
+
     private void startSandbox() {
+        if (!isPlaneUnlocked(playerAircraftIndex)) playerAircraftIndex = 0;
         enemies.clear();
         projectiles.clear();
         vaporParticles.clear();
@@ -393,7 +543,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         currentMach = 0f;
         vaporSpawnAccumulator = 0f;
         float startingAltitude = Math.max(560f, TerrainWorld.surfaceHeightAt(0f, 0f) + 330f);
-        player = new Aircraft(false, new Vector3(0f, startingAltitude, 0f), playerAircraftModels[playerAircraftIndex], 0.48f,
+        player = new Aircraft(false, new Vector3(0f, startingAltitude, 0f), playerAircraftModels[playerAircraftIndex], 0.54f,
             playerAircraftProfiles[playerAircraftIndex]);
         playerMaxHealth = PLAYER_MAX_HEALTH;
         playerHealth = playerMaxHealth;
@@ -424,16 +574,16 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         rollRate = 0f;
         gLoad = 1f;
 
-        addEnemy(-34f, startingAltitude + 8f, -105f);
-        addEnemy(42f, startingAltitude - 12f, -155f);
-        addEnemy(5f, startingAltitude + 28f, -245f);
+        addEnemy(-150f, startingAltitude + 22f, -620f);
+        addEnemy(165f, startingAltitude - 18f, -790f);
+        addEnemy(18f, startingAltitude + 42f, -940f);
     }
 
     private void addEnemy(float x, float y, float z) {
         int slot = enemySerial % enemyAircraftModels.length;
         float spawnY = Math.min(WORLD_CEILING - 25f, Math.max(y, TerrainWorld.heightAt(x, z) + 52f));
         Enemy enemy = new Enemy(new Aircraft(true, new Vector3(x, spawnY, z),
-            enemyAircraftModels[slot], 0.48f, enemyAircraftProfiles[slot]), enemySerial++);
+            enemyAircraftModels[slot], 0.58f, enemyAircraftProfiles[slot]), enemySerial++);
         enemy.initialize(player.position);
         enemies.add(enemy);
         if (selectedTarget == null) selectedTarget = enemy;
@@ -442,7 +592,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     @Override
     public void render() {
         float delta = Math.min(Gdx.graphics.getDeltaTime(), 1f / 30f);
-        update(delta);
+        if (started) update(delta);
+        else updateStartScreen(delta);
 
         updateCamera(delta);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
@@ -497,7 +648,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         }
         modelBatch.end();
 
-        drawHud();
+        if (started) drawHud();
+        else drawStartScreen();
     }
 
     private void update(float delta) {
@@ -507,6 +659,12 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             1.4f * MathUtils.cos(missionTime * 0.13f));
         gunCooldown -= delta;
         weaponMessageTimer = Math.max(0f, weaponMessageTimer - delta);
+        if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
+            started = false;
+            menuMessage = "";
+            cameraInitialized = false;
+            return;
+        }
         if (playerCrashed) {
             updateVaporEffects(delta);
             updateExplosions(delta);
@@ -522,8 +680,14 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_7)) requestedAircraft = 6;
         else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_8)) requestedAircraft = 7;
         if (requestedAircraft >= 0) {
-            playerAircraftIndex = requestedAircraft;
-            startSandbox();
+            if (isPlaneUnlocked(requestedAircraft)) {
+                playerAircraftIndex = requestedAircraft;
+                saveCareerProgress();
+                startSandbox();
+            } else {
+                showWeaponMessage("AIRCRAFT LOCKED  /  NEED "
+                    + PLANE_UNLOCK_KILLS[requestedAircraft] + " CAREER KILLS");
+            }
             return;
         }
 
@@ -552,12 +716,12 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         float controlAirspeed = airVelocity.len();
         // Keep useful control authority at low speed while stall penalties are
         // temporarily disabled for arcade flight tuning.
-        float authority = MathUtils.clamp(0.52f + controlAirspeed / 220f, 0.52f, 1.22f)
-            * player.stats.mobility;
-        float controlResponse = 1f - (float)Math.exp(-10.5f * delta);
-        pitchRate = MathUtils.lerp(pitchRate, pitchInput * 64f * authority, controlResponse);
-        rollRate = MathUtils.lerp(rollRate, rollInput * 108f * authority, controlResponse);
-        yawRate = MathUtils.lerp(yawRate, yawInput * 13f * authority, controlResponse);
+        float authority = MathUtils.clamp(0.56f + controlAirspeed / 205f, 0.56f, 1.30f)
+            * player.stats.mobility * 1.12f;
+        float controlResponse = 1f - (float)Math.exp(-12.5f * delta);
+        pitchRate = MathUtils.lerp(pitchRate, pitchInput * 76f * authority, controlResponse);
+        rollRate = MathUtils.lerp(rollRate, rollInput * 132f * authority, controlResponse);
+        yawRate = MathUtils.lerp(yawRate, yawInput * 16f * authority, controlResponse);
         // Body-axis integration stays stable through inverted and vertical flight.
         player.orientation.mul(attitudeStep.setFromAxis(Vector3.X, pitchRate * delta));
         player.orientation.mul(attitudeStep.setFromAxis(Vector3.Z, -rollRate * delta));
@@ -566,8 +730,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
         // The F-16 exposes separate wing-control and stabilator-control meshes.
         // Animate them with a little actuator lag rather than proxy geometry.
-        float pitchElevon = pitchInput * 30f;
-        float rollElevon = rollInput * 15f;
+        float pitchElevon = pitchInput * 36f;
+        float rollElevon = rollInput * 19f;
         player.leftElevonDeflection = MathUtils.lerp(player.leftElevonDeflection, pitchElevon + rollElevon, Math.min(1f, delta * 14f));
         player.rightElevonDeflection = MathUtils.lerp(player.rightElevonDeflection, pitchElevon - rollElevon, Math.min(1f, delta * 14f));
         player.animateControlSurfaces(player.leftElevonDeflection + rollElevon * 0.35f,
@@ -633,7 +797,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         float terrainClearance = player.position.y
             - TerrainWorld.surfaceHeightAt(player.position.x, player.position.z);
         float pullUpAssist = pitchInput > 0f
-            ? MathUtils.clamp((240f - terrainClearance) / 240f, 0f, 1f) * 0.62f
+            ? MathUtils.clamp((260f - terrainClearance) / 260f, 0f, 1f) * 0.72f
             : 0f;
         // Automatic trim supplies approximately one G of level-flight lift at
         // the current airspeed, so slowing the whole game does not make the
@@ -863,9 +1027,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             float fade = MathUtils.clamp(particle.life / particle.maxLife, 0f, 1f);
             BlendingAttribute blend = (BlendingAttribute) particle.instance.materials.get(0)
                 .get(BlendingAttribute.Type);
-            if (blend != null) blend.opacity = 0.46f * fade;
+            if (blend != null) blend.opacity = 0.52f * fade;
             particle.instance.transform.idt().translate(particle.position)
-                .rotate(particle.orientation).scale(1.2f, 0.30f + 0.85f * fade, 1.2f);
+                .rotate(particle.orientation).scale(1.05f, 0.30f + 0.95f * fade, 1.05f);
         }
 
         if (playerCrashed) return;
@@ -881,16 +1045,21 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
         player.getOrientation(aircraftRotation);
         vaporDirection.set(airVelocity).nor();
-        vaporSpawnAccumulator += delta * (10f + 24f * condensation);
+        vaporSpawnAccumulator += delta * (15f + 30f * condensation);
         while (vaporSpawnAccumulator >= 1f) {
             vaporSpawnAccumulator -= 1f;
             for (int side = -1; side <= 1; side += 2) {
-                vaporSpawnOffset.set(side * 4.1f, 0.05f, 1.2f).rot(aircraftRotation);
-                Vector3 spawn = new Vector3(player.position).add(vaporSpawnOffset);
-                Vector3 drift = new Vector3(wind).scl(0.045f);
-                vaporParticles.add(new VaporParticle(spawn, vaporDirection, drift));
+                for (int section = 0; section < 2; section++) {
+                    float span = section == 0 ? 4.1f : 3.35f;
+                    float aft = section == 0 ? 1.2f : 0.05f;
+                    vaporSpawnOffset.set(side * span, 0.05f, aft).rot(aircraftRotation);
+                    Vector3 spawn = new Vector3(player.position).add(vaporSpawnOffset);
+                    Vector3 drift = new Vector3(wind).scl(0.06f)
+                        .mulAdd(vaporDirection, -4.5f - section * 1.2f);
+                    vaporParticles.add(new VaporParticle(spawn, vaporDirection, drift));
+                }
             }
-            while (vaporParticles.size() > 112) vaporParticles.remove(0);
+            while (vaporParticles.size() > 180) vaporParticles.remove(0);
         }
     }
 
@@ -898,9 +1067,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         player.getOrientation(aircraftRotation);
         player.getForward(forward);
         right.set(Vector3.X).rot(aircraftRotation).nor();
-        float distance = MathUtils.random(180f, 260f);
-        float lateral = MathUtils.random(-135f, 135f);
-        float altitude = MathUtils.random(-22f, 42f);
+        float distance = MathUtils.random(650f, 1050f);
+        float lateral = MathUtils.random(-240f, 240f);
+        float altitude = MathUtils.random(-65f, 75f);
         desired.set(player.position).mulAdd(forward, distance).mulAdd(right, lateral);
         desired.y = Math.min(WORLD_CEILING - 25f,
             Math.max(player.position.y + altitude, TerrainWorld.heightAt(desired.x, desired.z) + 52f));
@@ -1140,7 +1309,11 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 enemy.velocity.y = Math.min(0f, enemy.velocity.y);
             }
             enemy.velocity.limit(175f * aircraft.stats.speed);
-            if (aircraft.position.dst2(player.position) > 650f * 650f) enemy.health = 0f;
+            if (aircraft.position.dst2(player.position) > ENEMY_DETECTION_RANGE * ENEMY_DETECTION_RANGE) {
+                enemy.active = false;
+                enemy.respawnTimer = 0.8f;
+                continue;
+            }
 
             enemy.fireTimer -= delta;
             enemy.shotDirection.set(player.position).mulAdd(playerVelocity, 0.38f)
@@ -1239,6 +1412,14 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 enemy.active = false;
                 enemy.respawnTimer = 2.0f;
                 destroyed++;
+                totalKills++;
+                saveCareerProgress();
+                for (int i = 1; i < PLANE_UNLOCK_KILLS.length; i++) {
+                    if (totalKills == PLANE_UNLOCK_KILLS[i]) {
+                        showWeaponMessage("NEW AIRCRAFT UNLOCKED  /  "
+                            + playerAircraftProfiles[i].name.toUpperCase(java.util.Locale.ROOT));
+                    }
+                }
                 score += 150;
             }
         }
@@ -1336,8 +1517,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         boolean locked = findLockTarget() != null;
         String targetName = target == null ? "NONE" : target.aircraft.stats.name;
         String cameraName = cameraMode == 0 ? "CHASE" : (cameraMode == 1 ? "COCKPIT" : "HUD");
-        float radarRange = radarScaleIndex == 0 ? 260f : (radarScaleIndex == 1 ? 520f : 1040f);
-        String radarRangeLabel = radarScaleIndex == 0 ? "0.3" : (radarScaleIndex == 1 ? "0.5" : "1.0");
+        float radarRange = radarScaleIndex == 0 ? 700f : (radarScaleIndex == 1 ? 1400f : 2800f);
+        String radarRangeLabel = radarScaleIndex == 0 ? "0.7" : (radarScaleIndex == 1 ? "1.4" : "2.8");
 
         spriteBatch.setProjectionMatrix(cameraProjection(width, height));
         spriteBatch.begin();
@@ -1345,7 +1526,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         font.draw(spriteBatch, "CRIMSON SKIES  /  " + player.stats.name + "  /  FREE FLIGHT TEST AREA", 22f, height - 24f);
         font.setColor(new Color(0.65f, 0.86f, 0.96f, 1f));
         font.draw(spriteBatch, "SCORE  " + score + "      HOSTILES  " + activeEnemyCount()
-            + "      DESTROYED  " + destroyed, 22f, height - 49f);
+            + "      DESTROYED  " + destroyed + "      CAREER KILLS  " + totalKills,
+            22f, height - 49f);
         font.draw(spriteBatch, "HDG  " + String.format(java.util.Locale.ROOT, "%03.0f", headingDegrees)
             + "    SPD  " + (int)(speed * 3.6f) + " KM/H    M " + String.format(java.util.Locale.ROOT, "%.2f", currentMach)
             + "    AGL  " + (int)altitudeAgl + " M"
@@ -1402,7 +1584,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         shapes.setColor(new Color(0.08f, 0.12f, 0.16f, 0.82f));
         shapes.rect(width - 350f, height - 69f, 180f, 7f);
         shapes.setColor(new Color(0.95f, 0.72f, 0.28f, 1f));
-        shapes.rect(width - 350f, height - 69f, 180f * (throttle / 112f), 7f);
+        shapes.rect(width - 350f, height - 69f, 180f * (throttle / 80f), 7f);
         float targetFill = targetDistance < 0f ? 0f : MathUtils.clamp(1f - targetDistance / MISSILE_LOCK_RANGE, 0f, 1f);
         shapes.setColor(new Color(0.08f, 0.12f, 0.16f, 0.82f));
         shapes.rect(width * 0.5f - 90f, 28f, 180f, 5f);
@@ -1703,7 +1885,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             position = new Vector3(spawn);
             drift = new Vector3(driftVelocity);
             orientation.setFromCross(Vector3.Y, direction);
-            maxLife = 1.05f + MathUtils.random(0.18f);
+            maxLife = 1.45f + MathUtils.random(0.38f);
             life = maxLife;
             instance = new ModelInstance(vaporStreakModel);
             instance.transform.idt().translate(position).rotate(orientation);

@@ -28,7 +28,7 @@ dependencies {
 
 application {
     mainClass.set("com.hummingbird.crimsonskies.desktop.DesktopLauncher")
-    applicationDefaultJvmArgs = listOf("--enable-native-access=ALL-UNNAMED")
+    applicationDefaultJvmArgs = listOf("--enable-native-access=ALL-UNNAMED", "-Xmx4G")
 }
 
 tasks.named<JavaExec>("run") {

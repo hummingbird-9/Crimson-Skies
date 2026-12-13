@@ -8,7 +8,7 @@ The project shares one Java game core between a desktop LWJGL3 launcher and brow
 
 The game currently boots directly into an endless free-flight sandbox so flight handling and combat can be tuned without mission completion interrupting testing.
 
-- Eight selectable player aircraft: F-16, F-14, F-15, F-22, F-35, F/A-18, MiG-29 and Eurofighter Typhoon. Each uses its own speed, air-to-air, air-to-ground, mobility, stability and defense profile.
+- Eight player aircraft: the F-16 is available immediately; F-14, F-15, F/A-18, MiG-29, Typhoon, F-35 and F-22 unlock at progressively higher lifetime kill counts. Career kills and the selected unlocked aircraft save between sessions. Each aircraft has its own speed, air-to-air, air-to-ground, mobility, stability and defense profile.
 - The enemy roster rotates through ten types, including Rafale, Gripen and Su-27, with individual aircraft performance profiles.
 - Player and enemy fighters use quaternion attitude, velocity, thrust, aerodynamic lift and drag, gravity, wind and throttle response. Aerodynamic stall penalties remain temporarily disabled. Flight speed and control rates are deliberately restrained, while the air-velocity direction turns smoothly toward the nose without throwing away speed. Automatic lift trim keeps the slower cruise speed airborne; the F-16 also animates its aileron/elevon, stabilator and rudder controls.
 - Three hostile aircraft remain in the engagement. Enemies perform lead-pursuit attack passes and extend after firing; each recycled enemy slot rotates to a different model and performance profile after it is destroyed, crashes or drifts out of range.
@@ -16,9 +16,9 @@ The game currently boots directly into an endless free-flight sandbox so flight 
 - AC04-inspired heading-up radar, selectable radar scales, target brackets, target range and lock progress, heading/speed/height-above-ground/throttle/damage readouts. A terrain-proximity PULL UP warning appears at low altitude, especially during a descent.
 - The seeded, continuous noise-map world includes streamed terrain chunks, rolling lowlands, large mountain ridges, volcanic cones with lava craters and smoke, meandering rivers, pine forests, coastal shelves, broad sandy beaches, shoreline surf and an ocean plane. A generated nearest-filtered 64×64 ground tile adds a chunky late-90s texture treatment.
 - Terrain and sea-level water are collision surfaces. High-energy ground or water impacts destroy the player's aircraft; gentle, low-energy contact can still skid along the surface. Press **R** after a crash to restart.
-- The flight model includes a Mach readout and short-lived wingtip vapor trails at the tuned flight speeds or during high-G manoeuvres. Aircraft destruction produces textured fire and expanding smoke clouds, sparks and tumbling fragments; missiles leave a continuous exhaust plume and smoke trail, while gun tracers use bright elongated cores with an emissive glow.
+- The flight model includes a Mach readout and longer wingtip/inboard vortex streaks at the tuned flight speeds or during high-G manoeuvres. Aircraft destruction produces textured fire and expanding smoke clouds, sparks and tumbling fragments; missiles leave a continuous exhaust plume and smoke trail, while gun tracers use bright elongated cores with an emissive glow.
 - Guns now fire elongated directional tracer rounds. Lock-on missiles use a finned 3D body, pointed nose, visible exhaust plume and velocity inherited from the launching aircraft.
-- Chase, cockpit and HUD camera views, plus a level-off autopilot. Cockpit/HUD views show a gun boresight or target lead reticle; the chase view keeps the screen clear.
+- Chase, cockpit and HUD camera views, plus a level-off autopilot. Cockpit/HUD views show a gun boresight or target lead reticle; the chase view keeps the screen clear. Enemies spawn farther away, stay visible out to 2.2 km, can be tracked on radar out to 2.8 km and can be missile-locked beyond 1 km.
 - The sandbox continues after enemies are eliminated. A fatal player crash freezes the flight until **R** restarts the test area.
 
 The art and rendering lean into a low-poly late-90s look: nearest-filtered pixel terrain, warm sunset lighting and atmospheric distance fog. Terrain is generated in nearby chunks, with one combined model per chunk and shared projectile and explosion meshes to keep memory use bounded on low-power hardware. The player starts high above the nearby ridges to give room to dive, climb and maneuver.
@@ -40,8 +40,11 @@ The art and rendering lean into a low-poly late-90s look: nearest-filtered pixel
 | C | Cycle chase, cockpit and HUD views |
 | 1–8 | Select F-16, F-14, F-15, F-22, F-35, F/A-18, MiG-29 or Typhoon |
 | R | Reset the test area |
+| Esc | Return to the hangar / start screen |
+| Left / Right (hangar) | Select an unlocked aircraft |
+| Enter / Space (hangar) | Start flight |
 
-The control layout follows the broad Normal-mode pattern of AC04: pitch and roll are the primary flight axes, while yaw is reserved for slower corrections. Overall movement and control rates are intentionally slower. During a turn, the velocity vector is steered toward the aircraft's nose while preserving its magnitude, preventing the aircraft from continuing backwards and losing all its speed. Automatic lift trim and the low-altitude recovery assist help maintain flight during pull-ups. The stall system remains disabled while the flight model is being tuned. The chase camera sits closer to the aircraft, and high-G manoeuvres produce a stronger camera shake.
+The control layout follows the broad Normal-mode pattern of AC04: pitch and roll are the primary flight axes, while yaw is reserved for slower corrections. Control authority and animated control-surface deflection have been increased for sharper manoeuvres. During a turn, the velocity vector is steered toward the aircraft's nose while preserving its magnitude, preventing the aircraft from continuing backwards and losing all its speed. Automatic lift trim and the low-altitude recovery assist help maintain flight during pull-ups. The stall system remains disabled while the flight model is being tuned. The chase camera sits closer to the aircraft, and high-G manoeuvres produce a stronger camera shake.
 
 ## Build
 
