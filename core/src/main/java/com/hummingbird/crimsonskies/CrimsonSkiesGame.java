@@ -2989,12 +2989,14 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private static final class AircraftModel {
         final Model airframe, aileron, tailControl, rudder, propeller;
         final AirframeShape shape;
+        final float wingSpan, length, tailSpan;
         final boolean hasPropeller;
 
         AircraftModel(Model airframe,Model aileron,Model tailControl,Model rudder,Model propeller,
                       AirframeShape shape,boolean hasPropeller) {
             this.airframe=airframe; this.aileron=aileron; this.tailControl=tailControl;
             this.rudder=rudder; this.propeller=propeller; this.shape=shape;
+            this.wingSpan=shape.wingSpan; this.length=shape.length; this.tailSpan=shape.tailSpan;
             this.hasPropeller=hasPropeller;
         }
 
