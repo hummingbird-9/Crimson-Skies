@@ -10,6 +10,7 @@ import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
+import com.badlogic.gdx.graphics.g3d.attributes.BlendingAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
 import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
@@ -763,22 +764,113 @@ public final class TerrainWorld implements Disposable {
             for (int i = 0; i < ring.length; i++) lava.triangle(center, ring[(i + 1) % ring.length], ring[i]);
         }
 
-        Color smokeColor = new Color(0.28f, 0.30f, 0.31f, 1f);
-        MeshPartBuilder smoke = builder.part("volcano-smoke", GL20.GL_TRIANGLES, attributes, whiteMaterial);
-        smoke.setColor(smokeColor);
+        // Translucent ash is one continuous, wind-sheared mesh per volcano,
+        // not a few opaque spheres stacked over the crater.
+        Material smokeMaterial = new Material(
+            ColorAttribute.createDiffuse(Color.WHITE),
+            new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA, 0.76f),
+            com.badlogic.gdx.graphics.g3d.attributes.IntAttribute.createCullFace(GL20.GL_NONE));
+        MeshPartBuilder smoke = builder.part("volcano-ash-plume",
+            GL20.GL_TRIANGLES, attributes, smokeMaterial);
         for (VolcanoPlacement volcano : volcanoes) {
             float centerY = heightAt(volcano.x, volcano.z) + 1.8f;
-            vertexTransform.setToTranslation(volcano.x, centerY + 58f, volcano.z);
-            smoke.setVertexTransform(vertexTransform);
-            smoke.sphere(27f, 27f, 27f, 7, 5);
-            vertexTransform.setToTranslation(volcano.x + 7f, centerY + 78f, volcano.z - 4f)
-                .scale(0.72f, 0.72f, 0.72f);
-            smoke.setVertexTransform(vertexTransform);
-            smoke.sphere(27f, 27f, 27f, 7, 5);
-            vertexTransform.setToTranslation(volcano.x - 8f, centerY + 95f, volcano.z + 3f)
-                .scale(0.52f, 0.52f, 0.52f);
-            smoke.setVertexTransform(vertexTransform);
-            smoke.sphere(27f, 27f, 27f, 7, 5);
+            addVolcanoSmokePlume(smoke, volcano, centerY);
+        }
+    }
+
+    /**
+     * Builds an irregular rising ash column. Each horizontal cross-section is
+     * faceted and offset from the one below it, so the plume swells, tumbles
+     * and leans downwind instead of reading as a stack of geometric balls.
+     */
+    private void addVolcanoSmokePlume(MeshPartBuilder smoke,
+                                      VolcanoPlacement volcano, float groundY) {
+        final float[] heights = {
+            18f, 34f, 56f, 82f, 112f, 146f, 182f, 220f,
+            258f, 296f, 332f, 366f, 396f
+        };
+        final float[] radiusX = {
+            7f, 9f, 13f, 18f, 25f, 33f, 42f, 50f,
+            56f, 57f, 51f, 39f, 23f
+        };
+        final float[] radiusZ = {
+            7f, 8f, 11f, 15f, 21f, 28f, 35f, 41f,
+            45f, 46f, 42f, 33f, 20f
+        };
+        final int segments = 10;
+        short[][] rings = new short[heights.length][segments];
+
+        // Fixed per-volcano phase keeps the mesh stable when terrain chunks
+        // are rebuilt as the player moves around the world.
+        float phase = MathUtils.sin(volcano.x * 0.0137f + volcano.z * 0.0071f) * 2.4f;
+        float windX = 0.17f + 0.035f * MathUtils.sin(volcano.z * 0.002f);
+        float windZ = -0.105f + 0.025f * MathUtils.cos(volcano.x * 0.0017f);
+
+        for (int ring = 0; ring < heights.length; ring++) {
+            float h = heights[ring];
+            float t = ring / (float)(heights.length - 1);
+            // A changing centreline gives the column a broad, turbulent lean.
+            float centreX = volcano.x + windX * h
+                + 13f * MathUtils.sin(ring * 0.78f + phase);
+            float centreZ = volcano.z + windZ * h
+                + 10f * MathUtils.cos(ring * 0.63f - phase);
+            for (int segment = 0; segment < segments; segment++) {
+                float angle = MathUtils.PI2 * segment / segments;
+                float nx = MathUtils.cos(angle);
+                float nz = MathUtils.sin(angle);
+                float billow = 1f
+                    + 0.105f * MathUtils.sin(angle * 3f + phase + ring * 0.78f)
+                    + 0.060f * MathUtils.cos(angle * 5f - phase * 1.6f - ring * 0.47f)
+                    + 0.035f * MathUtils.sin(angle * 7f + ring * 1.21f);
+                float rx = radiusX[ring] * billow;
+                float rz = radiusZ[ring] * billow;
+                float y = groundY + h
+                    + 3.5f * MathUtils.sin(angle * 2f + ring * 0.55f + phase);
+
+                // Soot is dense and dark close to the vent, then thins and
+                // cools into lighter ash around the feathered upper edge.
+                float shade = 0.17f + 0.13f * t
+                    + 0.025f * MathUtils.sin(angle * 3f + ring * 0.6f);
+                float alpha = 0.78f - 0.48f * t;
+                Color vertexColor = new Color(
+                    shade * 0.96f, shade, shade * 1.04f, alpha);
+                Vector3 normal = new Vector3(nx * 0.88f, 0.24f, nz * 0.88f).nor();
+                vertexInfo.setPos(centreX + nx * rx, y, centreZ + nz * rz)
+                    .setNor(normal).setCol(vertexColor);
+                rings[ring][segment] = smoke.vertex(vertexInfo);
+            }
+        }
+
+        // Join the rings with alternating diagonals. Facet changes break up
+        // the silhouette and catch the sunset light without round billboards.
+        for (int ring = 0; ring < heights.length - 1; ring++) {
+            for (int segment = 0; segment < segments; segment++) {
+                int next = (segment + 1) % segments;
+                short a = rings[ring][segment];
+                short b = rings[ring][next];
+                short c = rings[ring + 1][next];
+                short d = rings[ring + 1][segment];
+                if (((ring + segment) & 1) == 0) {
+                    smoke.triangle(a, b, c);
+                    smoke.triangle(a, c, d);
+                } else {
+                    smoke.triangle(a, b, d);
+                    smoke.triangle(b, c, d);
+                }
+            }
+        }
+
+        // Cap the top with a small irregular ash crown rather than a flat cut.
+        float topY = groundY + 416f;
+        float topX = volcano.x + windX * 416f + 13f * MathUtils.sin(12f * 0.78f + phase);
+        float topZ = volcano.z + windZ * 416f + 10f * MathUtils.cos(12f * 0.63f - phase);
+        Color crownColor = new Color(0.31f, 0.32f, 0.34f, 0.18f);
+        vertexInfo.setPos(topX, topY, topZ).setNor(0f, 1f, 0f).setCol(crownColor);
+        short crown = smoke.vertex(vertexInfo);
+        int last = heights.length - 1;
+        for (int segment = 0; segment < segments; segment++) {
+            int next = (segment + 1) % segments;
+            smoke.triangle(rings[last][segment], rings[last][next], crown);
         }
     }
 
