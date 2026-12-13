@@ -87,3 +87,12 @@ The F-16, Rafale, Gripen, Su-27, F-14, F-15, F-22, F-35, F/A-18, MiG-29 and Typh
 and are dedicated under **CC0 1.0 Universal**. The license is included at
 `assets/licenses/AIRCRAFT-MODELS-CC0.txt`. Models are loaded through
 [gdx-gltf](https://github.com/mgsx-dev/gdx-gltf).
+
+
+## Operation 01 — Hydraulic Front
+
+The title hangar now offers **Free Flight** and **Operation 01: Hydraulic Front** (press Tab to switch the selected operation). The mission takes place in a valley scarred by Meridian Mineral's hydraulic mining: washed-out channels, tailings berms, settling ponds and abandoned high-pressure monitor rigs replace the normal forested ground. Fly the cut corridors, stay clear of the spoil ridges, and destroy the five armed gun emplacements.
+
+Aircraft keys in development builds: 1–8, 9, 0 and F; the arrow keys cycle the full roster. The repository includes distinct CC0 aircraft meshes for the F-16, F-14, F-15, F-22, F-35, F/A-18, MiG-29, Typhoon, Rafale, Gripen and Su-27. Procedural livery tiles add panel seams and subtle service/camouflage markings; the stock fixed gear meshes are hidden in favour of the animated custom landing gear.
+
+Runway controls: after touchdown the throttle is reduced and the aircraft rolls out. Hold **S** to add takeoff power and rotate once there is enough runway speed; hold **Space** to brake. **G** still controls gear deployment.

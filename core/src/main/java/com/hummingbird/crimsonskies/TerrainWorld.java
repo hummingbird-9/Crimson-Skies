@@ -40,8 +40,10 @@ public final class TerrainWorld implements Disposable {
     private static final float VOLCANO_CELL = 1420f;
 
     private static final long TERRAIN_SEED = 0x4C534B59534B4945L;
+    private static boolean hydraulicMiningActive;
 
     private final Map<Long, TerrainChunk> chunks = new HashMap<>();
+    private boolean preparedMiningMode = hydraulicMiningActive;
     private final Model oceanModel;
     private final ModelInstance oceanInstance;
     private final Material whiteMaterial = new Material(ColorAttribute.createDiffuse(Color.WHITE));
@@ -61,6 +63,14 @@ public final class TerrainWorld implements Disposable {
         long attributes = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal;
         oceanModel = builder.createBox(CHUNK_SIZE * 10f, 1f, CHUNK_SIZE * 10f, oceanMaterial, attributes);
         oceanInstance = new ModelInstance(oceanModel);
+    }
+
+    public static void setHydraulicMiningActive(boolean active) {
+        hydraulicMiningActive = active;
+    }
+
+    public static boolean isHydraulicMiningActive() {
+        return hydraulicMiningActive;
     }
 
     /**
@@ -96,7 +106,49 @@ public final class TerrainWorld implements Disposable {
             if (riverDistance < 8.5f) height = Math.min(height, -3.5f);
         }
         if (height > SEA_LEVEL && height < 20f) height *= 0.58f;
+
+        if (hydraulicMiningActive && isHydraulicMiningZone(worldX, worldZ)) {
+            float centre = mineMainChannelX(worldZ);
+            float mainDistance = Math.abs(worldX - centre);
+            float leftDistance = Math.abs(worldX - (-340f + 58f * Math.sin(worldZ * 0.0013f)));
+            float rightDistance = Math.abs(worldX - (365f + 82f * Math.sin(worldZ * 0.0011f + 1.4f)));
+            float mainCut = 76f * gaussian(mainDistance, 118f);
+            float leftCut = 43f * gaussian(leftDistance, 78f);
+            float rightCut = 48f * gaussian(rightDistance, 88f);
+            float pitA = 48f * gaussian(distance(worldX, worldZ, -585f, -2180f), 250f);
+            float pitB = 54f * gaussian(distance(worldX, worldZ, 610f, -3420f), 285f);
+            float tailings = 27f * gaussian(mainDistance - 245f, 82f)
+                + 18f * gaussian(leftDistance - 170f, 57f)
+                + 20f * gaussian(rightDistance - 185f, 64f);
+            float disturbed = height + tailings - Math.max(mainCut, Math.max(leftCut, rightCut))
+                - Math.max(pitA, pitB);
+            height = height + (disturbed - height) * hydraulicMiningMask(worldX, worldZ);
+            // Keep the worked valley above the regional water plane; the cut
+            // shelves still fall sharply away from untouched ground.
+            height = Math.max(4.5f, height);
+        }
         return height;
+    }
+
+    private static float mineMainChannelX(float z) {
+        return 145f * (float)Math.sin((z + 650f) * 0.00112f)
+            + 58f * (float)Math.sin(z * 0.00265f);
+    }
+
+    private static float hydraulicMiningMask(float x, float z) {
+        float along = clamp((-z - 620f) / 360f, 0f, 1f)
+            * clamp((4750f + z) / 480f, 0f, 1f);
+        float across = clamp((1330f - Math.abs(x)) / 360f, 0f, 1f);
+        return along * across;
+    }
+
+    public static boolean isHydraulicMiningZone(float x, float z) {
+        return hydraulicMiningActive && hydraulicMiningMask(x, z) > 0.04f;
+    }
+
+    private static float gaussian(float distance, float width) {
+        float value = distance / width;
+        return (float)Math.exp(-0.5f * value * value);
     }
 
     /**
@@ -307,6 +359,11 @@ public final class TerrainWorld implements Disposable {
 
     /** Build newly visible chunks before ModelBatch begins queuing renderables. */
     public void prepare(float playerX, float playerZ) {
+        if (preparedMiningMode != hydraulicMiningActive) {
+            for (TerrainChunk chunk : chunks.values()) chunk.model.dispose();
+            chunks.clear();
+            preparedMiningMode = hydraulicMiningActive;
+        }
         int centerChunkX = floor(playerX / CHUNK_SIZE);
         int centerChunkZ = floor(playerZ / CHUNK_SIZE);
         ensureChunks(centerChunkX, centerChunkZ);
@@ -395,6 +452,7 @@ public final class TerrainWorld implements Disposable {
         addRiverWater(builder, attributes, originX, originZ, step);
         addTrees(builder, attributes, originX, originZ, step);
         addVolcanoDetails(builder, attributes, chunkX, chunkZ);
+        addHydraulicMiningStructures(builder, attributes, originX, originZ);
 
         Model model = builder.end();
         TerrainChunk chunk = new TerrainChunk(chunkX, chunkZ, model);
@@ -404,6 +462,20 @@ public final class TerrainWorld implements Disposable {
     private void chooseGroundColor(float x, float z, float height, float normalY) {
         float variation = valueNoise(x * 0.018f, z * 0.018f, 701) * 0.035f;
         float volcanoDistance = volcanoDistanceAt(x, z);
+        if (isHydraulicMiningZone(x, z)) {
+            float mainDistance = Math.abs(x - mineMainChannelX(z));
+            float leftDistance = Math.abs(x - (-340f + 58f * Math.sin(z * 0.0013f)));
+            float rightDistance = Math.abs(x - (365f + 82f * Math.sin(z * 0.0011f + 1.4f)));
+            float channel = Math.min(mainDistance, Math.min(leftDistance, rightDistance));
+            if (channel < 112f) {
+                vertexColor.set(0.34f + variation, 0.27f + variation * 0.65f, 0.18f, 1f);
+            } else if (channel < 310f) {
+                vertexColor.set(0.43f + variation, 0.36f + variation, 0.25f + variation * 0.5f, 1f);
+            } else {
+                vertexColor.set(0.30f + variation, 0.27f + variation * 0.7f, 0.20f, 1f);
+            }
+            return;
+        }
         if (volcanoDistance < 18f) {
             vertexColor.set(0.92f, 0.19f + variation, 0.035f, 1f);
         } else if (height > 174f) {
@@ -533,6 +605,78 @@ public final class TerrainWorld implements Disposable {
         }
     }
 
+    private void addHydraulicMiningStructures(ModelBuilder builder, long attributes,
+                                              float originX, float originZ) {
+        if (!hydraulicMiningActive) return;
+        float[][] sites = {
+            {-560f, -1180f}, {520f, -1780f}, {-650f, -2540f},
+            {620f, -3150f}, {-180f, -3940f}
+        };
+        boolean any = false;
+        for (float[] site : sites) if (insideChunk(site[0], site[1], originX, originZ)) any = true;
+        if (!any) return;
+
+        MeshPartBuilder machinery = builder.part("abandoned-hydraulic-monitors",
+            GL20.GL_TRIANGLES, attributes, whiteMaterial);
+        Color rust = new Color(0.30f, 0.19f, 0.10f, 1f);
+        Color steel = new Color(0.19f, 0.23f, 0.23f, 1f);
+        for (float[] site : sites) {
+            float x = site[0], z = site[1];
+            if (!insideChunk(x, z, originX, originZ)) continue;
+            float ground = heightAt(x, z);
+            machinery.setColor(rust);
+            vertexTransform.setToTranslation(x, ground + 2.2f, z);
+            machinery.setVertexTransform(vertexTransform);
+            machinery.box(18f, 4.4f, 15f);
+            machinery.setColor(steel);
+            vertexTransform.setToTranslation(x, ground + 8f, z);
+            machinery.setVertexTransform(vertexTransform);
+            machinery.cylinder(1.25f, 8f, 1.25f, 8);
+            vertexTransform.setToTranslation(x + 5f, ground + 8f, z)
+                .rotate(Vector3.Z, 90f);
+            machinery.setVertexTransform(vertexTransform);
+            machinery.box(13f, 1.7f, 1.7f);
+            vertexTransform.setToTranslation(x + 10.8f, ground + 8f, z)
+                .rotate(Vector3.Z, 90f);
+            machinery.setVertexTransform(vertexTransform);
+            machinery.cone(2.2f, 5.5f, 2.2f, 8);
+            machinery.setColor(rust);
+            vertexTransform.setToTranslation(x - 5f, ground + 3.8f, z - 5f)
+                .rotate(Vector3.Z, 90f);
+            machinery.setVertexTransform(vertexTransform);
+            machinery.box(1.2f, 9f, 1.2f);
+            vertexTransform.setToTranslation(x - 5f, ground + 3.8f, z + 5f)
+                .rotate(Vector3.Z, 90f);
+            machinery.setVertexTransform(vertexTransform);
+            machinery.box(1.2f, 9f, 1.2f);
+        }
+
+        MeshPartBuilder ponds = builder.part("mercury-coloured-tailings-ponds",
+            GL20.GL_TRIANGLES, attributes, whiteMaterial);
+        Color pond = new Color(0.19f, 0.31f, 0.28f, 1f);
+        float[][] basins = {{-585f, -2180f, 118f}, {610f, -3420f, 132f}};
+        for (float[] basin : basins) {
+            float x = basin[0], z = basin[1], radius = basin[2];
+            if (!insideChunk(x, z, originX, originZ)) continue;
+            float waterY = heightAt(x, z) + 1.2f;
+            ponds.setColor(pond);
+            vertexInfo.setPos(x, waterY, z).setNor(0f, 1f, 0f).setCol(pond);
+            short center = ponds.vertex(vertexInfo);
+            short[] ring = new short[20];
+            for (int i = 0; i < ring.length; i++) {
+                float angle = (float)(Math.PI * 2.0 * i / ring.length);
+                float wobble = 0.88f + 0.08f * (float)Math.sin(angle * 3f + x);
+                vertexInfo.setPos(x + (float)Math.cos(angle) * radius * wobble, waterY,
+                    z + (float)Math.sin(angle) * radius * wobble)
+                    .setNor(0f, 1f, 0f).setCol(pond);
+                ring[i] = ponds.vertex(vertexInfo);
+            }
+            for (int i = 0; i < ring.length; i++) {
+                ponds.triangle(center, ring[(i + 1) % ring.length], ring[i]);
+            }
+        }
+    }
+
     private void addTrees(ModelBuilder builder, long attributes, float originX, float originZ, float step) {
         List<TreePlacement> trees = new java.util.ArrayList<>();
         Random random = new Random((((long)(originX / CHUNK_SIZE)) << 32)
@@ -542,6 +686,7 @@ public final class TerrainWorld implements Disposable {
             if (random.nextFloat() > 0.70f) continue;
             float x = originX + 12f + random.nextFloat() * (CHUNK_SIZE - 24f);
             float z = originZ + 12f + random.nextFloat() * (CHUNK_SIZE - 24f);
+            if (isHydraulicMiningZone(x, z)) continue;
             float ground = heightAt(x, z);
             if (ground < 9f || ground > 92f || riverDistanceAt(x, z) < 30f) continue;
             float slopeX = heightAt(x + 8f, z) - heightAt(x - 8f, z);
