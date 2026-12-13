@@ -1239,14 +1239,19 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             }
         }
 
-        float enginePush = MathUtils.clamp(
-            (throttle * 2.10f - runwayForwardSpeed) * 0.28f, -7f, 20f);
+        boolean runwayPower = takeoffInput
+            || Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT)
+            || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT);
+        // Idle rollout does not keep driving the aircraft forward. S/Shift
+        // supplies positive thrust for a powered takeoff run.
+        float enginePush = runwayPower
+            ? MathUtils.clamp((throttle * 2.10f - runwayForwardSpeed) * 0.28f, 0f, 28f)
+            : 0f;
         playerVelocity.mulAdd(forward, enginePush * delta);
 
-        // Space applies wheel brakes. Normal rollout has enough rolling resistance
-        // to settle the aircraft; belly landings scrub speed much faster.
+        // Rolling friction slows an unpowered rollout; Space is the firm brake.
         float rollingDrag = Gdx.input.isKeyPressed(Input.Keys.SPACE) ? 3.4f
-            : (bellyLanding ? 0.78f : 0.56f);
+            : (bellyLanding ? 0.74f : 0.12f);
         playerVelocity.scl((float)Math.exp(-rollingDrag * delta));
 
         float steering = axis(Input.Keys.E, Input.Keys.Q);
