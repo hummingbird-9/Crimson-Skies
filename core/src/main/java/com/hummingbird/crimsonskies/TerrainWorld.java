@@ -110,8 +110,8 @@ public final class TerrainWorld implements Disposable {
         if (hydraulicMiningActive && isHydraulicMiningZone(worldX, worldZ)) {
             float centre = mineMainChannelX(worldZ);
             float mainDistance = Math.abs(worldX - centre);
-            float leftDistance = Math.abs(worldX - (-340f + 58f * Math.sin(worldZ * 0.0013f)));
-            float rightDistance = Math.abs(worldX - (365f + 82f * Math.sin(worldZ * 0.0011f + 1.4f)));
+            float leftDistance = Math.abs(worldX - (-340f + 58f * MathUtils.sin(worldZ * 0.0013f)));
+            float rightDistance = Math.abs(worldX - (365f + 82f * MathUtils.sin(worldZ * 0.0011f + 1.4f)));
             float mainCut = 76f * gaussian(mainDistance, 118f);
             float leftCut = 43f * gaussian(leftDistance, 78f);
             float rightCut = 48f * gaussian(rightDistance, 88f);
@@ -464,8 +464,8 @@ public final class TerrainWorld implements Disposable {
         float volcanoDistance = volcanoDistanceAt(x, z);
         if (isHydraulicMiningZone(x, z)) {
             float mainDistance = Math.abs(x - mineMainChannelX(z));
-            float leftDistance = Math.abs(x - (-340f + 58f * Math.sin(z * 0.0013f)));
-            float rightDistance = Math.abs(x - (365f + 82f * Math.sin(z * 0.0011f + 1.4f)));
+            float leftDistance = Math.abs(x - (-340f + 58f * MathUtils.sin(z * 0.0013f)));
+            float rightDistance = Math.abs(x - (365f + 82f * MathUtils.sin(z * 0.0011f + 1.4f)));
             float channel = Math.min(mainDistance, Math.min(leftDistance, rightDistance));
             if (channel < 112f) {
                 vertexColor.set(0.34f + variation, 0.27f + variation * 0.65f, 0.18f, 1f);
