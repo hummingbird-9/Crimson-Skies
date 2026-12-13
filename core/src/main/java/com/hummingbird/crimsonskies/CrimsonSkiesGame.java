@@ -2313,8 +2313,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         AircraftStats stats;
         final Quaternion orientation = new Quaternion();
         final Node wingControl;
-        final Node wingControlLeft;
-        final Node wingControlRight;
+        Node wingControlLeft;
+        Node wingControlRight;
         final Node stabilatorControl;
         final Node finControl;
         final Vector3 pivot = new Vector3();
@@ -2351,8 +2351,6 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             this.stats = stats;
             configureVisual(source);
             wingControl = hostile ? null : visual.modelInstance.getNode("wing_control", true);
-            wingControlLeft = visual.modelInstance.getNode("wing_control_left", true);
-            wingControlRight = visual.modelInstance.getNode("wing_control_right", true);
             stabilatorControl = hostile ? null : firstNode(visual, "stabilator_control", "stabilator");
             finControl = hostile ? null : visual.modelInstance.getNode("fin_control", true);
             landingStruts = hostile ? new ModelInstance[0] : new ModelInstance[] {
@@ -2380,6 +2378,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
             Texture livery = liveryFor(stats);
             applyAirframeLivery(visual.modelInstance, livery);
+            wingControlLeft = visual.modelInstance.getNode("wing_control_left", true);
+            wingControlRight = visual.modelInstance.getNode("wing_control_right", true);
             leftWingNode = visual.modelInstance.getNode("wing_detach_left", true);
             rightWingNode = visual.modelInstance.getNode("wing_detach_right", true);
             leftWingDebris = leftWingNode == null ? null
