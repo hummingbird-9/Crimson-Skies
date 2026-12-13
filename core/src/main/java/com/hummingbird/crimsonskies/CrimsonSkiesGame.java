@@ -630,6 +630,43 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             shape.wingSpan, shape.length, shape.tailSpan, shape.propeller);
     }
 
+    /** Thin, translucent annular shell with a sharp apex and feathered widening aft. */
+    private Model buildVaporConeShell(Material material) {
+        ModelBuilder builder = new ModelBuilder();
+        builder.begin();
+        long attributes = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal;
+        MeshPartBuilder shell = builder.part("transonic-condensation-shell",
+            GL20.GL_TRIANGLES, attributes, material);
+        final int rings = 18, segments = 64;
+        short[][] vertices = new short[rings + 1][segments];
+        for (int ring = 0; ring <= rings; ring++) {
+            float t = ring / (float)rings;
+            float y = 25f * t;
+            float baseRadius = 0.10f + 5.4f * t;
+            float envelope = (float)Math.sin(Math.PI * t);
+            for (int segment = 0; segment < segments; segment++) {
+                float angle = MathUtils.PI2 * segment / segments;
+                float ripple = 1f + 0.035f * (float)Math.sin(angle * 9f + t * 14f);
+                float radius = baseRadius * ripple + 0.20f * envelope;
+                float nx = (float)Math.cos(angle), nz = (float)Math.sin(angle);
+                Vector3 normal = new Vector3(nx, -0.22f, nz).nor();
+                vertices[ring][segment] = addMeshVertex(shell,
+                    nx * radius, y, nz * radius, normal.x, normal.y, normal.z,
+                    new Color(0.88f, 0.95f, 1f, 0.34f * (1f - 0.38f * t)));
+            }
+        }
+        for (int ring = 0; ring < rings; ring++) {
+            for (int segment = 0; segment < segments; segment++) {
+                int next = (segment + 1) % segments;
+                short a = vertices[ring][segment], b = vertices[ring][next];
+                short c = vertices[ring + 1][next], d = vertices[ring + 1][segment];
+                shell.triangle(a, b, c);
+                shell.triangle(a, c, d);
+            }
+        }
+        return builder.end();
+    }
+
     private Material aircraftMaterial(Color color) {
         return new Material(ColorAttribute.createDiffuse(color),
             ColorAttribute.createSpecular(new Color(0.35f, 0.37f, 0.40f, 1f)),
@@ -1258,17 +1295,14 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         if (cameraMode == 0) player.render(modelBatch);
         for (Enemy enemy : enemies) if (enemy.active) enemy.aircraft.render(modelBatch);
         for (GroundGun gun : missionGroundGuns) if (gun.active) gun.render(modelBatch);
-        if (!playerCrashed && (currentMach >= 0.36f || gLoad >= 2.1f)
-            && playerVelocity.len2() > 0.001f) {
-            vaporDirection.set(playerVelocity).nor();
+        if (!playerCrashed && vaporConeStrength > 0.04f && playerVelocity.len2() > 0.001f) {
+            // The shock sheath opens behind the nose, aligned with local airflow.
+            vaporDirection.set(playerVelocity).nor().scl(-1f);
             vaporOrientation.setFromCross(Vector3.Y, vaporDirection);
-            float gCondensation = MathUtils.clamp((gLoad - 2.1f) / 2.5f, 0f, 1f);
-            float machCondensation = MathUtils.clamp((currentMach - 0.36f) / 0.22f, 0f, 1f);
-            float coneStrength = Math.max(machCondensation, gCondensation);
-            float coneScale = MathUtils.clamp(0.22f + coneStrength * 0.34f, 0.22f, 0.62f);
+            float coneScale = MathUtils.clamp(0.48f + vaporConeStrength * 0.95f, 0.48f, 1.35f);
             BlendingAttribute coneBlend = (BlendingAttribute)vaporConeInstance.materials.get(0)
                 .get(BlendingAttribute.Type);
-            if (coneBlend != null) coneBlend.opacity = 0.10f + 0.34f * coneStrength;
+            if (coneBlend != null) coneBlend.opacity = 0.06f + 0.20f * vaporConeStrength;
             vaporConeInstance.transform.idt().translate(player.position).rotate(vaporOrientation)
                 .scale(coneScale, 1f, coneScale);
             modelBatch.render(vaporConeInstance, environment);
@@ -2062,7 +2096,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private Enemy findLockCandidate() {
         Enemy target = selectedTarget();
         if (target == null || !target.active) return null;
-        if (playerAboveClouds() && target.aircraft.position.y < CLOUD_HIDE_ALTITUDE) return null;
+        if (playerAboveClouds()) return null;
         player.getForward(forward);
         Vector3 toTarget = new Vector3(target.aircraft.position).sub(player.position);
         float distance = toTarget.len();
@@ -2100,7 +2134,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             enemy.orbitDirection.set(playerVelocity.z, 0f, -playerVelocity.x);
             if (enemy.orbitDirection.len2() < 0.0001f) enemy.orbitDirection.set(Vector3.X);
             enemy.orbitDirection.nor().scl(enemy.orbitSide);
-            boolean hiddenByClouds = playerAboveClouds() && aircraft.position.y < CLOUD_HIDE_ALTITUDE;
+            boolean hiddenByClouds = playerAboveClouds();
             if (hiddenByClouds) {
                 aircraft.getOrientation(enemy.orientationMatrix);
                 enemy.forward.set(0f, 0f, -1f).rot(enemy.orientationMatrix).nor();
