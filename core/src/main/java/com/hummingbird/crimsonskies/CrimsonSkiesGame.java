@@ -2428,7 +2428,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 || (leftSide ? leftWingDetached : rightWingDetached)) return;
             sourceNode.scale.set(0.001f, 0.001f, 0.001f);
             getForward(forward);
-            Vector3 sideAxis = new Vector3(leftSide ? -1f : 1f, 0f, 0f).rot(orientation).nor();
+            aircraftRotation.idt().rotate(orientation);
+            Vector3 sideAxis = new Vector3(leftSide ? -1f : 1f, 0f, 0f).rot(aircraftRotation).nor();
             Vector3 offset = new Vector3(sideAxis).scl(2.0f * modelScale);
             if (leftSide) {
                 leftWingDetached = true;
