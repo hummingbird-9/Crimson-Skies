@@ -300,8 +300,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             playerAircraftProfiles[playerAircraftIndex]);
         playerMaxHealth = PLAYER_MAX_HEALTH;
         playerHealth = playerMaxHealth;
-        speed = 230f;
-        throttle = 72f;
+        speed = 170f;
+        throttle = 70f;
         playerVelocity.set(0f, 0f, -speed);
         stalled = false;
         cameraMode = 0;
@@ -444,10 +444,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         // temporarily disabled for arcade flight tuning.
         float authority = MathUtils.clamp(0.52f + controlAirspeed / 220f, 0.52f, 1.22f)
             * player.stats.mobility;
-        float controlResponse = 1f - (float)Math.exp(-19f * delta);
-        pitchRate = MathUtils.lerp(pitchRate, pitchInput * 104f * authority, controlResponse);
-        rollRate = MathUtils.lerp(rollRate, rollInput * 178f * authority, controlResponse);
-        yawRate = MathUtils.lerp(yawRate, yawInput * 20f * authority, controlResponse);
+        float controlResponse = 1f - (float)Math.exp(-14f * delta);
+        pitchRate = MathUtils.lerp(pitchRate, pitchInput * 88f * authority, controlResponse);
+        rollRate = MathUtils.lerp(rollRate, rollInput * 148f * authority, controlResponse);
+        yawRate = MathUtils.lerp(yawRate, yawInput * 17f * authority, controlResponse);
         // Body-axis integration stays stable through inverted and vertical flight.
         player.orientation.mul(attitudeStep.setFromAxis(Vector3.X, pitchRate * delta));
         player.orientation.mul(attitudeStep.setFromAxis(Vector3.Z, -rollRate * delta));
@@ -456,10 +456,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
         // The F-16 exposes separate wing-control and stabilator-control meshes.
         // Animate them with a little actuator lag rather than proxy geometry.
-        float pitchElevon = pitchInput * 35f;
-        float rollElevon = rollInput * 17f;
-        player.leftElevonDeflection = MathUtils.lerp(player.leftElevonDeflection, pitchElevon + rollElevon, Math.min(1f, delta * 18f));
-        player.rightElevonDeflection = MathUtils.lerp(player.rightElevonDeflection, pitchElevon - rollElevon, Math.min(1f, delta * 18f));
+        float pitchElevon = pitchInput * 30f;
+        float rollElevon = rollInput * 15f;
+        player.leftElevonDeflection = MathUtils.lerp(player.leftElevonDeflection, pitchElevon + rollElevon, Math.min(1f, delta * 14f));
+        player.rightElevonDeflection = MathUtils.lerp(player.rightElevonDeflection, pitchElevon - rollElevon, Math.min(1f, delta * 14f));
         player.animateControlSurfaces(player.leftElevonDeflection + rollElevon * 0.35f,
             (player.leftElevonDeflection + player.rightElevonDeflection) * 0.5f, yawInput * 14f);
         if (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)) throttle = Math.min(112f, throttle + 30f * delta);
@@ -469,9 +469,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         speed = playerVelocity.len();
         float forwardSpeed = playerVelocity.dot(forward);
         // Lower cruise speed; full afterburner can still reach the transonic region.
-        float commandedSpeed = throttle * 3.15f * player.stats.speed;
+        float commandedSpeed = throttle * 2.45f * player.stats.speed;
         playerVelocity.mulAdd(forward,
-            MathUtils.clamp((commandedSpeed - forwardSpeed) * 0.78f, -20f, 38f) * delta);
+            MathUtils.clamp((commandedSpeed - forwardSpeed) * 0.48f, -14f, 24f) * delta);
         airVelocity.set(playerVelocity).sub(wind);
         float airspeed = airVelocity.len();
 
@@ -501,7 +501,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             ? MathUtils.clamp((240f - terrainClearance) / 240f, 0f, 1f) * 0.62f
             : 0f;
         float liftCoefficient = MathUtils.clamp(
-            (effectiveAngleOfAttack + 0.10f) * 5.2f + pullUpAssist, -1.80f, 2.65f);
+            (effectiveAngleOfAttack + 0.10f) * 4.8f + pullUpAssist, -1.80f, 2.55f);
         stallSeverity = 0f;
         stalled = false;
 
@@ -511,7 +511,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         airflowDirection.set(airVelocity).nor();
         liftDirection.mulAdd(airflowDirection, -liftDirection.dot(airflowDirection));
         if (liftDirection.len2() > 0.0001f) liftDirection.nor();
-        playerVelocity.mulAdd(liftDirection, airspeed * airspeed * 0.00092f * liftCoefficient * delta);
+        playerVelocity.mulAdd(liftDirection, airspeed * airspeed * 0.00084f * liftCoefficient * delta);
 
         // Arcade nose/velocity coupling prevents the aircraft from pointing
         // one way while its momentum continues sliding the other way. Apply a
@@ -522,7 +522,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         if (velocityAlignment > 0.001f) {
             velocityAlignmentDirection.scl(1f / velocityAlignment);
             playerVelocity.mulAdd(velocityAlignmentDirection,
-                airspeed * 0.78f * velocityAlignment * delta);
+                airspeed * 0.42f * velocityAlignment * delta);
         }
 
         // Lower parasite drag preserves energy in a sustained turn; induced
@@ -533,7 +533,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         playerVelocity.y -= 9.8f * delta;
         // Vertical-tail stability damps sideslip relative to the air mass.
         float sideSlip = airVelocity.dot(right);
-        float sideSlipDamping = MathUtils.clamp(0.90f + airspeed * 0.0060f, 0.90f, 2.8f);
+        float sideSlipDamping = MathUtils.clamp(0.72f + airspeed * 0.0048f, 0.72f, 2.2f);
         playerVelocity.mulAdd(right, -sideSlip * sideSlipDamping * delta);
 
         // Specific force (inertial acceleration with gravity removed) is a
@@ -543,7 +543,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         measuredAcceleration.y += 9.81f;
         gLoad = MathUtils.clamp(measuredAcceleration.len() / 9.81f, 0f, 10f);
 
-        playerVelocity.limit(390f * player.stats.speed);
+        playerVelocity.limit(300f * player.stats.speed);
         speed = playerVelocity.len();
         positionBeforeStep.set(player.position);
         player.position.mulAdd(playerVelocity, delta);
