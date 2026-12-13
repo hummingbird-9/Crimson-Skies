@@ -587,11 +587,15 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 -shape.length * 0.31f, 0.075f);
         }
 
-        if (shape.engineCount == 2) {
+        if (shape.engineCount == 2 || (shape.engineCount == 1 && !shape.propeller)) {
             MeshPartBuilder engines = builder.part("engine-nacelles", GL20.GL_TRIANGLES, attributes,
                 aircraftMaterial(shape.paint.cpy().mul(0.64f, 0.68f, 0.72f, 1f)));
-            addEngineNacelle(engines, -shape.engineSpacing * 0.5f, shape, stats.isBlackbird);
-            addEngineNacelle(engines,  shape.engineSpacing * 0.5f, shape, stats.isBlackbird);
+            if (shape.engineCount == 2) {
+                addEngineNacelle(engines, -shape.engineSpacing * 0.5f, shape, stats.isBlackbird);
+                addEngineNacelle(engines,  shape.engineSpacing * 0.5f, shape, stats.isBlackbird);
+            } else {
+                addEngineNacelle(engines, 0f, shape, false);
+            }
         }
 
         MeshPartBuilder intake = builder.part("intake-and-exhaust-darkwork", GL20.GL_TRIANGLES,
@@ -599,6 +603,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         if (shape.engineCount == 2 && !stats.isBlackbird) {
             addDarkIntake(intake, -shape.engineSpacing * 0.5f, -shape.length * 0.08f, shape.wingY);
             addDarkIntake(intake,  shape.engineSpacing * 0.5f, -shape.length * 0.08f, shape.wingY);
+        } else if (shape.engineCount == 1 && !shape.propeller) {
+            addDarkIntake(intake, 0f, -shape.length * 0.08f, shape.wingY);
         } else if (shape.engineCount == 1 && shape.propeller) {
             addDarkIntake(intake, 0f, -shape.length * 0.34f, shape.wingY - 0.38f);
         }
@@ -899,7 +905,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         for(float[] f:forms){
             cloudTransform.idt().translate(f[0],f[1],f[2]).scale(f[3],f[4],f[5]);
             puffs.setVertexTransform(cloudTransform);
-            puffs.sphere(1f,1f,1f,12,8);
+            puffs.sphere(1f,1f,1f,20,12);
         }
         cloudFormationModel=builder.end();
     }
@@ -1223,7 +1229,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         missileLockTimer = 0f;
         weaponMessageTimer = 0f;
         weaponMessage = "";
-        missiles = STARTING_MISSILES;
+        missiles = selectedStats.armed && selectedStats != AircraftStats.P40
+            ? STARTING_MISSILES : 0;
         destroyed = 0;
         score = 0;
         radarScaleIndex = 1;
@@ -1404,8 +1411,12 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         float yawInput = axis(Input.Keys.E, Input.Keys.Q);
         if (Gdx.input.isKeyJustPressed(Input.Keys.P)) autopilot = !autopilot;
         if (Gdx.input.isKeyJustPressed(Input.Keys.B)) {
-            missiles = STARTING_MISSILES;
-            showWeaponMessage("MISSILES REARMED");
+            if (player.stats == AircraftStats.P40) showWeaponMessage("GUNS ONLY  /  NO MISSILE RAILS");
+            else if (!player.stats.armed) showWeaponMessage("UNARMED AIRCRAFT  /  NO WEAPONS FITTED");
+            else {
+                missiles = STARTING_MISSILES;
+                showWeaponMessage("MISSILES REARMED");
+            }
         }
         if (Gdx.input.isKeyJustPressed(Input.Keys.TAB)) cycleTarget();
         if (Gdx.input.isKeyJustPressed(Input.Keys.M)) radarScaleIndex = (radarScaleIndex + 1) % 3;
@@ -1590,6 +1601,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         }
         if (Gdx.input.isKeyJustPressed(Input.Keys.Z)) {
             if (!player.stats.armed) showWeaponMessage("NO WEAPONS FITTED TO THIS AIRCRAFT");
+            else if (player.stats == AircraftStats.P40) showWeaponMessage("P-40  /  GUNS ONLY");
             else if (missiles > 0) fireMissile();
             else showWeaponMessage("NO MISSILES  /  PRESS B TO REARM");
         }
@@ -1963,7 +1975,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             vaporSpawnAccumulator -= 1f;
             for (int side = -1; side <= 1; side += 2) {
                 for (int section = 0; section < 2; section++) {
-                    float span = section == 0 ? 4.1f : 3.35f;
+                    float span = player.modelAsset.wingSpan * (section == 0 ? 0.39f : 0.31f);
                     float aft = section == 0 ? 1.15f : 0.05f;
                     vaporSpawnOffset.set(side * span, 0.05f, aft)
                         .scl(player.modelScale).rot(aircraftRotation);
@@ -2858,11 +2870,11 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             new AirframeShape(21.9f,14.7f,5.65f,1.85f,4.25f,-0.08f,6.7f,2.2f,1.7f,1.58f,2,2,false,false,false,1.15f,1.05f,0.34f,false,
                 new Color(0.38f,0.50f,0.62f,1f),new Color(0.76f,0.82f,0.86f,1f)));
         static final AircraftStats P40 = new AircraftStats("P-40 WARHAWK",0.72f,0.50f,0.90f,0.64f,0.88f,1.08f,
-            0.72f,0.58f,0.92f,1.08f,1.24f,165f,0.74f,520f,68f,42f,8800f,true,false,
+            0.72f,0.58f,0.92f,1.08f,1.24f,165f,0.74f,520f,80f,50f,8800f,true,false,
             new AirframeShape(9.7f,11.38f,3.25f,1.18f,0.90f,-0.18f,4.0f,1.45f,0.55f,0f,1,1,false,true,false,1.10f,1.00f,0f,false,
                 new Color(0.26f,0.36f,0.22f,1f),new Color(0.78f,0.70f,0.32f,1f)));
         static final AircraftStats T6 = new AircraftStats("T-6 TEXAN",0.58f,0.0f,0.0f,0.58f,0.94f,0.84f,
-            0.70f,0.55f,0.88f,1.05f,1.36f,132f,0.70f,520f,56f,40f,5200f,false,false,
+            0.70f,0.55f,0.88f,1.05f,1.36f,105f,0.70f,520f,70f,56f,5200f,false,false,
             new AirframeShape(9.7f,12.8f,2.55f,1.05f,0.45f,1.32f,3.8f,1.35f,0.55f,0f,1,1,false,true,true,0.78f,0.72f,0f,false,
                 new Color(0.74f,0.57f,0.19f,1f),new Color(0.91f,0.78f,0.33f,1f)));
         static final AircraftStats SR71 = new AircraftStats("SR-71 BLACKBIRD",6.10f,0f,0f,0.28f,1.15f,1.35f,
