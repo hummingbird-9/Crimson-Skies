@@ -1778,7 +1778,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         float highGShake = MathUtils.clamp((gLoad - 2.2f) / 4.2f, 0f, 0.62f);
         float rollShake = MathUtils.clamp(Math.abs(rollRate) / 300f, 0f, 0.12f);
         float stallShake = 0f;
-        float shakeTarget = Math.max(stallShake, Math.max(highGShake, rollShake));
+        float steamShake = steamVisionOpacity * 0.42f;
+        float shakeTarget = Math.max(steamShake,
+            Math.max(stallShake, Math.max(highGShake, rollShake)));
         cameraShakeIntensity = MathUtils.lerp(cameraShakeIntensity, shakeTarget,
             1f - (float)Math.exp(-7.0f * delta));
         cameraShakeClock += delta * (15f + 30f * cameraShakeIntensity);
@@ -1801,7 +1803,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             float currentT = segment / (float)sweepSegments;
             sweepPosition.set(positionBeforeStep).lerp(positionAfterStep, currentT);
             float tunnelRoof = TerrainWorld.miningTunnelCeilingAt(sweepPosition.x, sweepPosition.z);
-            if (Float.isFinite(tunnelRoof) && sweepPosition.y > tunnelRoof - 7.5f) {
+            if (Float.isFinite(tunnelRoof)
+                && sweepPosition.y > tunnelRoof - 7.5f
+                && sweepPosition.y < tunnelRoof + 0.5f) {
                 player.position.set(sweepPosition);
                 collisionPoint.set(sweepPosition.x, tunnelRoof, sweepPosition.z);
                 crashPlayer(Math.max(22f, playerVelocity.len() * 0.20f), collisionPoint);
