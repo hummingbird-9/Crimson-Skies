@@ -49,7 +49,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private static final float MISSILE_LOCK_RANGE = 1050f;
     private static final float MISSILE_LOCK_DOT = 0.88f;
     private static final float ENEMY_DETECTION_RANGE = 9000f;
-    private static final int[] PLANE_UNLOCK_KILLS = {0, 3, 7, 32, 24, 10, 14, 18};
+    private static final int[] PLANE_UNLOCK_KILLS = {0, 3, 7, 32, 24, 10, 14, 18, 20, 23, 26};
     private static final float MISSILE_LOCK_SECONDS = 0.72f;
     private static final float SPEED_OF_SOUND = 343f;
     private static final float MISSILE_SPEED = 470f;
