@@ -18,6 +18,7 @@ import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.attributes.BlendingAttribute;
+import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.environment.DirectionalLight;
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
@@ -309,7 +310,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         Material coneVapor = new Material(
             ColorAttribute.createDiffuse(new Color(0.78f, 0.91f, 1f, 0.42f)),
             new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA, 0.42f));
-        vaporConeModel = builder.createCone(8.6f, 17f, 8.6f, 18, coneVapor, attributes);
+        vaporConeModel = buildVaporConeShell(coneVapor);
         vaporConeInstance = new ModelInstance(vaporConeModel);
 
         Material streakVapor = new Material(
@@ -352,8 +353,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             ColorAttribute.createDiffuse(new Color(0.12f, 0.105f, 0.095f, 1f)),
             ColorAttribute.createEmissive(new Color(0.055f, 0.018f, 0.008f, 1f)));
         // Compact retractable gear sized to the aircraft.
-        landingStrutModel = builder.createCylinder(0.065f, 2.55f, 0.065f, 10, gearMetal, attributes);
-        landingWheelModel = builder.createCylinder(0.28f, 0.17f, 0.28f, 16, tyreRubber, attributes);
+        landingStrutModel = builder.createCylinder(0.048f, 1.0f, 0.048f, 10, gearMetal, attributes);
+        landingWheelModel = builder.createCylinder(0.23f, 0.14f, 0.23f, 16, tyreRubber, attributes);
         damageMarkModel = builder.createSphere(1f, 0.12f, 0.74f, 12, 8, impactScorch, attributes);
 
         Material mineGunMetal = new Material(
@@ -496,7 +497,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             | VertexAttributes.Usage.Normal
             | VertexAttributes.Usage.TextureCoordinates;
         sunsetSkyDomeModel = skyBuilder.createSphere(
-            18000f, 18000f, 18000f, 96, 48, skyMaterial, skyAttributes);
+            50000f, 50000f, 50000f, 128, 64, skyMaterial, skyAttributes);
         sunsetSkyDomeInstance = new ModelInstance(sunsetSkyDomeModel);
 
         // No fog or directional shading on the sky. The generated texture is
@@ -964,6 +965,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_9)) requested = 8;
         else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_0)) requested = 9;
         else if (Gdx.input.isKeyJustPressed(Input.Keys.F)) requested = 10;
+        else if (Gdx.input.isKeyJustPressed(Input.Keys.H)) requested = 11;
+        else if (Gdx.input.isKeyJustPressed(Input.Keys.J)) requested = 12;
+        else if (Gdx.input.isKeyJustPressed(Input.Keys.K)) requested = 13;
         if (requested >= 0) {
             if (isPlaneUnlocked(requested)) {
                 playerAircraftIndex = requested;
@@ -1081,7 +1085,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             width * 0.068f, height * 0.815f);
 
         font.setColor(new Color(0.82f, 0.88f, 0.91f, 1f));
-        font.draw(spriteBatch, "DEVELOPMENT BUILD  /  ALL 11 AIRCRAFT AVAILABLE",
+        font.draw(spriteBatch, "DEVELOPMENT BUILD  /  ALL 14 AIRCRAFT AVAILABLE",
             width * 0.068f, height * 0.765f);
         font.setColor(new Color(0.58f, 0.70f, 0.76f, 1f));
         font.draw(spriteBatch, missionOneSelected
@@ -1101,7 +1105,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         font.draw(spriteBatch, "ENTER  /  SPACE     START FLIGHT", width * 0.068f, height * 0.145f);
         font.getData().setScale(0.98f);
         font.setColor(new Color(0.63f, 0.76f, 0.81f, 1f));
-        font.draw(spriteBatch, "ARROWS OR 1-8, 9, 0, F  SELECT AIRCRAFT   /   TAB  SELECT OPERATION",
+        font.draw(spriteBatch, "ARROWS OR 1-9, 0, F, H, J, K  SELECT AIRCRAFT   /   TAB  SELECT OPERATION",
             width * 0.068f, height * 0.105f);
         if (!menuMessage.isEmpty()) {
             font.setColor(new Color(1f, 0.55f, 0.35f, 1f));
@@ -1113,7 +1117,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         font.draw(spriteBatch, "SELECT AIRCRAFT", panelX + 24f, panelY + panelHeight - 52f);
         font.getData().setScale(0.88f);
         font.setColor(new Color(0.43f, 0.64f, 0.71f, 1f));
-        font.draw(spriteBatch, "DEVELOPMENT  /  ALL 8 UNLOCKED",
+        font.draw(spriteBatch, "DEVELOPMENT  /  ALL 14 AIRCRAFT READY",
             panelX + 24f, panelY + panelHeight - 82f);
 
         font.getData().setScale(1.02f);
@@ -1122,8 +1126,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             boolean selectedRow = i == playerAircraftIndex;
             font.setColor(selectedRow ? new Color(1f, 0.88f, 0.48f, 1f)
                 : new Color(0.77f, 0.87f, 0.90f, 1f));
-            String selectKey = i < 8 ? Integer.toString(i + 1)
-                : (i == 8 ? "9" : (i == 9 ? "0" : "F"));
+            String selectKey = i < 9 ? Integer.toString(i + 1)
+                : (i == 9 ? "0" : (i == 10 ? "F" : (i == 11 ? "H" : (i == 12 ? "J" : "K"))));
             font.draw(spriteBatch, selectKey + "   " + playerAircraftProfiles[i].name,
                 panelX + 31f, rowY + 2f);
             font.setColor(selectedRow ? new Color(0.34f, 0.91f, 0.95f, 1f)
@@ -1336,6 +1340,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_9)) requestedAircraft = 8;
         else if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_0)) requestedAircraft = 9;
         else if (Gdx.input.isKeyJustPressed(Input.Keys.F)) requestedAircraft = 10;
+        else if (Gdx.input.isKeyJustPressed(Input.Keys.H)) requestedAircraft = 11;
+        else if (Gdx.input.isKeyJustPressed(Input.Keys.J)) requestedAircraft = 12;
+        else if (Gdx.input.isKeyJustPressed(Input.Keys.K)) requestedAircraft = 13;
         if (requestedAircraft >= 0) {
             if (isPlaneUnlocked(requestedAircraft)) {
                 playerAircraftIndex = requestedAircraft;
