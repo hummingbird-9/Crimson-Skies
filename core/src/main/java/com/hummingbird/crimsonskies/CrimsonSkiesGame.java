@@ -2021,10 +2021,26 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private void fireGun() {
         player.getForward(forward);
         player.getOrientation(aircraftRotation);
+        Vector3 shotVelocity = new Vector3(forward).scl(GUN_MUZZLE_SPEED)
+            .mulAdd(playerVelocity, 0.78f);
+
+        if (player.stats == AircraftStats.P40) {
+            // Six wing-mounted .50-calibre guns: a wider, lighter stream than
+            // the modern cannon, with no missile rails on this aircraft.
+            float[] gunStations = {-1.80f, -1.25f, -0.70f, 0.70f, 1.25f, 1.80f};
+            for (float station : gunStations) {
+                Vector3 origin = new Vector3(station, -0.14f, -1.25f)
+                    .scl(player.modelScale).rot(aircraftRotation).add(player.position);
+                projectiles.add(new Projectile(origin, new Vector3(shotVelocity),
+                    true, 1.20f, null, false));
+            }
+            return;
+        }
+
         Vector3 origin = new Vector3(-0.48f, 0.23f, -5.45f)
             .scl(player.modelScale).rot(aircraftRotation).add(player.position);
-        Vector3 shotVelocity = new Vector3(forward).scl(GUN_MUZZLE_SPEED).mulAdd(playerVelocity, 0.78f);
-        projectiles.add(new Projectile(origin, shotVelocity, true, 7f * player.stats.airToAir, null, false));
+        projectiles.add(new Projectile(origin, shotVelocity, true,
+            7f * player.stats.airToAir, null, false));
     }
 
     /**
@@ -2344,6 +2360,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         Iterator<Projectile> iterator = projectiles.iterator();
         while (iterator.hasNext()) {
             Projectile projectile = iterator.next();
+            if (!projectile.playerOwned && playerAboveClouds()) {
+                iterator.remove();
+                continue;
+            }
             projectile.life -= delta;
 
             if (projectile.missile && projectile.target != null && projectile.target.active) {
@@ -2582,6 +2602,11 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             : "SCORE  " + score + "      HOSTILES  " + activeEnemyCount()
                 + "      DESTROYED  " + destroyed + "      CAREER KILLS  " + totalKills,
             22f, height - 49f);
+        if (playerAboveClouds()) {
+            font.setColor(new Color(0.95f, 0.84f, 0.62f, 1f));
+            font.draw(spriteBatch, "ABOVE CLOUD DECK  /  RADAR SHADOW  /  HOSTILE FIGHTERS CANNOT TRACK YOU",
+                22f, height - 74f);
+        }
         font.draw(spriteBatch, "HDG  " + String.format(java.util.Locale.ROOT, "%03.0f", headingDegrees)
             + "    SPD  " + (int)(speed * 3.6f) + " KM/H    M " + String.format(java.util.Locale.ROOT, "%.2f", currentMach)
             + "    AGL  " + (int)altitudeAgl + " M"
@@ -2598,8 +2623,12 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             + (throttle >= 100f ? "  A/B" : "")
             + "    G  " + String.format(java.util.Locale.ROOT, "%.1f", gLoad)
             + "    DMG  " + (int)(100f - playerHealth) + "%", width - 350f, height - 52f);
-        font.draw(spriteBatch, "GUN  X     MSL  Z / " + missiles
-            + "     REARM  B     TARGET  TAB     RADAR  M [" + radarRangeLabel + "]     LEVEL  P     VIEW  C [" + cameraName + "]",
+        String weaponControls = player.stats == AircraftStats.P40
+            ? "GUNS  X  /  P-40 WING BATTERY"
+            : (!player.stats.armed ? "UNARMED AIRCRAFT  /  RECON OR TRAINING PROFILE"
+                : "GUN  X     MSL  Z / " + missiles + "     REARM  B");
+        font.draw(spriteBatch, weaponControls
+            + "     TARGET  TAB     RADAR  M [" + radarRangeLabel + "]     LEVEL  P     VIEW  C [" + cameraName + "]",
             22f, 27f);
         font.setColor(new Color(0.58f, 0.76f, 0.84f, 1f));
         font.draw(spriteBatch, playerLanded
