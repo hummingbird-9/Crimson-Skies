@@ -148,6 +148,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private Texture explosionFireTexture;
     private Texture explosionSmokeTexture;
     private Texture sunsetSkyTexture;
+    private Model sunsetSkyDomeModel;
+    private ModelInstance sunsetSkyDomeInstance;
+    private Environment sunsetSkyEnvironment;
     private Model explosionDebrisModel;
     private Model explosionSparkModel;
     private Model landingStrutModel;
@@ -211,6 +214,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         modelBatch = new ModelBatch();
         spriteBatch = new SpriteBatch();
         sunsetSkyTexture = createSunsetSkyTexture();
+        createSunsetSkyDome();
         shapes = new ShapeRenderer();
         font = new BitmapFont();
         font.getData().setScale(1.05f);
@@ -449,11 +453,13 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             b = MathUtils.clamp(b + horizonGlow * 0.015f, 0f, 1f);
             for (int x = 0; x < width; x++) {
                 float nx = x / (float)width;
-                float cloudBand = (float)Math.sin(nx * 31f + Math.sin(t * 19f) * 1.4f)
-                    * (float)Math.sin(nx * 13f - t * 9f);
+                // Integer longitude cycles make the texture seamless at the sphere seam.
+                float cloudBand = (float)Math.sin(nx * MathUtils.PI2 * 7f + Math.sin(t * 19f) * 1.4f)
+                    * (float)Math.sin(nx * MathUtils.PI2 * 3f - t * 9f);
                 float cloudEnvelope = (float)Math.exp(-Math.pow((t - 0.49f) / 0.095f, 2.0));
                 float cloud = MathUtils.clamp((cloudBand - 0.12f) * 0.27f, 0f, 0.20f) * cloudEnvelope;
-                float sunDx = (nx - 0.72f) * width;
+                float sunDx = Math.abs((nx - 0.72f) * width);
+                sunDx = Math.min(sunDx, width - sunDx);
                 float sunDy = (t - 0.485f) * height;
                 float sunDistance = (float)Math.sqrt(sunDx * sunDx + sunDy * sunDy);
                 float sunGlow = MathUtils.clamp(1f - sunDistance / 112f, 0f, 1f);
@@ -480,15 +486,47 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         return texture;
     }
 
+    /**
+     * A complete world-aligned sky sphere. Its centre follows the camera so it
+     * never runs out of range, but the sphere itself is never rotated with the
+     * camera or aircraft. The sun, clouds and horizon therefore stay fixed to
+     * the map's north/east axes through banks, pitch and turns.
+     */
+    private void createSunsetSkyDome() {
+        sunsetSkyTexture.setWrap(Texture.TextureWrap.Repeat, Texture.TextureWrap.ClampToEdge);
+        Material skyMaterial = new Material(
+            TextureAttribute.createDiffuse(sunsetSkyTexture),
+            ColorAttribute.createDiffuse(Color.WHITE),
+            com.badlogic.gdx.graphics.g3d.attributes.IntAttribute.createCullFace(GL20.GL_NONE));
+        ModelBuilder skyBuilder = new ModelBuilder();
+        long skyAttributes = VertexAttributes.Usage.Position
+            | VertexAttributes.Usage.Normal
+            | VertexAttributes.Usage.TextureCoordinates;
+        sunsetSkyDomeModel = skyBuilder.createSphere(
+            18000f, 18000f, 18000f, 96, 48, skyMaterial, skyAttributes);
+        sunsetSkyDomeInstance = new ModelInstance(sunsetSkyDomeModel);
+
+        // No fog or directional shading on the sky. The generated texture is
+        // the complete sky lighting, so its sunset colours stay vivid.
+        sunsetSkyEnvironment = new Environment();
+        sunsetSkyEnvironment.set(
+            new ColorAttribute(ColorAttribute.AmbientLight, 1f, 1f, 1f, 1f));
+    }
+
     private void drawSunsetSkyBackdrop() {
-        if (sunsetSkyTexture == null) return;
+        if (sunsetSkyDomeInstance == null || camera == null) return;
+
+        // Translate only. Never copy camera rotation into this transform.
+        sunsetSkyDomeInstance.transform.idt().translate(camera.position);
+
         Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
-        float width = Gdx.graphics.getWidth(), height = Gdx.graphics.getHeight();
-        spriteBatch.setProjectionMatrix(cameraProjection(width, height));
-        spriteBatch.begin();
-        spriteBatch.setColor(Color.WHITE);
-        spriteBatch.draw(sunsetSkyTexture, 0f, 0f, width, height);
-        spriteBatch.end();
+        Gdx.gl.glDepthMask(false);
+        Gdx.gl.glDisable(GL20.GL_CULL_FACE);
+        modelBatch.begin(camera);
+        modelBatch.render(sunsetSkyDomeInstance, sunsetSkyEnvironment);
+        modelBatch.end();
+        Gdx.gl.glDepthMask(true);
+        Gdx.gl.glEnable(GL20.GL_CULL_FACE);
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
     }
 
@@ -2378,6 +2416,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         if (explosionDebrisModel != null) explosionDebrisModel.dispose();
         if (explosionFireTexture != null) explosionFireTexture.dispose();
         if (explosionSmokeTexture != null) explosionSmokeTexture.dispose();
+        if (sunsetSkyDomeModel != null) sunsetSkyDomeModel.dispose();
         if (sunsetSkyTexture != null) sunsetSkyTexture.dispose();
         if (explosionSparkModel != null) explosionSparkModel.dispose();
         if (landingStrutModel != null) landingStrutModel.dispose();
@@ -2512,6 +2551,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             wingControlRight = visual.modelInstance.getNode("wing_control_right", true);
             leftWingNode = visual.modelInstance.getNode("wing_detach_left", true);
             rightWingNode = visual.modelInstance.getNode("wing_detach_right", true);
+            applyVariantSilhouette();
             leftWingDebris = leftWingNode == null ? null
                 : new ModelInstance(visual.modelInstance.model, leftWingNode.id);
             rightWingDebris = rightWingNode == null ? null
@@ -2535,6 +2575,106 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             }
             leftWingDetached = rightWingDetached = false;
             leftWingDebrisAge = rightWingDebrisAge = 0f;
+        }
+
+        /**
+         * The GLBs share a common base asset pipeline, but their proportions
+         * were too close to read as different aircraft at normal flight-view
+         * distances. Apply aircraft-specific geometry transforms to the actual
+         * fuselage, wings, tails, engines and canards (not just the paint).
+         */
+        private void applyVariantSilhouette() {
+            if (stats == AircraftStats.F16) return;
+
+            float bodyX = 1f, bodyY = 1f, bodyZ = 1f;
+            float wingSpan = 1f, wingChord = 1f, wingSweep = 0f;
+            float tailHeight = 1f, engineWidth = 1f, canardScale = 1f;
+
+            if (stats == AircraftStats.F14) {
+                bodyX = 1.04f; bodyY = 1.02f; bodyZ = 1.12f;
+                wingSpan = 1.14f; wingChord = 1.02f; wingSweep = 25f;
+                tailHeight = 1.18f; engineWidth = 1.22f;
+            } else if (stats == AircraftStats.F15) {
+                bodyX = 0.96f; bodyY = 1.00f; bodyZ = 1.18f;
+                wingSpan = 1.08f; wingChord = 0.92f; wingSweep = 8f;
+                tailHeight = 1.10f; engineWidth = 1.18f;
+            } else if (stats == AircraftStats.F22) {
+                bodyX = 1.12f; bodyY = 0.86f; bodyZ = 1.08f;
+                wingSpan = 1.18f; wingChord = 1.08f; wingSweep = 22f;
+                tailHeight = 1.34f; engineWidth = 1.12f;
+            } else if (stats == AircraftStats.F35) {
+                bodyX = 1.18f; bodyY = 0.96f; bodyZ = 0.98f;
+                wingSpan = 1.16f; wingChord = 1.12f; wingSweep = 18f;
+                tailHeight = 1.48f; engineWidth = 0.70f;
+            } else if (stats == AircraftStats.FA18) {
+                bodyX = 1.08f; bodyY = 1.00f; bodyZ = 1.04f;
+                wingSpan = 1.04f; wingChord = 1.05f; wingSweep = 11f;
+                tailHeight = 1.14f; engineWidth = 1.18f;
+            } else if (stats == AircraftStats.MIG29) {
+                bodyX = 1.12f; bodyY = 1.06f; bodyZ = 1.08f;
+                wingSpan = 1.14f; wingChord = 1.06f; wingSweep = 15f;
+                tailHeight = 1.22f; engineWidth = 1.26f;
+            } else if (stats == AircraftStats.TYPHOON) {
+                bodyX = 0.98f; bodyY = 0.96f; bodyZ = 0.98f;
+                wingSpan = 1.06f; wingChord = 0.92f; wingSweep = 25f;
+                tailHeight = 1.16f; engineWidth = 1.08f; canardScale = 1.55f;
+            } else if (stats == AircraftStats.RAFALE) {
+                bodyX = 1.04f; bodyY = 0.97f; bodyZ = 1.00f;
+                wingSpan = 1.10f; wingChord = 0.96f; wingSweep = 21f;
+                tailHeight = 1.12f; engineWidth = 1.06f; canardScale = 1.30f;
+            } else if (stats == AircraftStats.GRIPEN) {
+                bodyX = 0.90f; bodyY = 0.94f; bodyZ = 0.92f;
+                wingSpan = 0.94f; wingChord = 0.90f; wingSweep = 27f;
+                tailHeight = 1.02f; engineWidth = 0.72f; canardScale = 1.48f;
+            } else if (stats == AircraftStats.SU27) {
+                bodyX = 1.18f; bodyY = 1.06f; bodyZ = 1.20f;
+                wingSpan = 1.22f; wingChord = 1.10f; wingSweep = 16f;
+                tailHeight = 1.30f; engineWidth = 1.28f;
+            }
+
+            // Keep the fuselage, canopy and aft body in proportion with one another.
+            scaleNode("airframe", bodyX, bodyY, bodyZ);
+            scaleNode("canopy", bodyX, bodyY, bodyZ);
+            scaleNode("stabilator", bodyX, bodyY, bodyZ);
+            scaleNode("exhaust", bodyX, bodyY, bodyZ);
+            scaleNode("gear", bodyX, bodyY, bodyZ);
+            scaleNode("fin_control", bodyX, bodyY, bodyZ);
+
+            // Apply mirrored sweep and span to both actual wing meshes and
+            // their moving control surfaces. Positive left / negative right
+            // rotation sweeps both tips aft in the aircraft's local frame.
+            scaleNode(leftWingNode, wingSpan, 1f, wingChord);
+            scaleNode(rightWingNode, wingSpan, 1f, wingChord);
+            scaleNode(wingControlLeft, wingSpan, 1f, wingChord);
+            scaleNode(wingControlRight, wingSpan, 1f, wingChord);
+            rotateNode(leftWingNode, wingSweep);
+            rotateNode(rightWingNode, -wingSweep);
+            rotateNode(wingControlLeft, wingSweep);
+            rotateNode(wingControlRight, -wingSweep);
+
+            scaleNode(visual.modelInstance.getNode("signature_fins", true),
+                bodyX, bodyY * tailHeight, bodyZ);
+            scaleNode(visual.modelInstance.getNode("signature_engines", true),
+                bodyX * engineWidth, bodyY, bodyZ);
+
+            // Only the Euro-canard aircraft have these nodes; amplifying their
+            // size makes the Typhoon, Rafale and Gripen unmistakable in profile.
+            scaleNode(visual.modelInstance.getNode("canards", true),
+                canardScale, canardScale, canardScale);
+            scaleNode(visual.modelInstance.getNode("canards_right", true),
+                canardScale, canardScale, canardScale);
+        }
+
+        private void scaleNode(Node node, float x, float y, float z) {
+            if (node != null) node.scale.set(x, y, z);
+        }
+
+        private void scaleNode(String nodeName, float x, float y, float z) {
+            scaleNode(visual.modelInstance.getNode(nodeName, true), x, y, z);
+        }
+
+        private void rotateNode(Node node, float degrees) {
+            if (node != null && degrees != 0f) node.rotation.setFromAxis(Vector3.Y, degrees);
         }
 
         private void applyAirframeLivery(ModelInstance instance, Texture livery) {
