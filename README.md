@@ -10,7 +10,7 @@ The game currently boots directly into an endless free-flight sandbox so flight 
 
 - Eight selectable player aircraft: F-16, F-14, F-15, F-22, F-35, F/A-18, MiG-29 and Eurofighter Typhoon. Each uses its own speed, air-to-air, air-to-ground, mobility, stability and defense profile.
 - The enemy roster rotates through ten types, including Rafale, Gripen and Su-27, with individual aircraft performance profiles.
-- Player and enemy fighters use quaternion attitude, velocity, thrust, aerodynamic lift and drag, gravity, wind, throttle response and stall behavior. Full afterburner can push the player through Mach 1; the F-16 also animates its aileron/elevon, stabilator and rudder controls.
+- Player and enemy fighters use quaternion attitude, velocity, thrust, aerodynamic lift and drag, gravity, wind and throttle response. Aerodynamic stall penalties are temporarily disabled during flight tuning; banked turns retain more energy, and pitching up near the ground adds a small recovery lift assist. Full afterburner can push the player through Mach 1; the F-16 also animates its aileron/elevon, stabilator and rudder controls.
 - Three hostile aircraft remain in the engagement. Enemies perform lead-pursuit attack passes and extend after firing; each recycled enemy slot rotates to a different model and performance profile after it is destroyed, crashes or drifts out of range.
 - Forward guns, selected-target cycling, a timed forward-cone missile lock, velocity-leading guided missiles, and unguided straight-flying missile launches when no lock is available. Aircraft generally take multiple missile hits.
 - AC04-inspired heading-up radar, selectable radar scales, target brackets, target range and lock progress, heading/speed/height-above-ground/throttle/damage readouts. A terrain-proximity PULL UP warning appears at low altitude, especially during a descent.
@@ -41,7 +41,7 @@ The art and rendering lean into a low-poly late-90s look: nearest-filtered pixel
 | 1–8 | Select F-16, F-14, F-15, F-22, F-35, F/A-18, MiG-29 or Typhoon |
 | R | Reset the test area |
 
-The control layout follows the broad Normal-mode pattern of AC04: pitch and roll are the primary flight axes, while yaw is reserved for slower corrections. Pitch and roll response are tuned for quicker arcade handling, with stronger elevon authority and more wing lift for faster pull-ups and banked turns. For a tighter turn, roll into the turn and pull back: banked lift bends the actual velocity vector, with induced drag increasing during hard pulls.
+The control layout follows the broad Normal-mode pattern of AC04: pitch and roll are the primary flight axes, while yaw is reserved for slower corrections. Pitch and roll response are tuned for quicker arcade handling, with stronger elevon authority and more wing lift for faster pull-ups and banked turns. For a tighter turn, roll into the turn and pull back: banked lift bends the actual velocity vector, while reduced induced drag helps preserve speed. A temporary low-altitude recovery assist adds lift while actively pitching up close to the terrain.
 
 ## Build
 

@@ -439,8 +439,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         }
         airVelocity.set(playerVelocity).sub(wind);
         float controlAirspeed = airVelocity.len();
-        float authority = MathUtils.clamp(0.34f + controlAirspeed / 245f, 0.38f, 1.18f)
-            * player.stats.mobility * (1f - stallSeverity * 0.28f);
+        // Keep useful control authority at low speed while stall penalties are
+        // temporarily disabled for arcade flight tuning.
+        float authority = MathUtils.clamp(0.52f + controlAirspeed / 220f, 0.52f, 1.22f)
+            * player.stats.mobility;
         float controlResponse = 1f - (float)Math.exp(-15f * delta);
         pitchRate = MathUtils.lerp(pitchRate, pitchInput * 78f * authority, controlResponse);
         rollRate = MathUtils.lerp(rollRate, rollInput * 178f * authority, controlResponse);
@@ -489,21 +491,18 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             * 0.5f * MathUtils.degreesToRadians * 0.92f;
         float effectiveAngleOfAttack = angleOfAttack + elevonLift + coordinatedTurnBias;
 
-        // A little positive lift at neutral stick keeps the aircraft flying
-        // level at cruise. The higher CL limit allows firm arcade pull-ups.
-        float liftCoefficient = MathUtils.clamp((effectiveAngleOfAttack + 0.10f) * 4.0f, -1.60f, 2.05f);
-
-        // Accelerated stall: the required stall speed rises with aerodynamic
-        // load factor, but ordinary banks no longer trigger an instant stall.
-        float estimatedLiftG = Math.abs(liftCoefficient) * airspeed * airspeed * 0.00072f / 9.81f;
-        float acceleratedStallSpeed = 75f * (float)Math.sqrt(Math.max(1f, estimatedLiftG))
-            / player.stats.stability;
-        float lowSpeedStall = MathUtils.clamp((acceleratedStallSpeed - airspeed) / 11f, 0f, 1f);
-        float highAngleStall = MathUtils.clamp((Math.max(0f, effectiveAngleOfAttack) * MathUtils.radiansToDegrees - 38f) / 20f, 0f, 1f)
-            * MathUtils.clamp((360f - airspeed) / 100f, 0.25f, 1f);
-        stallSeverity = Math.max(lowSpeedStall, highAngleStall);
-        stalled = stallSeverity > 0.12f;
-        liftCoefficient *= 1f - 0.34f * stallSeverity;
+        // Temporary arcade tuning: aerodynamic stall onset and its lift loss
+        // are disabled. Keep a capped lift curve, with a small terrain recovery
+        // assist only while the pilot is actively pitching up near the ground.
+        float terrainClearance = player.position.y
+            - TerrainWorld.surfaceHeightAt(player.position.x, player.position.z);
+        float pullUpAssist = pitchInput > 0f
+            ? MathUtils.clamp((180f - terrainClearance) / 180f, 0f, 1f) * 0.28f
+            : 0f;
+        float liftCoefficient = MathUtils.clamp(
+            (effectiveAngleOfAttack + 0.10f) * 4.0f + pullUpAssist, -1.60f, 2.25f);
+        stallSeverity = 0f;
+        stalled = false;
 
         // Lift is perpendicular to relative wind and follows the aircraft's
         // wing plane, including inverted flight and sustained rolls.
@@ -511,12 +510,12 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         airflowDirection.set(airVelocity).nor();
         liftDirection.mulAdd(airflowDirection, -liftDirection.dot(airflowDirection));
         if (liftDirection.len2() > 0.0001f) liftDirection.nor();
-        playerVelocity.mulAdd(liftDirection, airspeed * airspeed * 0.00072f * liftCoefficient * delta);
+        playerVelocity.mulAdd(liftDirection, airspeed * airspeed * 0.00080f * liftCoefficient * delta);
 
         // Lower parasite drag preserves energy in a sustained turn; induced
         // drag still rises with lift coefficient, so hard pulls cost speed.
         float drag = 0.00004f * airspeed * airspeed
-            + 0.000052f * airspeed * airspeed * liftCoefficient * liftCoefficient;
+            + 0.000018f * airspeed * airspeed * liftCoefficient * liftCoefficient;
         playerVelocity.mulAdd(airVelocity, -drag / Math.max(1f, airspeed) * delta);
         playerVelocity.y -= 9.8f * delta;
         // Vertical-tail stability damps sideslip relative to the air mass.
@@ -954,15 +953,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 MathUtils.cos(commandedBank * MathUtils.degreesToRadians)) - 1f) * 0.10f;
             float effectiveAngleOfAttack = angleOfAttack + bankLiftBias;
             float liftCoefficient = MathUtils.clamp((effectiveAngleOfAttack + 0.10f) * 4.0f, -1.55f, 2.0f);
-            float estimatedLiftG = Math.abs(liftCoefficient) * airspeed * airspeed * 0.00072f / 9.81f;
-            float acceleratedStallSpeed = 75f * (float)Math.sqrt(Math.max(1f, estimatedLiftG))
-                / aircraft.stats.stability;
-            float lowSpeedStall = MathUtils.clamp((acceleratedStallSpeed - airspeed) / 11f, 0f, 1f);
-            float highAngleStall = MathUtils.clamp((Math.max(0f, effectiveAngleOfAttack) * MathUtils.radiansToDegrees - 38f) / 20f, 0f, 1f)
-                * MathUtils.clamp((360f - airspeed) / 100f, 0.25f, 1f);
-            float enemyStallSeverity = Math.max(lowSpeedStall, highAngleStall);
-            enemy.stalled = enemyStallSeverity > 0.12f;
-            liftCoefficient *= 1f - 0.34f * enemyStallSeverity;
+            // Enemy stall penalties are temporarily disabled too, so high-AoA
+            // manoeuvres remain predictable while the flight model is tuned.
+            enemy.stalled = false;
 
             enemy.liftDirection.set(Vector3.Y).rot(enemy.orientationMatrix).nor();
             enemy.airflowDirection.set(enemy.airVelocity).nor();
