@@ -497,7 +497,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             | VertexAttributes.Usage.Normal
             | VertexAttributes.Usage.TextureCoordinates;
         sunsetSkyDomeModel = skyBuilder.createSphere(
-            50000f, 50000f, 50000f, 128, 64, skyMaterial, skyAttributes);
+            9000f, 9000f, 9000f, 128, 64, skyMaterial, skyAttributes);
         sunsetSkyDomeInstance = new ModelInstance(sunsetSkyDomeModel);
 
         // No fog or directional shading on the sky. The generated texture is
@@ -628,12 +628,12 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         }
 
         Model airframe = builder.end();
-        Model aileron = buildControlSurfaceModel(2.1f, 0.62f, shape.trim);
+        Model aileron = buildControlSurfaceModel(MathUtils.clamp(shape.wingSpan * 0.18f, 1.55f, 2.85f), 0.62f, shape.trim);
         Model tailControl = buildControlSurfaceModel(Math.max(1.2f, shape.tailSpan * 0.48f), 0.72f, shape.trim);
         Model rudder = buildRudderModel(shape.trim);
         Model propeller = shape.propeller ? buildPropellerModel(shape.trim) : null;
         return new AircraftModel(airframe, aileron, tailControl, rudder, propeller,
-            shape.wingSpan, shape.length, shape.tailSpan, shape.propeller);
+            shape, shape.propeller);
     }
 
     /** Thin, translucent annular shell with a sharp apex and feathered widening aft. */
@@ -887,27 +887,80 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     }
 
     private void buildCloudFormationModel() {
-        ModelBuilder builder=new ModelBuilder();
+        ModelBuilder builder = new ModelBuilder();
         builder.begin();
-        long attrs=VertexAttributes.Usage.Position|VertexAttributes.Usage.Normal;
-        Material material=new Material(
-            ColorAttribute.createDiffuse(new Color(0.78f,0.83f,0.88f,0.84f)),
-            new BlendingAttribute(GL20.GL_SRC_ALPHA,GL20.GL_ONE_MINUS_SRC_ALPHA,0.84f),
+        long attrs = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal;
+        Material material = new Material(
+            ColorAttribute.createDiffuse(new Color(0.78f, 0.84f, 0.91f, 0.68f)),
+            new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA, 0.55f),
             com.badlogic.gdx.graphics.g3d.attributes.IntAttribute.createCullFace(GL20.GL_NONE));
-        MeshPartBuilder puffs=builder.part("stratocumulus-bank",GL20.GL_TRIANGLES,attrs,material);
-        float[][] forms={
-            {0f,0f,0f,720f,90f,300f},{-470f,25f,70f,390f,120f,245f},
-            {430f,45f,-55f,430f,135f,270f},{-230f,95f,-240f,340f,150f,245f},
-            {210f,85f,245f,380f,150f,250f},{-760f,0f,-240f,260f,105f,210f},
-            {760f,10f,210f,310f,112f,220f},{0f,105f,440f,320f,125f,230f},
-            {90f,55f,-500f,360f,115f,235f}
+        MeshPartBuilder cloud = builder.part("faceted-stratocumulus-bank",
+            GL20.GL_TRIANGLES, attrs, material);
+
+        // Wide, low overlapping masses make a broken cloud deck rather than
+        // a stack of obvious spheres. Each lobe has a deliberately angular rim.
+        float[][] forms = {
+            {0f, 0f, 0f, 520f, 105f, 245f, 0.10f},
+            {-340f, 18f, 45f, 330f, 90f, 205f, 0.75f},
+            {350f, 28f, -35f, 350f, 98f, 218f, 1.25f},
+            {-205f, 58f, -205f, 285f, 90f, 190f, 2.10f},
+            {205f, 50f, 210f, 310f, 95f, 205f, 2.80f},
+            {-665f, -6f, -170f, 245f, 72f, 168f, 3.35f},
+            {670f, 0f, 150f, 270f, 78f, 178f, 4.00f},
+            {-25f, 42f, 390f, 280f, 83f, 190f, 4.65f},
+            {65f, 32f, -390f, 295f, 88f, 195f, 5.35f}
         };
-        for(float[] f:forms){
-            cloudTransform.idt().translate(f[0],f[1],f[2]).scale(f[3],f[4],f[5]);
-            puffs.setVertexTransform(cloudTransform);
-            puffs.sphere(1f,1f,1f,20,12);
+        for (float[] form : forms) {
+            addLowPolyCloudLobe(cloud, form[0], form[1], form[2],
+                form[3], form[4], form[5], form[6]);
         }
-        cloudFormationModel=builder.end();
+        cloudFormationModel = builder.end();
+    }
+
+    private void addLowPolyCloudLobe(MeshPartBuilder mesh, float centerX, float centerY,
+                                     float centerZ, float halfWidth, float height,
+                                     float halfDepth, float phase) {
+        final int segments = 8;
+        final float[] ringHeight = {-0.16f, 0.02f, 0.58f, 0.82f};
+        final float[] ringScale = {0.76f, 1.00f, 0.62f, 0.16f};
+        short[][] rings = new short[ringHeight.length][segments];
+
+        for (int ring = 0; ring < ringHeight.length; ring++) {
+            for (int i = 0; i < segments; i++) {
+                float angle = MathUtils.PI2 * i / segments + phase;
+                float irregular = 1f
+                    + 0.12f * MathUtils.sin(angle * 2f + phase * 1.7f)
+                    + 0.055f * MathUtils.cos(angle * 3f - phase * 0.8f);
+                float nx = MathUtils.cos(angle);
+                float nz = MathUtils.sin(angle);
+                float x = centerX + nx * halfWidth * ringScale[ring] * irregular;
+                float y = centerY + height * ringHeight[ring]
+                    + 0.035f * height * MathUtils.sin(angle * 2f + phase);
+                float z = centerZ + nz * halfDepth * ringScale[ring] * irregular;
+                Vector3 normal = new Vector3(nx * 0.62f, 0.72f, nz * 0.62f).nor();
+                rings[ring][i] = addMeshVertex(mesh, x, y, z,
+                    normal.x, normal.y, normal.z, Color.WHITE);
+            }
+        }
+
+        short underside = addMeshVertex(mesh, centerX, centerY - height * 0.19f,
+            centerZ, 0f, -1f, 0f, Color.WHITE);
+        short crown = addMeshVertex(mesh, centerX, centerY + height * 0.86f,
+            centerZ, 0f, 1f, 0f, Color.WHITE);
+        for (int i = 0; i < segments; i++) {
+            int next = (i + 1) % segments;
+            mesh.triangle(underside, rings[0][next], rings[0][i]);
+            for (int ring = 0; ring < ringHeight.length - 1; ring++) {
+                short a = rings[ring][i];
+                short b = rings[ring][next];
+                short c = rings[ring + 1][next];
+                short d = rings[ring + 1][i];
+                mesh.triangle(a, b, c);
+                mesh.triangle(a, c, d);
+            }
+            mesh.triangle(rings[ringHeight.length - 1][i],
+                rings[ringHeight.length - 1][next], crown);
+        }
     }
 
     private void prepareClouds(float worldX,float worldZ) {
@@ -2935,14 +2988,14 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
     private static final class AircraftModel {
         final Model airframe, aileron, tailControl, rudder, propeller;
-        final float wingSpan, length, tailSpan;
+        final AirframeShape shape;
         final boolean hasPropeller;
 
         AircraftModel(Model airframe,Model aileron,Model tailControl,Model rudder,Model propeller,
-                      float wingSpan,float length,float tailSpan,boolean hasPropeller) {
+                      AirframeShape shape,boolean hasPropeller) {
             this.airframe=airframe; this.aileron=aileron; this.tailControl=tailControl;
-            this.rudder=rudder; this.propeller=propeller; this.wingSpan=wingSpan;
-            this.length=length; this.tailSpan=tailSpan; this.hasPropeller=hasPropeller;
+            this.rudder=rudder; this.propeller=propeller; this.shape=shape;
+            this.hasPropeller=hasPropeller;
         }
 
         void dispose() {
@@ -3063,41 +3116,61 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
         private void renderControlSurfaces(ModelBatch batch) {
             float scale = modelScale;
-            float aileronX = Math.max(1.8f, modelAsset.wingSpan * 0.34f);
-            float aileronZ = -modelAsset.length * 0.10f + 2.65f;
+            AirframeShape shape = modelAsset.shape;
+
+            // Aircraft nose points toward -Z. Interpolate the wing's actual
+            // leading edge and chord at the aileron's spanwise station, then
+            // place the flap just inside the trailing edge.
+            float aileronX = shape.wingSpan * 0.34f;
+            float wingFraction = MathUtils.clamp(
+                aileronX / Math.max(0.5f, shape.wingSpan * 0.5f), 0.52f, 0.88f);
+            float wingLeadingZ = -shape.length * 0.10f + shape.sweep * wingFraction;
+            float wingChord = MathUtils.lerp(shape.rootChord, shape.tipChord, wingFraction);
+            float aileronZ = wingLeadingZ + wingChord - 0.27f;
+            float aileronY = shape.wingY + 0.13f;
+
             if (!leftWingDetached) {
                 leftAileron.transform.idt().translate(position).rotate(orientation)
-                    .scale(scale, scale, scale).translate(-aileronX, -0.02f, aileronZ)
+                    .scale(scale, scale, scale).translate(-aileronX, aileronY, aileronZ)
                     .rotate(Vector3.X, leftElevonDeflection);
                 batch.render(leftAileron, environment);
             }
             if (!rightWingDetached) {
                 rightAileron.transform.idt().translate(position).rotate(orientation)
-                    .scale(scale, scale, scale).translate(aileronX, -0.02f, aileronZ)
+                    .scale(scale, scale, scale).translate(aileronX, aileronY, aileronZ)
                     .rotate(Vector3.X, rightElevonDeflection);
                 batch.render(rightAileron, environment);
             }
 
-            float tailX = Math.max(0.8f, modelAsset.tailSpan * 0.27f);
-            float tailZ = modelAsset.length * 0.30f + 0.42f;
+            // Elevators follow the aft edge of each horizontal tailplane too;
+            // this matters especially on long-swept tails and the SR-71.
+            float tailX = shape.tailSpan * 0.27f;
+            float tailFraction = MathUtils.clamp(
+                tailX / Math.max(0.5f, shape.tailSpan * 0.5f), 0.50f, 0.82f);
+            float tailLeadingZ = shape.length * 0.30f + shape.tailSweep * tailFraction;
+            float tailChord = MathUtils.lerp(shape.tailChord,
+                shape.tailChord * 0.46f, tailFraction);
+            float tailZ = tailLeadingZ + tailChord - 0.32f;
+            float tailY = 0.055f;
+
             leftTailControl.transform.idt().translate(position).rotate(orientation)
-                .scale(scale, scale, scale).translate(-tailX, 0.03f, tailZ)
+                .scale(scale, scale, scale).translate(-tailX, tailY, tailZ)
                 .rotate(Vector3.X, tailDeflection);
             rightTailControl.transform.idt().translate(position).rotate(orientation)
-                .scale(scale, scale, scale).translate(tailX, 0.03f, tailZ)
+                .scale(scale, scale, scale).translate(tailX, tailY, tailZ)
                 .rotate(Vector3.X, tailDeflection);
             batch.render(leftTailControl, environment);
             batch.render(rightTailControl, environment);
 
             rudder.transform.idt().translate(position).rotate(orientation)
-                .scale(scale, scale, scale).translate(0f, 1.08f, modelAsset.length * 0.31f)
+                .scale(scale, scale, scale).translate(0f, 1.08f, shape.length * 0.31f)
                 .rotate(Vector3.Y, rudderDeflection);
             batch.render(rudder, environment);
 
             if (propeller != null) {
                 propeller.transform.idt().translate(position).rotate(orientation)
                     .scale(scale, scale, scale)
-                    .translate(0f, 0f, -modelAsset.length * 0.525f)
+                    .translate(0f, 0f, -shape.length * 0.525f)
                     .rotate(Vector3.Z, missionTime * 1720f);
                 batch.render(propeller, environment);
             }
