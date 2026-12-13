@@ -39,6 +39,10 @@ public final class TerrainWorld implements Disposable {
     private static final float SEA_LEVEL = 0f;
     private static final float RIVER_LEVEL = 2.2f;
     private static final float VOLCANO_CELL = 1420f;
+    private static final float[] MINING_TUNNEL_Z = {-900f, -2200f, -3450f};
+    private static final float MINING_TUNNEL_HALF_LENGTH = 178f;
+    private static final float MINING_TUNNEL_HALF_WIDTH = 82f;
+    private static final float MINING_TUNNEL_HEIGHT = 76f;
 
     private static final long TERRAIN_SEED = 0x4C534B59534B4945L;
     private static boolean hydraulicMiningActive;
@@ -124,16 +128,49 @@ public final class TerrainWorld implements Disposable {
             float disturbed = height + tailings - Math.max(mainCut, Math.max(leftCut, rightCut))
                 - Math.max(pitA, pitB);
             height = height + (disturbed - height) * hydraulicMiningMask(worldX, worldZ);
-            // Keep the worked valley above the regional water plane; the cut
-            // shelves still fall sharply away from untouched ground.
             height = Math.max(4.5f, height);
         }
+        if (hydraulicMiningActive) height = carveMiningTunnel(worldX, worldZ, height);
         return height;
+    }
+
+    public static float miningChannelCenterX(float z) {
+        return mineMainChannelX(z);
     }
 
     private static float mineMainChannelX(float z) {
         return 145f * (float)Math.sin((z + 650f) * 0.00112f)
             + 58f * (float)Math.sin(z * 0.00265f);
+    }
+
+    private static float carveMiningTunnel(float x, float z, float originalHeight) {
+        float carvedHeight = originalHeight;
+        for (float tunnelZ : MINING_TUNNEL_Z) {
+            float along = Math.abs(z - tunnelZ);
+            if (along > MINING_TUNNEL_HALF_LENGTH + 34f) continue;
+            float across = Math.abs(x - mineMainChannelX(z));
+            if (across > MINING_TUNNEL_HALF_WIDTH + 25f) continue;
+            float sideMask = 1f - smoothStep(MINING_TUNNEL_HALF_WIDTH - 9f,
+                MINING_TUNNEL_HALF_WIDTH + 25f, across);
+            float endMask = 1f - smoothStep(MINING_TUNNEL_HALF_LENGTH - 22f,
+                MINING_TUNNEL_HALF_LENGTH + 34f, along);
+            carvedHeight = lerp(carvedHeight, 7.5f, sideMask * endMask);
+        }
+        return carvedHeight;
+    }
+
+    /** Returns the mine tunnel roof height, or positive infinity outside a tunnel. */
+    public static float miningTunnelCeilingAt(float x, float z) {
+        if (!hydraulicMiningActive) return Float.POSITIVE_INFINITY;
+        for (float tunnelZ : MINING_TUNNEL_Z) {
+            if (Math.abs(z - tunnelZ) > MINING_TUNNEL_HALF_LENGTH) continue;
+            float across = Math.abs(x - mineMainChannelX(z));
+            if (across >= MINING_TUNNEL_HALF_WIDTH) continue;
+            float normalized = across / MINING_TUNNEL_HALF_WIDTH;
+            return 13.5f + MINING_TUNNEL_HEIGHT
+                * (float)Math.sqrt(Math.max(0f, 1f - normalized * normalized));
+        }
+        return Float.POSITIVE_INFINITY;
     }
 
     private static float hydraulicMiningMask(float x, float z) {
@@ -454,6 +491,7 @@ public final class TerrainWorld implements Disposable {
         addTrees(builder, attributes, originX, originZ, step);
         addVolcanoDetails(builder, attributes, chunkX, chunkZ);
         addHydraulicMiningStructures(builder, attributes, originX, originZ);
+        addMiningTunnelRoofs(builder, attributes, originX, originZ);
 
         Model model = builder.end();
         TerrainChunk chunk = new TerrainChunk(chunkX, chunkZ, model);
@@ -678,6 +716,49 @@ public final class TerrainWorld implements Disposable {
         }
     }
 
+    private void addMiningTunnelRoofs(ModelBuilder builder, long attributes,
+                                      float originX, float originZ) {
+        if (!hydraulicMiningActive) return;
+        Material rock = new Material(
+            ColorAttribute.createDiffuse(Color.WHITE),
+            com.badlogic.gdx.graphics.g3d.attributes.IntAttribute.createCullFace(GL20.GL_NONE));
+        MeshPartBuilder roof = builder.part("mine-tunnel-rock-roofs",
+            GL20.GL_TRIANGLES, attributes, rock);
+        final int zSlices = 18;
+        final int archSegments = 14;
+        for (float tunnelZ : MINING_TUNNEL_Z) {
+            float centerAtPortal = mineMainChannelX(tunnelZ);
+            if (!insideChunk(centerAtPortal, tunnelZ, originX, originZ)) continue;
+            short[][] rings = new short[zSlices + 1][archSegments + 1];
+            for (int slice = 0; slice <= zSlices; slice++) {
+                float z = tunnelZ - MINING_TUNNEL_HALF_LENGTH
+                    + 2f * MINING_TUNNEL_HALF_LENGTH * slice / zSlices;
+                float centerX = mineMainChannelX(z);
+                for (int segment = 0; segment <= archSegments; segment++) {
+                    float angle = MathUtils.PI * segment / archSegments;
+                    float waviness = 1f + 0.025f * MathUtils.sin(segment * 1.7f + slice * 0.63f);
+                    float x = centerX + MathUtils.cos(angle) * MINING_TUNNEL_HALF_WIDTH * waviness;
+                    float y = 13.5f + MathUtils.sin(angle) * MINING_TUNNEL_HEIGHT
+                        * (0.97f + 0.025f * MathUtils.cos(slice * 0.7f + segment));
+                    float shade = 0.23f + 0.075f * MathUtils.sin(angle * 2f + slice * 0.28f);
+                    Color rockColor = new Color(shade * 0.94f, shade, shade * 1.04f, 1f);
+                    vertexInfo.setPos(x, y, z).setNor(0f, -1f, 0f).setCol(rockColor);
+                    rings[slice][segment] = roof.vertex(vertexInfo);
+                }
+            }
+            for (int slice = 0; slice < zSlices; slice++) {
+                for (int segment = 0; segment < archSegments; segment++) {
+                    short a = rings[slice][segment];
+                    short b = rings[slice][segment + 1];
+                    short c = rings[slice + 1][segment + 1];
+                    short d = rings[slice + 1][segment];
+                    roof.triangle(a, c, b);
+                    roof.triangle(a, d, c);
+                }
+            }
+        }
+    }
+
     private void addTrees(ModelBuilder builder, long attributes, float originX, float originZ, float step) {
         List<TreePlacement> trees = new java.util.ArrayList<>();
         Random random = new Random((((long)(originX / CHUNK_SIZE)) << 32)
@@ -738,12 +819,13 @@ public final class TerrainWorld implements Disposable {
                 float centerX = volcanoCenterX(cellX, cellZ);
                 float centerZ = volcanoCenterZ(cellX, cellZ);
                 if (insideChunk(centerX, centerZ, originX, originZ)) {
-                    volcanoes.add(new VolcanoPlacement(centerX, centerZ));
+                    volcanoes.add(new VolcanoPlacement(centerX, centerZ,
+                        isActiveVolcanoCell(cellX, cellZ)));
                 }
             }
         }
         if (insideChunk(560f, -470f, originX, originZ)) {
-            volcanoes.add(new VolcanoPlacement(560f, -470f));
+            volcanoes.add(new VolcanoPlacement(560f, -470f, true));
         }
         if (volcanoes.isEmpty()) return;
 
@@ -751,6 +833,7 @@ public final class TerrainWorld implements Disposable {
         MeshPartBuilder lava = builder.part("volcano-lava", GL20.GL_TRIANGLES, attributes, whiteMaterial);
         lava.setColor(lavaColor);
         for (VolcanoPlacement volcano : volcanoes) {
+            if (!volcano.active) continue;
             float centerY = heightAt(volcano.x, volcano.z) + 1.8f;
             vertexInfo.setPos(volcano.x, centerY, volcano.z).setNor(0f, 1f, 0f).setCol(lavaColor);
             short center = lava.vertex(vertexInfo);
@@ -764,114 +847,160 @@ public final class TerrainWorld implements Disposable {
             for (int i = 0; i < ring.length; i++) lava.triangle(center, ring[(i + 1) % ring.length], ring[i]);
         }
 
-        // Translucent ash is one continuous, wind-sheared mesh per volcano,
-        // not a few opaque spheres stacked over the crater.
-        Material smokeMaterial = new Material(
+        // Steam is pale and translucent, with a narrow vent stem, broad
+        // billowing sheets and wind-torn wisps. Only selected volcanoes erupt.
+        Material steamMaterial = new Material(
             ColorAttribute.createDiffuse(Color.WHITE),
-            new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA, 0.76f),
+            new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA, 0.44f),
             com.badlogic.gdx.graphics.g3d.attributes.IntAttribute.createCullFace(GL20.GL_NONE));
-        MeshPartBuilder smoke = builder.part("volcano-ash-plume",
-            GL20.GL_TRIANGLES, attributes, smokeMaterial);
+        MeshPartBuilder steam = builder.part("active-volcano-steam",
+            GL20.GL_TRIANGLES, attributes, steamMaterial);
         for (VolcanoPlacement volcano : volcanoes) {
+            if (!volcano.active) continue;
             float centerY = heightAt(volcano.x, volcano.z) + 1.8f;
-            addVolcanoSmokePlume(smoke, volcano, centerY);
+            addVolcanoSteamPlume(steam, volcano, centerY);
         }
     }
 
     /**
-     * Builds an irregular rising ash column. Each horizontal cross-section is
-     * faceted and offset from the one below it, so the plume swells, tumbles
-     * and leans downwind instead of reading as a stack of geometric balls.
+     * Pale superheated steam: a narrow fast-rising stem breaks into bent,
+     * overlapping sheets. The flattened, faceted profile avoids round puff
+     * silhouettes and keeps the effect consistent with the low-poly world.
      */
-    private void addVolcanoSmokePlume(MeshPartBuilder smoke,
+    private void addVolcanoSteamPlume(MeshPartBuilder steam,
                                       VolcanoPlacement volcano, float groundY) {
-        final float[] heights = {
-            18f, 34f, 56f, 82f, 112f, 146f, 182f, 220f,
-            258f, 296f, 332f, 366f, 396f
-        };
-        final float[] radiusX = {
-            7f, 9f, 13f, 18f, 25f, 33f, 42f, 50f,
-            56f, 57f, 51f, 39f, 23f
-        };
-        final float[] radiusZ = {
-            7f, 8f, 11f, 15f, 21f, 28f, 35f, 41f,
-            45f, 46f, 42f, 33f, 20f
-        };
-        final int segments = 10;
-        short[][] rings = new short[heights.length][segments];
-
-        // Fixed per-volcano phase keeps the mesh stable when terrain chunks
-        // are rebuilt as the player moves around the world.
-        float phase = MathUtils.sin(volcano.x * 0.0137f + volcano.z * 0.0071f) * 2.4f;
-        float windX = 0.17f + 0.035f * MathUtils.sin(volcano.z * 0.002f);
-        float windZ = -0.105f + 0.025f * MathUtils.cos(volcano.x * 0.0017f);
+        final float[] heights = {12f, 28f, 49f, 74f, 103f, 135f, 170f,
+            207f, 245f, 281f, 314f, 343f, 366f};
+        final float[] width = {8f, 11f, 15f, 20f, 27f, 36f, 44f,
+            51f, 58f, 62f, 57f, 45f, 29f};
+        final float[] depth = {8f, 10f, 14f, 19f, 24f, 29f, 34f,
+            36f, 38f, 39f, 37f, 31f, 22f};
+        final int sides = 9;
+        short[][] rings = new short[heights.length][sides];
+        float phase = MathUtils.sin(volcano.x * 0.009f + volcano.z * 0.006f) * 2.5f;
+        float windX = 0.19f + 0.045f * MathUtils.sin(volcano.z * 0.0017f);
+        float windZ = -0.12f + 0.035f * MathUtils.cos(volcano.x * 0.0014f);
 
         for (int ring = 0; ring < heights.length; ring++) {
             float h = heights[ring];
             float t = ring / (float)(heights.length - 1);
-            // A changing centreline gives the column a broad, turbulent lean.
-            float centreX = volcano.x + windX * h
-                + 13f * MathUtils.sin(ring * 0.78f + phase);
-            float centreZ = volcano.z + windZ * h
-                + 10f * MathUtils.cos(ring * 0.63f - phase);
-            for (int segment = 0; segment < segments; segment++) {
-                float angle = MathUtils.PI2 * segment / segments;
-                float nx = MathUtils.cos(angle);
-                float nz = MathUtils.sin(angle);
-                float billow = 1f
-                    + 0.105f * MathUtils.sin(angle * 3f + phase + ring * 0.78f)
-                    + 0.060f * MathUtils.cos(angle * 5f - phase * 1.6f - ring * 0.47f)
-                    + 0.035f * MathUtils.sin(angle * 7f + ring * 1.21f);
-                float rx = radiusX[ring] * billow;
-                float rz = radiusZ[ring] * billow;
-                float y = groundY + h
-                    + 3.5f * MathUtils.sin(angle * 2f + ring * 0.55f + phase);
-
-                // Soot is dense and dark close to the vent, then thins and
-                // cools into lighter ash around the feathered upper edge.
-                float shade = 0.17f + 0.13f * t
-                    + 0.025f * MathUtils.sin(angle * 3f + ring * 0.6f);
-                float alpha = 0.78f - 0.48f * t;
-                Color vertexColor = new Color(
-                    shade * 0.96f, shade, shade * 1.04f, alpha);
-                Vector3 normal = new Vector3(nx * 0.88f, 0.24f, nz * 0.88f).nor();
-                vertexInfo.setPos(centreX + nx * rx, y, centreZ + nz * rz)
-                    .setNor(normal).setCol(vertexColor);
-                rings[ring][segment] = smoke.vertex(vertexInfo);
+            float centerX = volcano.x + windX * h
+                + 9f * MathUtils.sin(ring * 0.67f + phase)
+                + 18f * t * t * MathUtils.sin(ring * 0.29f + phase);
+            float centerZ = volcano.z + windZ * h
+                + 7f * MathUtils.cos(ring * 0.58f - phase);
+            for (int side = 0; side < sides; side++) {
+                float angle = MathUtils.PI2 * side / sides + phase * 0.12f;
+                float nx = MathUtils.cos(angle), nz = MathUtils.sin(angle);
+                float uneven = 1f
+                    + 0.11f * MathUtils.sin(angle * 3f + ring * 0.64f + phase)
+                    + 0.055f * MathUtils.cos(angle * 5f - ring * 0.39f);
+                float x = centerX + nx * width[ring] * uneven;
+                float z = centerZ + nz * depth[ring] * uneven;
+                float y = groundY + h + 4f * MathUtils.sin(angle * 2f + ring * 0.5f + phase);
+                float pale = 0.80f + 0.10f * t
+                    + 0.025f * MathUtils.sin(angle * 2f + ring * 0.4f);
+                float alpha = (0.30f - 0.15f * t)
+                    * MathUtils.clamp(0.78f + 0.22f * MathUtils.sin(angle * 3f + ring), 0.5f, 1f);
+                Color tint = new Color(pale * 0.94f, pale * 0.98f, pale, alpha);
+                Vector3 normal = new Vector3(nx * 0.65f, 0.32f, nz * 0.65f).nor();
+                vertexInfo.setPos(x, y, z).setNor(normal).setCol(tint);
+                rings[ring][side] = steam.vertex(vertexInfo);
             }
         }
-
-        // Join the rings with alternating diagonals. Facet changes break up
-        // the silhouette and catch the sunset light without round billboards.
         for (int ring = 0; ring < heights.length - 1; ring++) {
-            for (int segment = 0; segment < segments; segment++) {
-                int next = (segment + 1) % segments;
-                short a = rings[ring][segment];
-                short b = rings[ring][next];
-                short c = rings[ring + 1][next];
-                short d = rings[ring + 1][segment];
-                if (((ring + segment) & 1) == 0) {
-                    smoke.triangle(a, b, c);
-                    smoke.triangle(a, c, d);
+            for (int side = 0; side < sides; side++) {
+                int next = (side + 1) % sides;
+                short a = rings[ring][side], b = rings[ring][next];
+                short cc = rings[ring + 1][next], d = rings[ring + 1][side];
+                if (((ring + side) & 1) == 0) {
+                    steam.triangle(a, b, cc);
+                    steam.triangle(a, cc, d);
                 } else {
-                    smoke.triangle(a, b, d);
-                    smoke.triangle(b, c, d);
+                    steam.triangle(a, b, d);
+                    steam.triangle(b, cc, d);
                 }
             }
         }
-
-        // Cap the top with a small irregular ash crown rather than a flat cut.
-        float topY = groundY + 416f;
-        float topX = volcano.x + windX * 416f + 13f * MathUtils.sin(12f * 0.78f + phase);
-        float topZ = volcano.z + windZ * 416f + 10f * MathUtils.cos(12f * 0.63f - phase);
-        Color crownColor = new Color(0.31f, 0.32f, 0.34f, 0.18f);
-        vertexInfo.setPos(topX, topY, topZ).setNor(0f, 1f, 0f).setCol(crownColor);
-        short crown = smoke.vertex(vertexInfo);
-        int last = heights.length - 1;
-        for (int segment = 0; segment < segments; segment++) {
-            int next = (segment + 1) % segments;
-            smoke.triangle(rings[last][segment], rings[last][next], crown);
+        for (int wisp = 0; wisp < 3; wisp++) {
+            addSteamWisp(steam, volcano, groundY, phase, windX, windZ, wisp);
         }
+    }
+
+    private void addSteamWisp(MeshPartBuilder steam, VolcanoPlacement volcano, float groundY,
+                              float phase, float windX, float windZ, int wisp) {
+        final int steps = 8, sides = 5;
+        short[][] rings = new short[steps][sides];
+        float startHeight = 52f + wisp * 42f;
+        float length = 245f + wisp * 24f;
+        float sideSign = (wisp == 1) ? -1f : 1f;
+        for (int step = 0; step < steps; step++) {
+            float t = step / (float)(steps - 1);
+            float h = startHeight + length * t;
+            float drift = 22f + 56f * t;
+            float centerX = volcano.x + windX * h
+                + sideSign * drift * (wisp == 2 ? 0.62f : 0.33f)
+                + 10f * MathUtils.sin(phase + t * 5f + wisp);
+            float centerZ = volcano.z + windZ * h
+                + 13f * MathUtils.cos(phase + t * 4f + wisp * 1.9f);
+            float radius = (8f + 13f * MathUtils.sin(MathUtils.PI * t))
+                * (1f - 0.30f * t);
+            for (int side = 0; side < sides; side++) {
+                float angle = MathUtils.PI2 * side / sides;
+                float nx = MathUtils.cos(angle), nz = MathUtils.sin(angle);
+                float x = centerX + nx * radius * 0.72f;
+                float z = centerZ + nz * radius * 0.42f;
+                float y = groundY + h + MathUtils.sin(angle + t * 7f) * radius * 0.45f;
+                Color tint = new Color(0.86f, 0.91f, 0.95f, 0.15f * (1f - 0.42f * t));
+                vertexInfo.setPos(x, y, z).setNor(nx * 0.5f, 0.45f, nz * 0.5f).setCol(tint);
+                rings[step][side] = steam.vertex(vertexInfo);
+            }
+        }
+        for (int step = 0; step < steps - 1; step++) {
+            for (int side = 0; side < sides; side++) {
+                int next = (side + 1) % sides;
+                steam.triangle(rings[step][side], rings[step][next], rings[step + 1][next]);
+                steam.triangle(rings[step][side], rings[step + 1][next], rings[step + 1][side]);
+            }
+        }
+    }
+
+    /** Returns the view-obscuring density of active steam around a pilot. */
+    public float steamObscurationAt(float x, float y, float z) {
+        if (y < 0f) return 0f;
+        float strongest = 0f;
+        int cellX = floor(x / VOLCANO_CELL), cellZ = floor(z / VOLCANO_CELL);
+        for (int dz = -2; dz <= 2; dz++) {
+            for (int dx = -2; dx <= 2; dx++) {
+                int cx = cellX + dx, cz = cellZ + dz;
+                if (!isActiveVolcanoCell(cx, cz)) continue;
+                strongest = Math.max(strongest, steamDensityForVent(x, y, z,
+                    volcanoCenterX(cx, cz), volcanoCenterZ(cx, cz)));
+            }
+        }
+        strongest = Math.max(strongest, steamDensityForVent(x, y, z, 560f, -470f));
+        return strongest;
+    }
+
+    private static float steamDensityForVent(float x, float y, float z, float ventX, float ventZ) {
+        float groundY = heightAt(ventX, ventZ) + 1.8f;
+        float height = y - groundY;
+        if (height < 18f || height > 390f) return 0f;
+        float windX = 0.19f + 0.045f * MathUtils.sin(ventZ * 0.0017f);
+        float windZ = -0.12f + 0.035f * MathUtils.cos(ventX * 0.0014f);
+        float t = height / 390f;
+        float centerX = ventX + windX * height + 9f * MathUtils.sin(height * 0.012f);
+        float centerZ = ventZ + windZ * height + 7f * MathUtils.cos(height * 0.011f);
+        float radius = 16f + 45f * t;
+        float dx = (x - centerX) / radius;
+        float dz = (z - centerZ) / (radius * 0.72f);
+        float radial = (float)Math.sqrt(dx * dx + dz * dz);
+        float vertical = MathUtils.clamp(Math.min((height - 18f) / 55f, (390f - height) / 60f), 0f, 1f);
+        return MathUtils.clamp((1f - radial) * vertical * 0.86f, 0f, 0.82f);
+    }
+
+    private static boolean isActiveVolcanoCell(int cellX, int cellZ) {
+        return hash01(cellX, cellZ, 509) > 0.76f;
     }
 
     private static boolean insideChunk(float x, float z, float originX, float originZ) {
@@ -888,7 +1017,10 @@ public final class TerrainWorld implements Disposable {
 
     private static final class VolcanoPlacement {
         final float x, z;
-        VolcanoPlacement(float x, float z) { this.x = x; this.z = z; }
+        final boolean active;
+        VolcanoPlacement(float x, float z, boolean active) {
+            this.x = x; this.z = z; this.active = active;
+        }
     }
 
     private static long chunkKey(int x, int z) {
