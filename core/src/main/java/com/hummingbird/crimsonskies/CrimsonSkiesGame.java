@@ -277,12 +277,6 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA, 0.34f));
         vaporStreakModel = builder.createCylinder(0.16f, 4.2f, 0.16f, 6, streakVapor, attributes);
 
-        Material fireMaterial = new Material(
-            ColorAttribute.createDiffuse(new Color(1f, 0.28f, 0.035f, 1f)),
-            ColorAttribute.createEmissive(new Color(0.95f, 0.18f, 0.025f, 1f)),
-            new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE, 0.92f));
-        explosionFireModel = builder.createSphere(1f, 1f, 1f, 10, 8, fireMaterial, attributes);
-
         // Soft procedural textures turn fire and smoke into camera-facing
         // clouds with feathered edges instead of opaque low-poly balls.
         explosionFireTexture = createParticleTexture(true);
@@ -494,7 +488,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                     .rotate(projectile.orientation).rotate(Vector3.X, 180f)
                     .scale(0.82f * flameFlicker, 1f, 0.82f * flameFlicker);
                 modelBatch.render(projectile.flameInstance, environment);
-                projectile.flamePosition.mulAdd(projectile.direction, -0.42f);
+                projectile.flamePosition.set(projectile.position).mulAdd(projectile.direction, -0.92f);
                 projectile.coreFlameInstance.transform.idt().translate(projectile.flamePosition)
                     .rotate(projectile.orientation).rotate(Vector3.X, 180f)
                     .scale(0.48f * flameFlicker, 0.82f, 0.48f * flameFlicker);
@@ -838,7 +832,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 billboardFacing.set(camera.direction).scl(-1f).nor();
                 particle.orientation.setFromCross(Vector3.Z, billboardFacing);
                 particle.instance.transform.idt().translate(particle.position)
-                    .rotate(particle.orientation).scale(size, size, 1f);
+                    .rotate(particle.orientation).rotate(Vector3.Z, particle.spriteRotation)
+                    .scale(size, size, 1f);
             } else if (particle.kind == 3) {
                 particle.instance.transform.idt().translate(particle.position)
                     .rotate(particle.orientation).scale(size, size * 1.8f, size);
@@ -1158,6 +1153,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                     Vector3 origin = new Vector3(aircraft.position).mulAdd(enemy.forward, 3.5f);
                     Vector3 shotVelocity = new Vector3(enemy.shotDirection).scl(330f).mulAdd(enemy.velocity, 0.68f);
                     projectiles.add(new Projectile(origin, shotVelocity, false, 7f, null, false));
+                    explosionParticles.add(new ExplosionParticle(origin,
+                        new Vector3(enemy.velocity).scl(0.025f), explosionFireModel,
+                        0.065f, 0.20f, 0f, 0));
                     enemy.fireTimer = 1.15f + MathUtils.random(0.75f);
                     enemy.extendTimer = 2.8f + MathUtils.random(0.9f);
                 }
@@ -1674,6 +1672,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         final float baseSize;
         final float gravity;
         final int kind;
+        final float spriteRotation;
         float age;
 
         ExplosionParticle(Vector3 origin, Vector3 impulse, Model model,
@@ -1686,6 +1685,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             baseSize = size;
             this.gravity = gravity;
             this.kind = kind;
+            spriteRotation = MathUtils.random(-180f, 180f);
             if (kind == 0 || kind == 1 || kind == 3) setParticleOpacity(this, kind == 0 ? 0.92f : 0.68f);
             instance.transform.idt().translate(position).rotate(orientation).scale(size, size, size);
         }
