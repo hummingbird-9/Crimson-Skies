@@ -6,7 +6,7 @@ The project shares one Java game core between a desktop LWJGL3 launcher and brow
 
 ## Current playable test area
 
-The game currently boots directly into an endless free-flight sandbox so flight handling and combat can be tuned without mission completion interrupting testing.
+The game opens in a career hangar. Choose an unlocked aircraft and press Enter to launch an endless free-flight combat sortie; Escape returns to the hangar.
 
 - Eight player aircraft: the F-16 is available immediately; F-14, F-15, F/A-18, MiG-29, Typhoon, F-35 and F-22 unlock at progressively higher lifetime kill counts. Career kills and the selected unlocked aircraft save between sessions. Each aircraft has its own speed, air-to-air, air-to-ground, mobility, stability and defense profile.
 - The enemy roster rotates through ten types, including Rafale, Gripen and Su-27, with individual aircraft performance profiles.
@@ -15,9 +15,9 @@ The game currently boots directly into an endless free-flight sandbox so flight 
 - Forward guns, selected-target cycling, a timed forward-cone missile lock, velocity-leading guided missiles, and unguided straight-flying missile launches when no lock is available. Aircraft generally take multiple missile hits.
 - AC04-inspired heading-up radar, selectable radar scales, target brackets, target range and lock progress, heading/speed/height-above-ground/throttle/damage readouts. A terrain-proximity PULL UP warning appears at low altitude, especially during a descent.
 - The seeded, continuous noise-map world includes streamed terrain chunks, rolling lowlands, large mountain ridges, volcanic cones with lava craters and smoke, meandering rivers, pine forests, coastal shelves, broad sandy beaches, shoreline surf and an ocean plane. A generated nearest-filtered 64×64 ground tile adds a chunky late-90s texture treatment.
-- Terrain and sea-level water are collision surfaces. High-energy ground or water impacts destroy the player's aircraft; gentle, low-energy contact can still skid along the surface. Press **R** after a crash to restart.
+- Terrain and sea-level water are collision surfaces. Press **G** to extend/retract the three-wheel landing gear. A stable, gear-down touchdown rolls along the runway instead of stopping instantly; hold **Space** for wheel brakes. Belly and hard landings scrape/damage the fuselage, while high-energy impacts can still destroy the aircraft.
 - The flight model includes a Mach readout and longer wingtip/inboard vortex streaks at the tuned flight speeds or during high-G manoeuvres. Aircraft destruction produces textured fire and expanding smoke clouds, sparks and tumbling fragments; missiles leave a continuous exhaust plume and smoke trail, while gun tracers use bright elongated cores with an emissive glow.
-- Guns now fire elongated directional tracer rounds. Lock-on missiles use a finned 3D body, pointed nose, visible exhaust plume and velocity inherited from the launching aircraft.
+- Guns fire elongated directional tracers from the aircraft's port-side nose cannon; there is no screen-filling muzzle flash. Projectile impacts leave local scorch/dent marks and damage the struck wing, tail or fuselage, with damaged controls affecting manoeuvrability.
 - Chase, cockpit and HUD camera views, plus a level-off autopilot. Cockpit/HUD views show a gun boresight or target lead reticle; the chase view keeps the screen clear. Enemies spawn farther away, stay visible out to 2.2 km, can be tracked on radar out to 2.8 km and can be missile-locked beyond 1 km.
 - The sandbox continues after enemies are eliminated. A fatal player crash freezes the flight until **R** restarts the test area.
 
@@ -31,7 +31,7 @@ The art and rendering lean into a low-poly late-90s look: nearest-filtered pixel
 | A / D | Roll left / right |
 | Q / E | Yaw left / right (fine heading correction) |
 | Left Shift / Left Ctrl | Increase / decrease throttle |
-| X | Fire guns |
+| X | Fire guns from the port-side nose cannon |
 | Z | Fire a guided missile with lock, or an unguided missile without lock |
 | B | Rearm the six test missiles without resetting the flight |
 | Tab | Cycle selected enemy |
@@ -39,6 +39,8 @@ The art and rendering lean into a low-poly late-90s look: nearest-filtered pixel
 | P | Toggle level-off autopilot |
 | C | Cycle chase, cockpit and HUD views |
 | 1–8 | Select F-16, F-14, F-15, F-22, F-35, F/A-18, MiG-29 or Typhoon |
+| G | Extend / retract landing gear |
+| Space (on ground) | Wheel brakes |
 | R | Reset the test area |
 | Esc | Return to the hangar / start screen |
 | Left / Right (hangar) | Select an unlocked aircraft |

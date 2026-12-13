@@ -874,8 +874,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
         // Lower parasite drag preserves energy in a sustained turn; induced
         // drag still rises with lift coefficient, so hard pulls cost speed.
-        float drag = 0.00004f * airspeed * airspeed
-            + 0.000018f * airspeed * airspeed * liftCoefficient * liftCoefficient;
+        float drag = (0.00004f * airspeed * airspeed
+            + 0.000018f * airspeed * airspeed * liftCoefficient * liftCoefficient)
+            * (1f + player.fuselageDamage * 0.75f);
         playerVelocity.mulAdd(airVelocity, -drag / Math.max(1f, airspeed) * delta);
         playerVelocity.y -= 9.8f * delta;
         // Vertical-tail stability damps sideslip relative to the air mass.
@@ -1012,8 +1013,14 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         if (normalSpeed < 0f) playerVelocity.mulAdd(groundNormal, -normalSpeed);
 
         // Space applies wheel brakes. A belly-skidding airframe has much more drag.
-        float rollingDrag = Gdx.input.isKeyPressed(Input.Keys.SPACE) ? 4.2f
-            : (bellyLanding ? 1.45f : 0.72f);
+        player.getForward(forward);
+        float runwayForwardSpeed = playerVelocity.dot(forward);
+        float enginePush = MathUtils.clamp(
+            (throttle * 2.10f - runwayForwardSpeed) * 0.24f, -5f, 18f);
+        playerVelocity.mulAdd(forward, enginePush * delta);
+
+        float rollingDrag = Gdx.input.isKeyPressed(Input.Keys.SPACE) ? 3.2f
+            : (bellyLanding ? 0.62f : 0.18f);
         playerVelocity.scl((float)Math.exp(-rollingDrag * delta));
 
         float steering = axis(Input.Keys.E, Input.Keys.Q);
@@ -1399,7 +1406,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             enemy.desiredOrientation.setFromCross(localForward, enemy.targetDirection);
             enemy.bankRotation.setFromAxis(Vector3.Z, commandedBank);
             enemy.desiredOrientation.mul(enemy.bankRotation);
-            float turnResponse = (0.64f + Math.min(0.72f, enemy.velocity.len() * 0.008f)) * aircraft.stats.mobility;
+            float damageControl = 1f - Math.max(aircraft.leftWingDamage, aircraft.rightWingDamage) * 0.30f
+                - aircraft.tailDamage * 0.24f;
+            float turnResponse = (0.64f + Math.min(0.72f, enemy.velocity.len() * 0.008f))
+                * aircraft.stats.mobility * MathUtils.clamp(damageControl, 0.45f, 1f);
             aircraft.orientation.slerp(enemy.desiredOrientation, Math.min(1f, turnResponse * delta));
             aircraft.orientation.nor();
 
@@ -1687,9 +1697,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             width - 510f, height - 28f);
         font.draw(spriteBatch, "AGL  " + (int)altitudeAgl + " M ABOVE GROUND",
             width - 205f, height - 76f);
-        font.draw(spriteBatch, "GEAR  " + (gearDeployment > 0.92f
-            ? (landingGearDown ? "DOWN" : "UP")
-            : (landingGearDown ? "EXTENDING" : "RETRACTING"))
+        font.draw(spriteBatch, "GEAR  " + (gearDeployment > 0.92f ? "DOWN"
+            : (gearDeployment < 0.08f ? "UP" : (landingGearDown ? "EXTENDING" : "RETRACTING")))
             + (playerLanded ? (bellyLanding ? "  /  BELLY SKID" : "  /  RUNWAY") : ""),
             22f, height - 76f);
         font.draw(spriteBatch, "THR  " + (int)throttle + "%"
