@@ -2863,261 +2863,70 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private final class Aircraft {
         final Vector3 position;
         final boolean hostile;
-        Scene visual;
         final float modelScale;
-        AircraftStats stats;
         final Quaternion orientation = new Quaternion();
-        final Node wingControl;
-        Node wingControlLeft;
-        Node wingControlRight;
-        final Node stabilatorControl;
-        final Node finControl;
-        final Vector3 pivot = new Vector3();
-        final Vector3 rotatedPivot = new Vector3();
-        final Quaternion surfaceRotation = new Quaternion();
         final List<DamageMark> damageMarks = new ArrayList<>();
         final ModelInstance[] landingStruts;
         final ModelInstance[] landingWheels;
-        Node leftWingNode;
-        Node rightWingNode;
-        ModelInstance leftWingDebris;
-        ModelInstance rightWingDebris;
-        final Vector3 leftWingDebrisPosition = new Vector3();
-        final Vector3 rightWingDebrisPosition = new Vector3();
-        final Vector3 leftWingDebrisVelocity = new Vector3();
-        final Vector3 rightWingDebrisVelocity = new Vector3();
-        final Quaternion leftWingDebrisRotation = new Quaternion();
-        final Quaternion rightWingDebrisRotation = new Quaternion();
-        float leftWingDebrisAge;
-        float rightWingDebrisAge;
-        boolean leftWingDetached;
-        boolean rightWingDetached;
+        AircraftModel modelAsset;
+        ModelInstance visual;
+        ModelInstance leftAileron;
+        ModelInstance rightAileron;
+        ModelInstance leftTailControl;
+        ModelInstance rightTailControl;
+        ModelInstance rudder;
+        ModelInstance propeller;
+        AircraftStats stats;
         float leftElevonDeflection;
         float rightElevonDeflection;
+        float tailDeflection;
+        float rudderDeflection;
         float leftWingDamage;
         float rightWingDamage;
         float tailDamage;
         float fuselageDamage;
+        boolean leftWingDetached;
+        boolean rightWingDetached;
 
-        Aircraft(boolean hostile, Vector3 position, SceneAsset source, float modelScale, AircraftStats stats) {
+        Aircraft(boolean hostile, Vector3 position, AircraftModel source,
+                 float modelScale, AircraftStats stats) {
             this.hostile = hostile;
             this.position = new Vector3(position);
             this.modelScale = modelScale;
             this.stats = stats;
             configureVisual(source);
-            wingControl = hostile ? null : visual.modelInstance.getNode("wing_control", true);
-            stabilatorControl = hostile ? null : firstNode(visual, "stabilator_control", "stabilator");
-            finControl = hostile ? null : visual.modelInstance.getNode("fin_control", true);
-            landingStruts = hostile ? new ModelInstance[0] : new ModelInstance[] {
+            landingStruts = new ModelInstance[] {
                 new ModelInstance(landingStrutModel), new ModelInstance(landingStrutModel),
                 new ModelInstance(landingStrutModel)
             };
-            landingWheels = hostile ? new ModelInstance[0] : new ModelInstance[] {
+            landingWheels = new ModelInstance[] {
                 new ModelInstance(landingWheelModel), new ModelInstance(landingWheelModel),
                 new ModelInstance(landingWheelModel)
             };
         }
 
-        void changeModel(SceneAsset source, AircraftStats replacementStats) {
+        void changeModel(AircraftModel source, AircraftStats replacementStats) {
             stats = replacementStats;
             configureVisual(source);
             damageMarks.clear();
             leftWingDamage = rightWingDamage = tailDamage = fuselageDamage = 0f;
-        }
-
-        private void configureVisual(SceneAsset source) {
-            visual = new Scene(source.scene);
-            MaterialConverter.makeCompatible(visual);
-            Node fixedGear = visual.modelInstance.getNode("gear", true);
-            if (fixedGear != null) fixedGear.scale.set(0.001f, 0.001f, 0.001f);
-
-            Texture livery = liveryFor(stats);
-            applyAirframeLivery(visual.modelInstance, livery);
-            wingControlLeft = visual.modelInstance.getNode("wing_control_left", true);
-            wingControlRight = visual.modelInstance.getNode("wing_control_right", true);
-            leftWingNode = visual.modelInstance.getNode("wing_detach_left", true);
-            rightWingNode = visual.modelInstance.getNode("wing_detach_right", true);
-            applyVariantSilhouette();
-            leftWingDebris = leftWingNode == null ? null
-                : new ModelInstance(visual.modelInstance.model, leftWingNode.id);
-            rightWingDebris = rightWingNode == null ? null
-                : new ModelInstance(visual.modelInstance.model, rightWingNode.id);
-            // F-16 has a separate full-span "wing" mesh, so its detachable
-            // fragments start hidden. The newer custom GLBs use these two
-            // detachable nodes as the actual left/right wings; hiding them here
-            // made every aircraft look like the same bare fuselage.
-            boolean wingMeshAlreadyPresent = visual.modelInstance.getNode("wing", true) != null;
-            if (wingMeshAlreadyPresent) {
-                if (leftWingNode != null) leftWingNode.scale.set(0.001f, 0.001f, 0.001f);
-                if (rightWingNode != null) rightWingNode.scale.set(0.001f, 0.001f, 0.001f);
-            }
-            if (leftWingDebris != null) {
-                applyAirframeLivery(leftWingDebris, livery);
-                leftWingDebris.calculateTransforms();
-            }
-            if (rightWingDebris != null) {
-                applyAirframeLivery(rightWingDebris, livery);
-                rightWingDebris.calculateTransforms();
-            }
             leftWingDetached = rightWingDetached = false;
-            leftWingDebrisAge = rightWingDebrisAge = 0f;
         }
 
-        /**
-         * The GLBs share a common base asset pipeline, but their proportions
-         * were too close to read as different aircraft at normal flight-view
-         * distances. Apply aircraft-specific geometry transforms to the actual
-         * fuselage, wings, tails, engines and canards (not just the paint).
-         */
-        private void applyVariantSilhouette() {
-            if (stats == AircraftStats.F16) return;
-
-            float bodyX = 1f, bodyY = 1f, bodyZ = 1f;
-            float wingSpan = 1f, wingChord = 1f, wingSweep = 0f;
-            float tailHeight = 1f, engineWidth = 1f, canardScale = 1f;
-
-            if (stats == AircraftStats.F14) {
-                bodyX = 1.04f; bodyY = 1.02f; bodyZ = 1.12f;
-                wingSpan = 1.14f; wingChord = 1.02f; wingSweep = 25f;
-                tailHeight = 1.18f; engineWidth = 1.22f;
-            } else if (stats == AircraftStats.F15) {
-                bodyX = 0.96f; bodyY = 1.00f; bodyZ = 1.18f;
-                wingSpan = 1.08f; wingChord = 0.92f; wingSweep = 8f;
-                tailHeight = 1.10f; engineWidth = 1.18f;
-            } else if (stats == AircraftStats.F22) {
-                bodyX = 1.12f; bodyY = 0.86f; bodyZ = 1.08f;
-                wingSpan = 1.18f; wingChord = 1.08f; wingSweep = 22f;
-                tailHeight = 1.34f; engineWidth = 1.12f;
-            } else if (stats == AircraftStats.F35) {
-                bodyX = 1.18f; bodyY = 0.96f; bodyZ = 0.98f;
-                wingSpan = 1.16f; wingChord = 1.12f; wingSweep = 18f;
-                tailHeight = 1.48f; engineWidth = 0.70f;
-            } else if (stats == AircraftStats.FA18) {
-                bodyX = 1.08f; bodyY = 1.00f; bodyZ = 1.04f;
-                wingSpan = 1.04f; wingChord = 1.05f; wingSweep = 11f;
-                tailHeight = 1.14f; engineWidth = 1.18f;
-            } else if (stats == AircraftStats.MIG29) {
-                bodyX = 1.12f; bodyY = 1.06f; bodyZ = 1.08f;
-                wingSpan = 1.14f; wingChord = 1.06f; wingSweep = 15f;
-                tailHeight = 1.22f; engineWidth = 1.26f;
-            } else if (stats == AircraftStats.TYPHOON) {
-                bodyX = 0.98f; bodyY = 0.96f; bodyZ = 0.98f;
-                wingSpan = 1.06f; wingChord = 0.92f; wingSweep = 25f;
-                tailHeight = 1.16f; engineWidth = 1.08f; canardScale = 1.55f;
-            } else if (stats == AircraftStats.RAFALE) {
-                bodyX = 1.04f; bodyY = 0.97f; bodyZ = 1.00f;
-                wingSpan = 1.10f; wingChord = 0.96f; wingSweep = 21f;
-                tailHeight = 1.12f; engineWidth = 1.06f; canardScale = 1.30f;
-            } else if (stats == AircraftStats.GRIPEN) {
-                bodyX = 0.90f; bodyY = 0.94f; bodyZ = 0.92f;
-                wingSpan = 0.94f; wingChord = 0.90f; wingSweep = 27f;
-                tailHeight = 1.02f; engineWidth = 0.72f; canardScale = 1.48f;
-            } else if (stats == AircraftStats.SU27) {
-                bodyX = 1.18f; bodyY = 1.06f; bodyZ = 1.20f;
-                wingSpan = 1.22f; wingChord = 1.10f; wingSweep = 16f;
-                tailHeight = 1.30f; engineWidth = 1.28f;
-            }
-
-            // Keep the fuselage, canopy and aft body in proportion with one another.
-            scaleNode("airframe", bodyX, bodyY, bodyZ);
-            scaleNode("canopy", bodyX, bodyY, bodyZ);
-            scaleNode("stabilator", bodyX, bodyY, bodyZ);
-            scaleNode("exhaust", bodyX, bodyY, bodyZ);
-            scaleNode("gear", bodyX, bodyY, bodyZ);
-            scaleNode("fin_control", bodyX, bodyY, bodyZ);
-
-            // Apply mirrored sweep and span to both actual wing meshes and
-            // their moving control surfaces. Positive left / negative right
-            // rotation sweeps both tips aft in the aircraft's local frame.
-            scaleNode(leftWingNode, wingSpan, 1f, wingChord);
-            scaleNode(rightWingNode, wingSpan, 1f, wingChord);
-            scaleNode(wingControlLeft, wingSpan, 1f, wingChord);
-            scaleNode(wingControlRight, wingSpan, 1f, wingChord);
-            rotateNode(leftWingNode, wingSweep);
-            rotateNode(rightWingNode, -wingSweep);
-            rotateNode(wingControlLeft, wingSweep);
-            rotateNode(wingControlRight, -wingSweep);
-
-            scaleNode(visual.modelInstance.getNode("signature_fins", true),
-                bodyX, bodyY * tailHeight, bodyZ);
-            scaleNode(visual.modelInstance.getNode("signature_engines", true),
-                bodyX * engineWidth, bodyY, bodyZ);
-
-            // Only the Euro-canard aircraft have these nodes; amplifying their
-            // size makes the Typhoon, Rafale and Gripen unmistakable in profile.
-            scaleNode(visual.modelInstance.getNode("canards", true),
-                canardScale, canardScale, canardScale);
-            scaleNode(visual.modelInstance.getNode("canards_right", true),
-                canardScale, canardScale, canardScale);
-        }
-
-        private void scaleNode(Node node, float x, float y, float z) {
-            if (node != null) node.scale.set(x, y, z);
-        }
-
-        private void scaleNode(String nodeName, float x, float y, float z) {
-            scaleNode(visual.modelInstance.getNode(nodeName, true), x, y, z);
-        }
-
-        private void rotateNode(Node node, float degrees) {
-            if (node != null && degrees != 0f) node.rotation.setFromAxis(Vector3.Y, degrees);
-        }
-
-        private void applyAirframeLivery(ModelInstance instance, Texture livery) {
-            if (instance == null || livery == null) return;
-            // Preserve original canopy glass, exhaust, panel and metal colours.
-            for (Material partMaterial : instance.materials) {
-                partMaterial.set(TextureAttribute.createDiffuse(livery));
-                break;
-            }
+        private void configureVisual(AircraftModel source) {
+            modelAsset = source;
+            visual = new ModelInstance(source.airframe);
+            leftAileron = new ModelInstance(source.aileron);
+            rightAileron = new ModelInstance(source.aileron);
+            leftTailControl = new ModelInstance(source.tailControl);
+            rightTailControl = new ModelInstance(source.tailControl);
+            rudder = new ModelInstance(source.rudder);
+            propeller = source.hasPropeller ? new ModelInstance(source.propeller) : null;
         }
 
         void detachWing(boolean leftSide) {
-            Node sourceNode = leftSide ? leftWingNode : rightWingNode;
-            ModelInstance fragment = leftSide ? leftWingDebris : rightWingDebris;
-            if (sourceNode == null || fragment == null
-                || (leftSide ? leftWingDetached : rightWingDetached)) return;
-            sourceNode.scale.set(0.001f, 0.001f, 0.001f);
-            Node controlNode = leftSide ? wingControlLeft : wingControlRight;
-            if (controlNode != null) controlNode.scale.set(0.001f, 0.001f, 0.001f);
-            getForward(forward);
-            aircraftRotation.idt().rotate(orientation);
-            Vector3 sideAxis = new Vector3(leftSide ? -1f : 1f, 0f, 0f).rot(aircraftRotation).nor();
-            Vector3 offset = new Vector3(sideAxis).scl(2.0f * modelScale);
-            if (leftSide) {
-                leftWingDetached = true;
-                leftWingDebrisPosition.set(position).add(offset);
-                leftWingDebrisVelocity.set(forward).scl(58f).mulAdd(sideAxis, 7.5f).add(0f, -2.4f, 0f);
-                leftWingDebrisRotation.set(orientation);
-                leftWingDebrisAge = 0f;
-            } else {
-                rightWingDetached = true;
-                rightWingDebrisPosition.set(position).add(offset);
-                rightWingDebrisVelocity.set(forward).scl(58f).mulAdd(sideAxis, 7.5f).add(0f, -2.4f, 0f);
-                rightWingDebrisRotation.set(orientation);
-                rightWingDebrisAge = 0f;
-            }
-        }
-
-        private void renderDetachedWing(ModelBatch batch, boolean leftSide, float delta) {
-            ModelInstance fragment = leftSide ? leftWingDebris : rightWingDebris;
-            if (fragment == null) return;
-            Vector3 debrisPosition = leftSide ? leftWingDebrisPosition : rightWingDebrisPosition;
-            Vector3 debrisVelocity = leftSide ? leftWingDebrisVelocity : rightWingDebrisVelocity;
-            Quaternion debrisRotation = leftSide ? leftWingDebrisRotation : rightWingDebrisRotation;
-            if (leftSide) leftWingDebrisAge += delta; else rightWingDebrisAge += delta;
-            float age = leftSide ? leftWingDebrisAge : rightWingDebrisAge;
-            if (age > 10f) {
-                if (leftSide) leftWingDebris = null; else rightWingDebris = null;
-                return;
-            }
-            debrisPosition.mulAdd(debrisVelocity, delta);
-            debrisVelocity.y -= 9.8f * delta;
-            surfaceRotation.setFromAxis(Vector3.Z, (leftSide ? -1f : 1f) * 175f * delta);
-            debrisRotation.mul(surfaceRotation).nor();
-            fragment.transform.idt().translate(debrisPosition).rotate(debrisRotation)
-                .scale(modelScale, modelScale, modelScale);
-            batch.render(fragment, environment);
+            if (leftSide) leftWingDetached = true;
+            else rightWingDetached = true;
         }
 
         void addDamageMark(Vector3 localPosition, Vector3 localNormal, float size) {
@@ -3125,31 +2934,92 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             damageMarks.add(new DamageMark(localPosition, localNormal, size));
         }
 
-        private void renderAuxiliaryGeometry(ModelBatch batch) {
-            getOrientation(aircraftRotation);
-            float frameDelta = Math.min(Gdx.graphics.getDeltaTime(), 1f / 30f);
-            renderDetachedWing(batch, true, frameDelta);
-            renderDetachedWing(batch, false, frameDelta);
-            if (!hostile && gearDeployment > 0.025f) {
-                float extension = gearDeployment;
-                float[] gearX = {0f, -2.15f, 2.15f};
-                float[] gearZ = {-4.55f, 1.15f, 1.15f};
-                for (int i = 0; i < 3; i++) {
-                    renderedPoint.set(gearX[i], -1.22f * extension, gearZ[i])
-                        .scl(modelScale).rot(aircraftRotation).add(position);
-                    landingStruts[i].transform.idt().translate(renderedPoint)
-                        .rotate(orientation).scale(modelScale, modelScale * extension, modelScale);
-                    batch.render(landingStruts[i], environment);
+        void getOrientation(Matrix4 out) {
+            out.idt().rotate(orientation);
+        }
 
-                    renderedPoint.set(gearX[i], -2.25f * extension, gearZ[i])
-                        .scl(modelScale).rot(aircraftRotation).add(position);
-                    landingWheels[i].transform.idt().translate(renderedPoint)
-                        .rotate(orientation).rotate(wheelAxisRotation)
-                        .scale(modelScale, modelScale, modelScale);
-                    batch.render(landingWheels[i], environment);
-                }
+        void getForward(Vector3 out) {
+            getOrientation(aircraftRotation);
+            out.set(0f, 0f, -1f).rot(aircraftRotation).nor();
+        }
+
+        void animateControlSurfaces(float leftDeflection, float rightDeflection,
+                                    float stabilatorDeflection, float rudderDeflection) {
+            leftElevonDeflection = leftDeflection * (1f - leftWingDamage * 0.68f);
+            rightElevonDeflection = rightDeflection * (1f - rightWingDamage * 0.68f);
+            tailDeflection = stabilatorDeflection * (1f - tailDamage * 0.6f);
+            this.rudderDeflection = rudderDeflection * (1f - tailDamage * 0.7f);
+        }
+
+        private void renderControlSurfaces(ModelBatch batch) {
+            float scale = modelScale;
+            float aileronX = Math.max(1.8f, modelAsset.wingSpan * 0.34f);
+            float aileronZ = -modelAsset.length * 0.10f + 2.65f;
+            if (!leftWingDetached) {
+                leftAileron.transform.idt().translate(position).rotate(orientation)
+                    .scale(scale, scale, scale).translate(-aileronX, -0.02f, aileronZ)
+                    .rotate(Vector3.X, leftElevonDeflection);
+                batch.render(leftAileron, environment);
+            }
+            if (!rightWingDetached) {
+                rightAileron.transform.idt().translate(position).rotate(orientation)
+                    .scale(scale, scale, scale).translate(aileronX, -0.02f, aileronZ)
+                    .rotate(Vector3.X, rightElevonDeflection);
+                batch.render(rightAileron, environment);
             }
 
+            float tailX = Math.max(0.8f, modelAsset.tailSpan * 0.27f);
+            float tailZ = modelAsset.length * 0.30f + 0.42f;
+            leftTailControl.transform.idt().translate(position).rotate(orientation)
+                .scale(scale, scale, scale).translate(-tailX, 0.03f, tailZ)
+                .rotate(Vector3.X, tailDeflection);
+            rightTailControl.transform.idt().translate(position).rotate(orientation)
+                .scale(scale, scale, scale).translate(tailX, 0.03f, tailZ)
+                .rotate(Vector3.X, tailDeflection);
+            batch.render(leftTailControl, environment);
+            batch.render(rightTailControl, environment);
+
+            rudder.transform.idt().translate(position).rotate(orientation)
+                .scale(scale, scale, scale).translate(0f, 1.08f, modelAsset.length * 0.31f)
+                .rotate(Vector3.Y, rudderDeflection);
+            batch.render(rudder, environment);
+
+            if (propeller != null) {
+                propeller.transform.idt().translate(position).rotate(orientation)
+                    .scale(scale, scale, scale)
+                    .translate(0f, 0f, -modelAsset.length * 0.525f)
+                    .rotate(Vector3.Z, missionTime * 1720f);
+                batch.render(propeller, environment);
+            }
+        }
+
+        private void renderLandingGear(ModelBatch batch) {
+            float extension = gearDeployment;
+            if (hostile || extension <= 0.025f) return;
+            float track = Math.max(1.15f, modelAsset.wingSpan * 0.135f);
+            float frontZ = -modelAsset.length * 0.37f;
+            float rearZ = modelAsset.length * 0.12f;
+            float[] gearX = {0f, -track, track};
+            float[] gearZ = {frontZ, rearZ, rearZ};
+
+            for (int i = 0; i < 3; i++) {
+                renderedPoint.set(gearX[i], -0.47f * extension, gearZ[i])
+                    .scl(modelScale).rot(aircraftRotation).add(position);
+                landingStruts[i].transform.idt().translate(renderedPoint)
+                    .rotate(orientation)
+                    .scale(modelScale, modelScale * 0.82f * extension, modelScale);
+                batch.render(landingStruts[i], environment);
+
+                renderedPoint.set(gearX[i], -0.94f * extension, gearZ[i])
+                    .scl(modelScale).rot(aircraftRotation).add(position);
+                landingWheels[i].transform.idt().translate(renderedPoint)
+                    .rotate(orientation).rotate(wheelAxisRotation)
+                    .scale(modelScale, modelScale, modelScale);
+                batch.render(landingWheels[i], environment);
+            }
+        }
+
+        private void renderDamageMarks(ModelBatch batch) {
             for (DamageMark mark : damageMarks) {
                 renderedPoint.set(mark.localPosition).scl(modelScale).rot(aircraftRotation).add(position);
                 renderedNormal.set(mark.localNormal).rot(aircraftRotation).nor();
@@ -3163,65 +3033,14 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             }
         }
 
-        void getOrientation(Matrix4 out) {
-            out.idt().rotate(orientation);
-        }
-
-        private Node firstNode(Scene scene, String primary, String fallback) {
-            Node node = scene.modelInstance.getNode(primary, true);
-            return node != null ? node : scene.modelInstance.getNode(fallback, true);
-        }
-
-        void getForward(Vector3 out) {
-            getOrientation(aircraftRotation);
-            out.set(0f, 0f, -1f).rot(aircraftRotation).nor();
-        }
-
-        void animateControlSurfaces(float leftDeflection, float rightDeflection,
-                                    float stabilatorDeflection, float rudderDeflection) {
-            float commonElevon = (leftDeflection + rightDeflection) * 0.5f
-                + (leftDeflection - rightDeflection) * 0.35f;
-            setSurfaceAngle(wingControl, commonElevon * 0.55f, -0.12f, 2.98f);
-            setSurfaceAngle(wingControlLeft, leftDeflection * 0.55f, -1.25f, -0.12f, 2.98f);
-            setSurfaceAngle(wingControlRight, rightDeflection * 0.55f, 1.25f, -0.12f, 2.98f);
-            setSurfaceAngle(stabilatorControl, stabilatorDeflection, -0.18f, 6.65f);
-            setRudderAngle(finControl, rudderDeflection, 0.85f, 5.45f);
-        }
-
-        private void setSurfaceAngle(Node node, float degrees, float pivotY, float pivotZ) {
-            setSurfaceAngle(node, degrees, 0f, pivotY, pivotZ);
-        }
-
-        private void setSurfaceAngle(Node node, float degrees, float pivotX, float pivotY, float pivotZ) {
-            if (node == null) return;
-            surfaceRotation.setFromAxis(Vector3.X, degrees);
-            pivot.set(pivotX, pivotY, pivotZ);
-            surfaceRotationMatrix.idt().rotate(surfaceRotation);
-            rotatedPivot.set(pivot).rot(surfaceRotationMatrix);
-            node.rotation.set(surfaceRotation);
-            node.translation.set(pivot).sub(rotatedPivot);
-            node.calculateTransforms(false);
-        }
-
-        private void setRudderAngle(Node node, float degrees, float pivotY, float pivotZ) {
-            if (node == null) return;
-            surfaceRotation.setFromAxis(Vector3.Y, degrees);
-            pivot.set(0f, pivotY, pivotZ);
-            surfaceRotationMatrix.idt().rotate(surfaceRotation);
-            rotatedPivot.set(pivot).rot(surfaceRotationMatrix);
-            node.rotation.set(surfaceRotation);
-            node.translation.set(pivot).sub(rotatedPivot);
-            node.calculateTransforms(false);
-        }
-
         void render(ModelBatch batch) {
-            visual.modelInstance.transform.idt()
-                .translate(position)
-                .rotate(orientation)
+            visual.transform.idt().translate(position).rotate(orientation)
                 .scale(modelScale, modelScale, modelScale);
-            visual.modelInstance.calculateTransforms();
             batch.render(visual, environment);
-            renderAuxiliaryGeometry(batch);
+            getOrientation(aircraftRotation);
+            renderControlSurfaces(batch);
+            renderLandingGear(batch);
+            renderDamageMarks(batch);
         }
     }
 
