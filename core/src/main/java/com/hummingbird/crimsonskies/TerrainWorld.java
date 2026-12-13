@@ -37,7 +37,7 @@ public final class TerrainWorld implements Disposable {
     private static final int CHUNK_RADIUS = 3;
     private static final float SEA_LEVEL = 0f;
     private static final float RIVER_LEVEL = 2.2f;
-    private static final float VOLCANO_CELL = 1120f;
+    private static final float VOLCANO_CELL = 1420f;
 
     private static final long TERRAIN_SEED = 0x4C534B59534B4945L;
 
@@ -86,7 +86,7 @@ public final class TerrainWorld implements Disposable {
         return texture;
     }
 
-    /** Height of the land surface. Water is at zero; river beds are carved below their visible water surface. */
+    /** Continuous height function used to generate the terrain mesh vertices. */
     public static float heightAt(float worldX, float worldZ) {
         float height = baseTerrainHeight(worldX, worldZ);
         float riverDistance = riverDistanceAt(worldX, worldZ);
@@ -95,24 +95,85 @@ public final class TerrainWorld implements Disposable {
             height -= 38f * cut * cut;
             if (riverDistance < 8.5f) height = Math.min(height, -3.5f);
         }
-        // Flatten the lowest positive elevations into broad beaches.
-        // The sea remains at zero, leaving a distinct wet-sand/dry-sand shelf.
         if (height > SEA_LEVEL && height < 20f) height *= 0.58f;
         return height;
     }
 
+    /**
+     * Sample the exact piecewise-planar surface drawn by the terrain mesh.
+     * Continuous noise can place an invisible ridge above a rendered triangle.
+     */
+    public static float renderedHeightAt(float worldX, float worldZ) {
+        float step = CHUNK_SIZE / (float)GRID;
+        int cellX = floor(worldX / step);
+        int cellZ = floor(worldZ / step);
+        float x0 = cellX * step;
+        float z0 = cellZ * step;
+        float fx = clamp((worldX - x0) / step, 0f, 1f);
+        float fz = clamp((worldZ - z0) / step, 0f, 1f);
+
+        float h00 = heightAt(x0, z0);
+        float h10 = heightAt(x0 + step, z0);
+        float h01 = heightAt(x0, z0 + step);
+        float h11 = heightAt(x0 + step, z0 + step);
+        if (fx + fz <= 1f) {
+            return h00 * (1f - fx - fz) + h10 * fx + h01 * fz;
+        }
+        return h10 * (1f - fz) + h01 * (1f - fx) + h11 * (fx + fz - 1f);
+    }
+
+    /** Visible top of land, ocean, or a generated river. */
+    public static float surfaceHeightAt(float worldX, float worldZ) {
+        float landHeight = renderedHeightAt(worldX, worldZ);
+        if (landHeight > SEA_LEVEL) return landHeight;
+        if (riverDistanceAt(worldX, worldZ) < 13f
+            && baseTerrainHeight(worldX, worldZ) > 5f) return RIVER_LEVEL;
+        return SEA_LEVEL;
+    }
+
+    /** Exact normal of the rendered terrain triangle, or world-up on water. */
+    public static Vector3 surfaceNormalAt(float worldX, float worldZ, Vector3 out) {
+        float step = CHUNK_SIZE / (float)GRID;
+        int cellX = floor(worldX / step);
+        int cellZ = floor(worldZ / step);
+        float x0 = cellX * step;
+        float z0 = cellZ * step;
+        float fx = clamp((worldX - x0) / step, 0f, 1f);
+        float fz = clamp((worldZ - z0) / step, 0f, 1f);
+
+        if (renderedHeightAt(worldX, worldZ) <= SEA_LEVEL
+            || (riverDistanceAt(worldX, worldZ) < 13f && baseTerrainHeight(worldX, worldZ) > 5f)) {
+            return out.set(0f, 1f, 0f);
+        }
+
+        float h00 = heightAt(x0, z0);
+        float h10 = heightAt(x0 + step, z0);
+        float h01 = heightAt(x0, z0 + step);
+        float h11 = heightAt(x0 + step, z0 + step);
+        float slopeX;
+        float slopeZ;
+        if (fx + fz <= 1f) {
+            slopeX = (h10 - h00) / step;
+            slopeZ = (h01 - h00) / step;
+        } else {
+            slopeX = (h11 - h01) / step;
+            slopeZ = (h11 - h10) / step;
+        }
+        return out.set(-slopeX, 1f, -slopeZ).nor();
+    }
+
     private static float baseTerrainHeight(float x, float z) {
-        float continent = fbm(x * 0.00056f, z * 0.00056f, 4, 17);
-        float broadHills = fbm(x * 0.0028f, z * 0.0028f, 4, 29);
-        float detail = fbm(x * 0.011f, z * 0.011f, 2, 43);
-        float ridgeNoise = 1f - Math.abs(valueNoise(x * 0.00215f, z * 0.00215f, 61));
+        float continent = fbm(x * 0.00046f, z * 0.00046f, 4, 17);
+        float broadHills = fbm(x * 0.00225f, z * 0.00225f, 4, 29);
+        float detail = fbm(x * 0.0088f, z * 0.0088f, 2, 43);
+        float ridgeNoise = 1f - Math.abs(valueNoise(x * 0.00172f, z * 0.00172f, 61));
         float mountainMask = smoothStep(-0.12f, 0.66f, continent);
-        float ridges = (float)Math.pow(Math.max(0f, ridgeNoise), 2.75f) * 165f * mountainMask;
+        float ridges = (float)Math.pow(Math.max(0f, ridgeNoise), 2.75f) * 185f * mountainMask;
         float height = 14f + continent * 23f + broadHills * 14f + detail * 3.2f + ridges;
 
         // A guaranteed landmark near the initial test area plus a deterministic
         // grid of additional volcanoes across the procedurally generated world.
-        height = Math.max(height, volcanoHeight(x, z, 560f, -470f, 225f));
+        height = Math.max(height, volcanoHeight(x, z, 560f, -470f, 280f));
         int cellX = floor(x / VOLCANO_CELL);
         int cellZ = floor(z / VOLCANO_CELL);
         for (int dz = -1; dz <= 1; dz++) {
@@ -156,15 +217,15 @@ public final class TerrainWorld implements Disposable {
     }
 
     private static float volcanoCenterX(int cellX, int cellZ) {
-        return (cellX + 0.5f) * VOLCANO_CELL + hash01(cellX, cellZ, 101) * 390f - 195f;
+        return (cellX + 0.5f) * VOLCANO_CELL + hash01(cellX, cellZ, 101) * 495f - 247.5f;
     }
 
     private static float volcanoCenterZ(int cellX, int cellZ) {
-        return (cellZ + 0.5f) * VOLCANO_CELL + hash01(cellX, cellZ, 211) * 390f - 195f;
+        return (cellZ + 0.5f) * VOLCANO_CELL + hash01(cellX, cellZ, 211) * 495f - 247.5f;
     }
 
     private static float volcanoRadius(int cellX, int cellZ) {
-        return 175f + hash01(cellX, cellZ, 307) * 65f;
+        return 220f + hash01(cellX, cellZ, 307) * 80f;
     }
 
     private static float riverDistanceAt(float x, float z) {
