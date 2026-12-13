@@ -1604,7 +1604,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             if (!cameraInitialized) {
                 cameraOrientation.set(player.orientation);
                 cameraOrientationMatrix.idt().rotate(cameraOrientation);
-                cameraDesiredPosition.set(0f, 2.6f, 9.4f)
+                cameraDesiredPosition.set(0f, 2.15f, 7.1f)
                     .rot(cameraOrientationMatrix).add(player.position);
                 camera.position.set(cameraDesiredPosition);
                 cameraPositionVelocity.setZero();
@@ -1612,7 +1612,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             } else {
                 cameraOrientation.slerp(player.orientation, orientationFollow);
                 cameraOrientationMatrix.idt().rotate(cameraOrientation);
-                cameraDesiredPosition.set(0f, 2.6f, 9.4f)
+                cameraDesiredPosition.set(0f, 2.15f, 7.1f)
                     .rot(cameraOrientationMatrix).add(player.position);
                 cameraFollowError.set(cameraDesiredPosition).sub(camera.position);
                 cameraPositionVelocity.mulAdd(cameraFollowError, 48f * delta);
@@ -2006,19 +2006,20 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         }
 
         private void renderAuxiliaryGeometry(ModelBatch batch) {
+            getOrientation(aircraftRotation);
             if (!hostile && gearDeployment > 0.025f) {
                 float extension = gearDeployment;
                 float[] gearX = {0f, -2.15f, 2.15f};
                 float[] gearZ = {-4.55f, 1.15f, 1.15f};
                 for (int i = 0; i < 3; i++) {
                     renderedPoint.set(gearX[i], -2.35f * extension, gearZ[i])
-                        .scl(modelScale).rot(orientation).add(position);
+                        .scl(modelScale).rot(aircraftRotation).add(position);
                     landingStruts[i].transform.idt().translate(renderedPoint)
                         .rotate(orientation).scale(modelScale, modelScale * extension, modelScale);
                     batch.render(landingStruts[i], environment);
 
                     renderedPoint.set(gearX[i], -4.72f * extension, gearZ[i])
-                        .scl(modelScale).rot(orientation).add(position);
+                        .scl(modelScale).rot(aircraftRotation).add(position);
                     landingWheels[i].transform.idt().translate(renderedPoint)
                         .rotate(orientation).rotate(wheelAxisRotation)
                         .scale(modelScale, modelScale, modelScale);
@@ -2027,8 +2028,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             }
 
             for (DamageMark mark : damageMarks) {
-                renderedPoint.set(mark.localPosition).scl(modelScale).rot(orientation).add(position);
-                renderedNormal.set(mark.localNormal).rot(orientation).nor();
+                renderedPoint.set(mark.localPosition).scl(modelScale).rot(aircraftRotation).add(position);
+                renderedNormal.set(mark.localNormal).rot(aircraftRotation).nor();
                 renderedPoint.mulAdd(renderedNormal, 0.045f);
                 if (renderedNormal.y < -0.999f) renderedRotation.setFromAxis(Vector3.X, 180f);
                 else renderedRotation.setFromCross(Vector3.Y, renderedNormal);
