@@ -4,6 +4,8 @@ import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.Pixmap;
+import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.PerspectiveCamera;
 import com.badlogic.gdx.graphics.VertexAttributes;
@@ -17,6 +19,7 @@ import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.model.Node;
 import com.badlogic.gdx.graphics.g3d.attributes.BlendingAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
+import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
 import com.badlogic.gdx.graphics.g3d.environment.DirectionalLight;
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
 import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
@@ -80,6 +83,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private final Vector3 sweepPosition = new Vector3();
     private final Vector3 collisionPoint = new Vector3();
     private final Vector3 vaporDirection = new Vector3();
+    private final Vector3 billboardFacing = new Vector3();
     private final Vector3 vaporSpawnOffset = new Vector3();
     private final Vector3 gunAimPoint = new Vector3();
     private final Vector3 gunAimRelativePosition = new Vector3();
@@ -132,6 +136,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private ModelInstance vaporConeInstance;
     private Model explosionFireModel;
     private Model explosionSmokeModel;
+    private Texture explosionFireTexture;
+    private Texture explosionSmokeTexture;
     private Model explosionDebrisModel;
     private Model explosionSparkModel;
 
@@ -193,36 +199,70 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         ModelBuilder builder = new ModelBuilder();
         long attributes = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal;
 
-        // Compact glowing tracers are elongated along their local Y axis.
-        playerBulletModel = builder.createCylinder(0.075f, 0.95f, 0.075f, 6,
-            material(new Color(1f, 0.82f, 0.35f, 1f)), attributes);
-        enemyBulletModel = builder.createCylinder(0.085f, 1.05f, 0.085f, 6,
-            material(new Color(1f, 0.22f, 0.12f, 1f)), attributes);
+        // Tracers are long, hot cores surrounded by a subtle additive glow,
+        // rather than slow-looking solid pellets.
+        ModelBuilder playerTracerBuilder = new ModelBuilder();
+        playerTracerBuilder.begin();
+        MeshPartBuilder playerTracerGlow = playerTracerBuilder.part("tracer-glow",
+            GL20.GL_TRIANGLES, attributes,
+            new Material(ColorAttribute.createDiffuse(new Color(1f, 0.55f, 0.18f, 0.32f)),
+                ColorAttribute.createEmissive(new Color(1f, 0.30f, 0.06f, 0.65f)),
+                new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE, 0.34f)));
+        playerTracerGlow.cylinder(0.13f, 2.9f, 0.13f, 10);
+        MeshPartBuilder playerTracerCore = playerTracerBuilder.part("tracer-core",
+            GL20.GL_TRIANGLES, attributes,
+            new Material(ColorAttribute.createDiffuse(new Color(1f, 0.91f, 0.58f, 1f)),
+                ColorAttribute.createEmissive(new Color(1f, 0.55f, 0.20f, 1f))));
+        playerTracerCore.cylinder(0.038f, 2.65f, 0.038f, 10);
+        playerBulletModel = playerTracerBuilder.end();
+
+        ModelBuilder enemyTracerBuilder = new ModelBuilder();
+        enemyTracerBuilder.begin();
+        MeshPartBuilder enemyTracerGlow = enemyTracerBuilder.part("enemy-tracer-glow",
+            GL20.GL_TRIANGLES, attributes,
+            new Material(ColorAttribute.createDiffuse(new Color(1f, 0.12f, 0.06f, 0.35f)),
+                ColorAttribute.createEmissive(new Color(1f, 0.06f, 0.015f, 0.75f)),
+                new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE, 0.36f)));
+        enemyTracerGlow.cylinder(0.14f, 3.0f, 0.14f, 10);
+        MeshPartBuilder enemyTracerCore = enemyTracerBuilder.part("enemy-tracer-core",
+            GL20.GL_TRIANGLES, attributes,
+            new Material(ColorAttribute.createDiffuse(new Color(1f, 0.72f, 0.42f, 1f)),
+                ColorAttribute.createEmissive(new Color(1f, 0.20f, 0.04f, 1f))));
+        enemyTracerCore.cylinder(0.042f, 2.7f, 0.042f, 10);
+        enemyBulletModel = enemyTracerBuilder.end();
 
         // A missile is a visible body, pointed nose and cross-fins, not a tiny box.
         ModelBuilder missileBuilder = new ModelBuilder();
         missileBuilder.begin();
         MeshPartBuilder body = missileBuilder.part("missile-body", GL20.GL_TRIANGLES,
             attributes, material(new Color(0.82f, 0.84f, 0.82f, 1f)));
-        body.cylinder(0.20f, 2.0f, 0.20f, 8);
+        body.cylinder(0.17f, 2.35f, 0.17f, 16);
         MeshPartBuilder nose = missileBuilder.part("missile-nose", GL20.GL_TRIANGLES,
             attributes, material(new Color(0.96f, 0.58f, 0.18f, 1f)));
-        nose.setVertexTransform(new Matrix4().setToTranslation(0f, 1.13f, 0f));
-        nose.cone(0.20f, 0.55f, 0.20f, 8);
+        nose.setVertexTransform(new Matrix4().setToTranslation(0f, 1.31f, 0f));
+        nose.cone(0.17f, 0.62f, 0.17f, 16);
         MeshPartBuilder fins = missileBuilder.part("missile-fins", GL20.GL_TRIANGLES,
             attributes, material(new Color(0.38f, 0.42f, 0.43f, 1f)));
-        fins.setVertexTransform(new Matrix4().setToTranslation(0f, -0.78f, 0f));
-        fins.box(0.48f, 0.075f, 0.72f);
-        fins.setVertexTransform(new Matrix4().setToTranslation(0f, -0.78f, 0f)
+        fins.setVertexTransform(new Matrix4().setToTranslation(0f, -0.91f, 0f));
+        fins.box(0.42f, 0.055f, 0.68f);
+        fins.setVertexTransform(new Matrix4().setToTranslation(0f, -0.91f, 0f)
             .rotate(Vector3.Y, 90f));
-        fins.box(0.48f, 0.075f, 0.72f);
+        fins.box(0.42f, 0.055f, 0.68f);
         missileModel = missileBuilder.end();
 
-        // The two small spheres sit behind the missile as a bright exhaust plume.
-        missileFlameModel = builder.createSphere(0.34f, 0.34f, 0.34f, 7, 6,
-            material(new Color(1f, 0.28f, 0.035f, 1f)), attributes);
-        missileCoreModel = builder.createSphere(0.19f, 0.19f, 0.19f, 6, 5,
-            material(new Color(1f, 0.88f, 0.32f, 1f)), attributes);
+        // Tapered layered exhaust: a broad orange plume and a hotter narrow core.
+        Material missileFlameMaterial = new Material(
+            ColorAttribute.createDiffuse(new Color(1f, 0.24f, 0.025f, 0.76f)),
+            ColorAttribute.createEmissive(new Color(1f, 0.13f, 0.015f, 1f)),
+            new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE, 0.78f));
+        Material missileCoreMaterial = new Material(
+            ColorAttribute.createDiffuse(new Color(1f, 0.82f, 0.34f, 0.90f)),
+            ColorAttribute.createEmissive(new Color(1f, 0.52f, 0.12f, 1f)),
+            new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE, 0.92f));
+        missileFlameModel = builder.createCone(0.42f, 2.65f, 0.42f, 14,
+            missileFlameMaterial, attributes);
+        missileCoreModel = builder.createCone(0.21f, 1.85f, 0.21f, 12,
+            missileCoreMaterial, attributes);
 
         // A translucent shock cone appears as the aircraft enters the
         // transonic region. Short-lived wingtip filaments leave a visible wake.
@@ -243,10 +283,23 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE, 0.92f));
         explosionFireModel = builder.createSphere(1f, 1f, 1f, 10, 8, fireMaterial, attributes);
 
-        Material smokeMaterial = new Material(
-            ColorAttribute.createDiffuse(new Color(0.23f, 0.21f, 0.22f, 0.72f)),
-            new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA, 0.68f));
-        explosionSmokeModel = builder.createSphere(1f, 1f, 1f, 8, 6, smokeMaterial, attributes);
+        // Soft procedural textures turn fire and smoke into camera-facing
+        // clouds with feathered edges instead of opaque low-poly balls.
+        explosionFireTexture = createParticleTexture(true);
+        explosionSmokeTexture = createParticleTexture(false);
+        long billboardAttributes = attributes | VertexAttributes.Usage.TextureCoordinates;
+        Material fireBillboardMaterial = new Material(
+            TextureAttribute.createDiffuse(explosionFireTexture),
+            new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE, 0.88f));
+        Material smokeBillboardMaterial = new Material(
+            TextureAttribute.createDiffuse(explosionSmokeTexture),
+            new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA, 0.76f));
+        explosionFireModel = builder.createRect(
+            -1f, -1f, 0f,  1f, -1f, 0f,  1f, 1f, 0f,  -1f, 1f, 0f,
+            0f, 0f, 1f, fireBillboardMaterial, billboardAttributes);
+        explosionSmokeModel = builder.createRect(
+            -1f, -1f, 0f,  1f, -1f, 0f,  1f, 1f, 0f,  -1f, 1f, 0f,
+            0f, 0f, 1f, smokeBillboardMaterial, billboardAttributes);
 
         explosionDebrisModel = builder.createBox(0.65f, 0.42f, 0.8f,
             material(new Color(0.19f, 0.18f, 0.17f, 1f)), attributes);
@@ -255,6 +308,56 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             ColorAttribute.createEmissive(new Color(1f, 0.32f, 0.04f, 1f)),
             new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE, 0.95f));
         explosionSparkModel = builder.createCylinder(0.045f, 1.8f, 0.045f, 6, sparkMaterial, attributes);
+    }
+
+    private Texture createParticleTexture(boolean fire) {
+        final int size = 64;
+        Pixmap pixmap = new Pixmap(size, size, Pixmap.Format.RGBA8888);
+        for (int y = 0; y < size; y++) {
+            for (int x = 0; x < size; x++) {
+                float nx = (x + 0.5f) / size * 2f - 1f;
+                float ny = (y + 0.5f) / size * 2f - 1f;
+                float radius = (float)Math.sqrt(nx * nx + ny * ny);
+                float turbulence = 0.5f
+                    + 0.18f * MathUtils.sin(nx * 17f + ny * 11f)
+                    + 0.13f * MathUtils.sin(ny * 23f - nx * 9f)
+                    + 0.08f * MathUtils.sin((nx + ny) * 37f);
+                float alpha;
+                float red;
+                float green;
+                float blue;
+                if (fire) {
+                    float core = MathUtils.clamp(1.12f - radius * 1.45f, 0f, 1f);
+                    alpha = (float)Math.pow(MathUtils.clamp(1f - radius, 0f, 1f), 1.65f)
+                        * MathUtils.clamp(0.82f + turbulence * 0.22f, 0f, 1f);
+                    red = 1f;
+                    green = 0.20f + 0.72f * core;
+                    blue = 0.025f + 0.22f * core;
+                } else {
+                    float lobeA = (float)Math.exp(-((nx + 0.22f) * (nx + 0.22f) * 2.6f
+                        + (ny - 0.08f) * (ny - 0.08f) * 2.0f));
+                    float lobeB = 0.82f * (float)Math.exp(-((nx - 0.28f) * (nx - 0.28f) * 3.8f
+                        + (ny + 0.20f) * (ny + 0.20f) * 3.1f));
+                    float edge = MathUtils.clamp((1.12f - radius) * 2.7f, 0f, 1f);
+                    alpha = MathUtils.clamp(Math.max(lobeA, lobeB) * edge
+                        * (0.42f + turbulence * 0.56f), 0f, 0.82f);
+                    float shade = MathUtils.clamp(0.54f + turbulence * 0.14f, 0.40f, 0.76f);
+                    red = shade;
+                    green = shade * 0.99f;
+                    blue = shade * 1.04f;
+                }
+                int rgba = ((int)(red * 255f) << 24)
+                    | ((int)(green * 255f) << 16)
+                    | ((int)(blue * 255f) << 8)
+                    | (int)(alpha * 255f);
+                pixmap.drawPixel(x, y, rgba);
+            }
+        }
+        Texture texture = new Texture(pixmap);
+        texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+        texture.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
+        pixmap.dispose();
+        return texture;
     }
 
     private void loadAircraftModels() {
@@ -355,10 +458,18 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         terrainWorld.render(modelBatch, environment, player.position.x, player.position.z);
         if (cameraMode == 0) player.render(modelBatch);
         for (Enemy enemy : enemies) if (enemy.active) enemy.aircraft.render(modelBatch);
-        if (!playerCrashed && currentMach >= 0.84f && playerVelocity.len2() > 0.001f) {
+        if (!playerCrashed && (currentMach >= 0.48f || gLoad >= 2.8f)
+            && playerVelocity.len2() > 0.001f) {
             vaporDirection.set(playerVelocity).nor();
             vaporOrientation.setFromCross(Vector3.Y, vaporDirection);
-            float coneScale = MathUtils.clamp(0.42f + (currentMach - 0.84f) * 1.65f, 0.42f, 0.88f);
+            float gCondensation = MathUtils.clamp((gLoad - 2.8f) / 2.6f, 0f, 1f);
+            float coneScale = MathUtils.clamp(
+                0.24f + Math.max(0f, currentMach - 0.48f) * 1.55f + gCondensation * 0.24f,
+                0.24f, 0.72f);
+            BlendingAttribute coneBlend = (BlendingAttribute)vaporConeInstance.materials.get(0)
+                .get(BlendingAttribute.Type);
+            if (coneBlend != null) coneBlend.opacity = 0.10f + 0.18f
+                * Math.max(MathUtils.clamp((currentMach - 0.48f) / 0.20f, 0f, 1f), gCondensation);
             vaporConeInstance.transform.idt().translate(player.position).rotate(vaporOrientation)
                 .scale(coneScale, 1f, coneScale);
             modelBatch.render(vaporConeInstance, environment);
@@ -375,13 +486,18 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             projectile.instance.transform.idt().translate(projectile.position).rotate(projectile.orientation);
             modelBatch.render(projectile.instance, environment);
             if (projectile.missile) {
-                projectile.flamePosition.set(projectile.position).mulAdd(projectile.direction, -1.05f);
+                // The cones point aft, with a bright inner jet and a broader
+                // orange outer plume. A slight flicker makes exhaust feel hot.
+                float flameFlicker = 1f + 0.08f * MathUtils.sin(missionTime * 53f + projectile.life * 7f);
+                projectile.flamePosition.set(projectile.position).mulAdd(projectile.direction, -1.30f);
                 projectile.flameInstance.transform.idt().translate(projectile.flamePosition)
-                    .scale(1f, 0.85f, 0.85f);
+                    .rotate(projectile.orientation).rotate(Vector3.X, 180f)
+                    .scale(0.82f * flameFlicker, 1f, 0.82f * flameFlicker);
                 modelBatch.render(projectile.flameInstance, environment);
-                projectile.flamePosition.mulAdd(projectile.direction, -0.72f);
+                projectile.flamePosition.mulAdd(projectile.direction, -0.42f);
                 projectile.coreFlameInstance.transform.idt().translate(projectile.flamePosition)
-                    .scale(0.82f, 0.82f, 0.82f);
+                    .rotate(projectile.orientation).rotate(Vector3.X, 180f)
+                    .scale(0.48f * flameFlicker, 0.82f, 0.48f * flameFlicker);
                 modelBatch.render(projectile.coreFlameInstance, environment);
             }
         }
@@ -718,8 +834,18 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 size *= 0.35f + fade * 0.65f;
                 setParticleOpacity(particle, 0.95f * fade);
             }
-            particle.instance.transform.idt().translate(particle.position)
-                .rotate(particle.orientation).scale(size, size, size);
+            if (particle.kind == 0 || particle.kind == 1) {
+                billboardFacing.set(camera.direction).scl(-1f).nor();
+                particle.orientation.setFromCross(Vector3.Z, billboardFacing);
+                particle.instance.transform.idt().translate(particle.position)
+                    .rotate(particle.orientation).scale(size, size, 1f);
+            } else if (particle.kind == 3) {
+                particle.instance.transform.idt().translate(particle.position)
+                    .rotate(particle.orientation).scale(size, size * 1.8f, size);
+            } else {
+                particle.instance.transform.idt().translate(particle.position)
+                    .rotate(particle.orientation).scale(size, size, size);
+            }
         }
     }
 
@@ -742,16 +868,16 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             float fade = MathUtils.clamp(particle.life / particle.maxLife, 0f, 1f);
             BlendingAttribute blend = (BlendingAttribute) particle.instance.materials.get(0)
                 .get(BlendingAttribute.Type);
-            if (blend != null) blend.opacity = 0.34f * fade;
+            if (blend != null) blend.opacity = 0.46f * fade;
             particle.instance.transform.idt().translate(particle.position)
-                .rotate(particle.orientation).scale(1f, 0.25f + 0.75f * fade, 1f);
+                .rotate(particle.orientation).scale(1.2f, 0.30f + 0.85f * fade, 1.2f);
         }
 
         if (playerCrashed) return;
         airVelocity.set(playerVelocity).sub(wind);
         currentMach = airVelocity.len() / SPEED_OF_SOUND;
-        float speedCondensation = MathUtils.clamp((currentMach - 0.72f) / 0.30f, 0f, 1f);
-        float highGCondensation = MathUtils.clamp((gLoad - 4.2f) / 3.8f, 0f, 1f);
+        float speedCondensation = MathUtils.clamp((currentMach - 0.38f) / 0.20f, 0f, 1f);
+        float highGCondensation = MathUtils.clamp((gLoad - 2.6f) / 2.5f, 0f, 1f);
         float condensation = Math.max(speedCondensation, highGCondensation);
         if (condensation < 0.05f || airVelocity.len2() < 1f) {
             vaporSpawnAccumulator = 0f;
@@ -805,6 +931,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         Vector3 origin = new Vector3(player.position).mulAdd(forward, 3.3f);
         Vector3 shotVelocity = new Vector3(forward).scl(285f).mulAdd(playerVelocity, 0.78f);
         projectiles.add(new Projectile(origin, shotVelocity, true, 6f * player.stats.airToAir, null, false));
+        explosionParticles.add(new ExplosionParticle(origin, new Vector3(playerVelocity).scl(0.025f),
+            explosionFireModel, 0.075f, 0.24f, 0f, 0));
     }
 
     /**
@@ -1062,6 +1190,22 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             }
 
             projectile.position.mulAdd(projectile.velocity, delta);
+            if (projectile.missile && projectile.life > 0f) {
+                projectile.trailAccumulator += delta;
+                while (projectile.trailAccumulator >= 0.055f) {
+                    projectile.trailAccumulator -= 0.055f;
+                    projectile.direction.set(projectile.velocity).nor();
+                    Vector3 trailPosition = new Vector3(projectile.position)
+                        .mulAdd(projectile.direction, -2.0f);
+                    Vector3 trailDrift = new Vector3(projectile.velocity).scl(0.12f)
+                        .add(wind).add(MathUtils.random(-1.8f, 1.8f),
+                            MathUtils.random(-1.0f, 1.8f), MathUtils.random(-1.8f, 1.8f));
+                    explosionParticles.add(new ExplosionParticle(trailPosition, trailDrift,
+                        explosionSmokeModel, 1.35f + MathUtils.random(0.35f),
+                        0.34f + MathUtils.random(0.18f), 0.02f, 1));
+                    while (explosionParticles.size() > 180) explosionParticles.remove(0);
+                }
+            }
             boolean remove = projectile.life <= 0f;
 
             if (projectile.playerOwned) {
@@ -1406,6 +1550,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         if (explosionFireModel != null) explosionFireModel.dispose();
         if (explosionSmokeModel != null) explosionSmokeModel.dispose();
         if (explosionDebrisModel != null) explosionDebrisModel.dispose();
+        if (explosionFireTexture != null) explosionFireTexture.dispose();
+        if (explosionSmokeTexture != null) explosionSmokeTexture.dispose();
         if (explosionSparkModel != null) explosionSparkModel.dispose();
     }
 
@@ -1621,6 +1767,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         float life;
 
         final boolean missile;
+        float trailAccumulator;
 
         Projectile(Vector3 position, Vector3 velocity, boolean playerOwned, float damage,
                    Enemy target, boolean missile) {
