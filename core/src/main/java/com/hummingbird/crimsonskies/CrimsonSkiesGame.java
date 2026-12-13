@@ -46,11 +46,12 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private static final int MISSION_ONE_GUN_COUNT = 5;
     private static final float PLAYER_MAX_HEALTH = 100f;
     private static final int STARTING_MISSILES = 6;
-    private static final float MISSILE_LOCK_RANGE = 1050f;
+    private static final float MISSILE_LOCK_RANGE = 2600f;
     private static final float MISSILE_LOCK_DOT = 0.88f;
     private static final float ENEMY_DETECTION_RANGE = 9000f;
     private static final int[] PLANE_UNLOCK_KILLS = {0, 3, 7, 32, 24, 10, 14, 18, 20, 23, 26};
-    private static final float MISSILE_LOCK_SECONDS = 0.72f;
+    private static final float MISSILE_LOCK_SECONDS = 0.60f;
+    private static final float GUN_MUZZLE_SPEED = 480f;
     private static final float SPEED_OF_SOUND = 343f;
     private static final float MISSILE_SPEED = 470f;
     private static final float WORLD_CEILING = 1200f;
@@ -204,7 +205,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     @Override
     public void create() {
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
-        Gdx.gl.glClearColor(0.43f, 0.59f, 0.69f, 1f);
+        Gdx.gl.glClearColor(0.42f, 0.13f, 0.22f, 1f);
 
         modelBatch = new ModelBatch();
         spriteBatch = new SpriteBatch();
@@ -219,7 +220,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         environment = new Environment();
         // Warm late-day key light, cool sky fill and distance haze.
         environment.set(new ColorAttribute(ColorAttribute.AmbientLight, 0.43f, 0.47f, 0.54f, 1f));
-        environment.set(new ColorAttribute(ColorAttribute.Fog, 0.48f, 0.42f, 0.48f, 1f));
+        environment.set(new ColorAttribute(ColorAttribute.Fog, 0.66f, 0.25f, 0.37f, 1f));
         environment.add(new DirectionalLight().set(0.98f, 0.73f, 0.59f, -0.48f, -0.30f, -0.62f));
 
         buildModels();
@@ -828,7 +829,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             return;
         }
 
-        Gdx.gl.glClearColor(0.43f, 0.59f, 0.69f, 1f);
+        Gdx.gl.glClearColor(0.42f, 0.13f, 0.22f, 1f);
         updateCamera(delta);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
 
@@ -1202,6 +1203,20 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                     ? MathUtils.clamp(10f + impactSpeed * 0.9f, 10f, 28f)
                     : MathUtils.clamp(28f + impactSpeed * 1.15f, 28f, 58f);
                 applyAircraftImpactDamage(player, collisionPoint, groundNormal, damage);
+                if (!gearReady) {
+                    // A belly/wing-first touchdown scrapes both wing roots; the
+                    // local scorch marks and component damage remain after the slide.
+                    float wingScrape = damage / 96f;
+                    player.leftWingDamage = MathUtils.clamp(player.leftWingDamage + wingScrape, 0f, 1f);
+                    player.rightWingDamage = MathUtils.clamp(player.rightWingDamage + wingScrape, 0f, 1f);
+                    player.addDamageMark(new Vector3(-3.15f, -0.26f, 0.55f), Vector3.Y, 0.58f);
+                    player.addDamageMark(new Vector3(3.15f, -0.26f, 0.55f), Vector3.Y, 0.58f);
+                    if (Math.abs(forward.dot(groundNormal)) > 0.48f) {
+                        player.tailDamage = MathUtils.clamp(player.tailDamage + damage / 170f, 0f, 1f);
+                    }
+                    if (player.leftWingDamage >= 0.68f) player.detachWing(true);
+                    if (player.rightWingDamage >= 0.68f) player.detachWing(false);
+                }
                 playerHealth = Math.max(0f, playerHealth - damage);
                 bellyLanding = !gearReady;
                 playerLanded = true;
@@ -1226,7 +1241,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
     private void updateLandingRoll(float delta) {
         boolean takeoffInput = Gdx.input.isKeyPressed(Input.Keys.S);
-        if (takeoffInput) throttle = Math.min(80f, throttle + 42f * delta);
+        if (takeoffInput) throttle = Math.min(80f, throttle + 62f * delta);
         else if (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT)
             || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)) throttle = Math.min(80f, throttle + 24f * delta);
         else if (Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT)
@@ -1240,10 +1255,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         player.getForward(forward);
         float runwayForwardSpeed = playerVelocity.dot(forward);
         // Keep the takeoff attitude shallow: S provides thrust while grounded.
-        if (takeoffInput && !bellyLanding && runwayForwardSpeed > 82f) {
+        if (takeoffInput && !bellyLanding && runwayForwardSpeed > 54f) {
             float noseUp = forward.dot(groundNormal);
-            if (noseUp < 0.12f) {
-                float rotationRate = MathUtils.clamp((runwayForwardSpeed - 76f) * 0.11f, 2.5f, 7.0f);
+            if (noseUp < 0.14f) {
+                float rotationRate = MathUtils.clamp((runwayForwardSpeed - 50f) * 0.22f, 4.0f, 10.0f);
                 player.orientation.mul(attitudeStep.setFromAxis(Vector3.X, rotationRate * delta)).nor();
                 player.getForward(forward);
                 runwayForwardSpeed = playerVelocity.dot(forward);
@@ -1254,15 +1269,20 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             || Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT)
             || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT);
         float enginePush = runwayPower
-            ? MathUtils.clamp((throttle * 2.10f - runwayForwardSpeed) * 0.28f, 0f, 28f) : 0f;
+            ? MathUtils.clamp((throttle * 2.10f - runwayForwardSpeed) * 0.55f, 0f, 42f) : 0f;
         playerVelocity.mulAdd(forward, enginePush * delta);
 
         float rollingDrag = Gdx.input.isKeyPressed(Input.Keys.SPACE) ? 3.4f
             : (bellyLanding ? 0.74f : 0.12f);
         playerVelocity.scl((float)Math.exp(-rollingDrag * delta));
-        float steering = axis(Input.Keys.E, Input.Keys.Q);
-        if (Math.abs(steering) > 0.01f && playerVelocity.len() > 1f)
-            player.orientation.mul(attitudeStep.setFromAxis(groundNormal, steering * 24f * delta)).nor();
+        float rudderSteering = axis(Input.Keys.E, Input.Keys.Q);
+        float aileronSteering = axis(Input.Keys.D, Input.Keys.A);
+        float steering = MathUtils.clamp(rudderSteering * 0.72f + aileronSteering * 0.62f, -1f, 1f);
+        if (Math.abs(steering) > 0.01f && playerVelocity.len() > 1f) {
+            float steeringRate = MathUtils.lerp(12f, 30f,
+                MathUtils.clamp(playerVelocity.len() / 75f, 0f, 1f));
+            player.orientation.mul(attitudeStep.setFromAxis(groundNormal, steering * steeringRate * delta)).nor();
+        }
 
         player.position.mulAdd(playerVelocity, delta);
         float surface = TerrainWorld.surfaceHeightAt(player.position.x, player.position.z);
@@ -1286,8 +1306,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         player.position.y = surface + PLAYER_GROUND_CLEARANCE;
         if (playerVelocity.len2() < 0.64f) playerVelocity.setZero();
         float noseUpAngle = forward.dot(groundNormal);
-        if (!bellyLanding && takeoffInput && throttle > 68f
-            && playerVelocity.len() > 92f && noseUpAngle > 0.075f) {
+        if (!bellyLanding && takeoffInput && throttle > 58f
+            && playerVelocity.len() > 62f && noseUpAngle > 0.065f) {
             playerLanded = false;
             player.position.y += 0.10f;
             blockPitchUntilSReleased = Gdx.input.isKeyPressed(Input.Keys.S);
@@ -1519,8 +1539,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         player.getOrientation(aircraftRotation);
         Vector3 origin = new Vector3(-0.48f, 0.23f, -5.45f)
             .scl(player.modelScale).rot(aircraftRotation).add(player.position);
-        Vector3 shotVelocity = new Vector3(forward).scl(285f).mulAdd(playerVelocity, 0.78f);
-        projectiles.add(new Projectile(origin, shotVelocity, true, 6f * player.stats.airToAir, null, false));
+        Vector3 shotVelocity = new Vector3(forward).scl(GUN_MUZZLE_SPEED).mulAdd(playerVelocity, 0.78f);
+        projectiles.add(new Projectile(origin, shotVelocity, true, 7f * player.stats.airToAir, null, false));
     }
 
     /**
@@ -1536,7 +1556,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             .mulAdd(forward, -3.3f);
         gunAimRelativeVelocity.set(target.velocity).mulAdd(playerVelocity, -0.78f);
 
-        final float gunMuzzleSpeed = 285f;
+        final float gunMuzzleSpeed = GUN_MUZZLE_SPEED;
         float a = gunAimRelativeVelocity.len2() - gunMuzzleSpeed * gunMuzzleSpeed;
         float b = 2f * gunAimRelativePosition.dot(gunAimRelativeVelocity);
         float c = gunAimRelativePosition.len2();
@@ -1655,6 +1675,31 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             if (distance < 0.001f) continue;
             enemy.targetDirection.scl(1f / distance);
 
+            // Keep pursuers in a safe, flyable slice of air. Pure lead pursuit
+            // could point them steeply down at a low player during close passes.
+            float dxToTarget = enemy.targetPoint.x - aircraft.position.x;
+            float dzToTarget = enemy.targetPoint.z - aircraft.position.z;
+            float horizontalRange = (float)Math.sqrt(dxToTarget * dxToTarget + dzToTarget * dzToTarget);
+            float maxDive = horizontalRange * 0.095f;
+            enemy.targetPoint.y = Math.max(enemy.targetPoint.y, aircraft.position.y - maxDive);
+            float terrainFloor = -Float.MAX_VALUE;
+            for (int sample = 1; sample <= 4; sample++) {
+                float along = sample * 0.25f;
+                float sampleX = MathUtils.lerp(aircraft.position.x, enemy.targetPoint.x, along);
+                float sampleZ = MathUtils.lerp(aircraft.position.z, enemy.targetPoint.z, along);
+                terrainFloor = Math.max(terrainFloor, TerrainWorld.surfaceHeightAt(sampleX, sampleZ) + 105f);
+            }
+            enemy.targetPoint.y = Math.max(enemy.targetPoint.y, terrainFloor);
+            float currentGround = TerrainWorld.surfaceHeightAt(aircraft.position.x, aircraft.position.z);
+            float currentAgl = aircraft.position.y - currentGround;
+            if (currentAgl < 125f) {
+                enemy.targetPoint.y = Math.max(enemy.targetPoint.y,
+                    aircraft.position.y + (125f - currentAgl) * 1.65f + 24f);
+            }
+            if (currentAgl < 72f) {
+                enemy.velocity.y = Math.max(enemy.velocity.y, 8f + (72f - currentAgl) * 0.28f);
+            }
+
             aircraft.getOrientation(enemy.orientationMatrix);
             enemy.forward.set(0f, 0f, -1f).rot(enemy.orientationMatrix).nor();
 
@@ -1671,7 +1716,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             if (enemy.forward.dot(enemy.targetDirection) < -0.82f && Math.abs(turnSign) < 0.12f) {
                 turnSign = enemy.orbitSide;
             }
-            float commandedBank = MathUtils.clamp(turnSign * 74f * aircraft.stats.mobility, -68f, 68f);
+            float bankLimit = currentAgl < 170f ? 34f : 58f;
+            float commandedBank = MathUtils.clamp(turnSign * 68f * aircraft.stats.mobility,
+                -bankLimit, bankLimit);
             enemy.desiredOrientation.setFromCross(localForward, enemy.targetDirection);
             enemy.bankRotation.setFromAxis(Vector3.Z, commandedBank);
             enemy.desiredOrientation.mul(enemy.bankRotation);
@@ -1703,6 +1750,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 MathUtils.cos(commandedBank * MathUtils.degreesToRadians)) - 1f) * 0.10f;
             float effectiveAngleOfAttack = angleOfAttack + bankLiftBias;
             float liftCoefficient = MathUtils.clamp((effectiveAngleOfAttack + 0.10f) * 4.0f, -1.55f, 2.0f);
+            if (currentAgl < 115f) liftCoefficient = Math.max(liftCoefficient, 0.42f);
             // Enemy stall penalties are temporarily disabled too, so high-AoA
             // manoeuvres remain predictable while the flight model is tuned.
             enemy.stalled = false;
@@ -1837,7 +1885,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
             if (projectile.playerOwned) {
                 if (projectile.target != null) {
-                    float hitRadius = projectile.missile ? 14f : 9.5f;
+                    float hitRadius = projectile.missile ? 14f : 13.5f;
                     if (projectile.target.active && distanceSquaredToSegment(
                         projectile.target.aircraft.position, projectile.previousPosition, projectile.position)
                         < hitRadius * hitRadius) {
@@ -1850,7 +1898,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                     }
                 } else {
                     for (Enemy enemy : enemies) {
-                        float hitRadius = projectile.missile ? 14f : 9.5f;
+                        float hitRadius = projectile.missile ? 14f : 13.5f;
                         if (enemy.active && distanceSquaredToSegment(
                             enemy.aircraft.position, projectile.previousPosition, projectile.position)
                             < hitRadius * hitRadius) {
@@ -2386,8 +2434,15 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 : new ModelInstance(visual.modelInstance.model, leftWingNode.id);
             rightWingDebris = rightWingNode == null ? null
                 : new ModelInstance(visual.modelInstance.model, rightWingNode.id);
-            if (leftWingNode != null) leftWingNode.scale.set(0.001f, 0.001f, 0.001f);
-            if (rightWingNode != null) rightWingNode.scale.set(0.001f, 0.001f, 0.001f);
+            // F-16 has a separate full-span "wing" mesh, so its detachable
+            // fragments start hidden. The newer custom GLBs use these two
+            // detachable nodes as the actual left/right wings; hiding them here
+            // made every aircraft look like the same bare fuselage.
+            boolean wingMeshAlreadyPresent = visual.modelInstance.getNode("wing", true) != null;
+            if (wingMeshAlreadyPresent) {
+                if (leftWingNode != null) leftWingNode.scale.set(0.001f, 0.001f, 0.001f);
+                if (rightWingNode != null) rightWingNode.scale.set(0.001f, 0.001f, 0.001f);
+            }
             if (leftWingDebris != null) {
                 applyAirframeLivery(leftWingDebris, livery);
                 leftWingDebris.calculateTransforms();
@@ -2706,7 +2761,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             this.damage = damage;
             this.target = target;
             this.missile = missile;
-            life = missile ? 5.2f : (playerOwned ? 2.2f : 2.8f);
+            life = missile ? 7.0f : (playerOwned ? 2.2f : 2.8f);
             instance = new ModelInstance(missile ? missileModel : (playerOwned ? playerBulletModel : enemyBulletModel));
             flameInstance = missile ? new ModelInstance(missileFlameModel) : null;
             coreFlameInstance = missile ? new ModelInstance(missileCoreModel) : null;
