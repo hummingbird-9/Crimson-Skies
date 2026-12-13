@@ -1315,7 +1315,6 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
     private void updateLandingRoll(float delta) {
         boolean takeoffInput = Gdx.input.isKeyPressed(Input.Keys.S);
-        boolean noseUpInput = Gdx.input.isKeyPressed(Input.Keys.W);
         if (takeoffInput) throttle = Math.min(80f, throttle + 70f * delta);
         else if (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT)
             || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)) throttle = Math.min(80f, throttle + 24f * delta);
@@ -1330,11 +1329,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         player.getForward(forward);
         float runwayForwardSpeed = playerVelocity.dot(forward);
         // Keep the takeoff attitude shallow: S provides thrust while grounded.
-        if ((takeoffInput || noseUpInput) && runwayForwardSpeed > 36f) {
+        if (takeoffInput && runwayForwardSpeed > 36f) {
             float noseUp = forward.dot(groundNormal);
             if (noseUp < 0.18f) {
-                float rotationRate = noseUpInput ? 10.5f
-                    : MathUtils.clamp((runwayForwardSpeed - 34f) * 0.25f, 4.5f, 11.5f);
+                float rotationRate = MathUtils.clamp((runwayForwardSpeed - 34f) * 0.25f, 4.5f, 11.5f);
                 player.orientation.mul(attitudeStep.setFromAxis(Vector3.X, rotationRate * delta)).nor();
                 player.getForward(forward);
                 runwayForwardSpeed = playerVelocity.dot(forward);
@@ -1382,7 +1380,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         player.position.y = surface + PLAYER_GROUND_CLEARANCE;
         if (playerVelocity.len2() < 0.64f) playerVelocity.setZero();
         float noseUpAngle = forward.dot(groundNormal);
-        if ((takeoffInput || noseUpInput) && throttle > 43f
+        if (takeoffInput && throttle > 43f
             && playerVelocity.len() > 48f && noseUpAngle > 0.045f) {
             playerLanded = false;
             bellyLanding = false;
@@ -2185,7 +2183,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             22f, 27f);
         font.setColor(new Color(0.58f, 0.76f, 0.84f, 1f));
         font.draw(spriteBatch, playerLanded
-            ? "S  POWER + ROTATE FOR TAKEOFF    CTRL  THROTTLE DOWN    SPACE  BRAKE    Q/E  STEER    G  GEAR"
+            ? "S  TAKEOFF POWER + ROTATE    A/D + Q/E  TAXI STEER    SPACE  BRAKE    G  GEAR"
             : "W/S PITCH    A/D ROLL    Q/E YAW    SHIFT/CTRL THROTTLE    G GEAR    SPACE BRAKE (GROUND)    R RESET",
             22f, 49f);
         font.setColor(locked ? new Color(0.35f, 1f, 0.7f, 1f)
