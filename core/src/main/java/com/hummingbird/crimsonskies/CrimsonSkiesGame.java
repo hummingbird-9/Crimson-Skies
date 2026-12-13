@@ -3122,7 +3122,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                     targetScreen.x + box + 5f, targetScreen.y);
             }
             // The three tunnel passages are marked in order; the next is larger.
-            for (int i = missionTunnelsCleared; i < MISSION_TUNNEL_COUNT; i++) {
+            for (int i = missionTunnelsCleared; i < MISSION_ONE_TUNNEL_COUNT; i++) {
                 float tz = MISSION_TUNNEL_Z[i];
                 float tx = TerrainWorld.miningChannelCenterX(tz);
                 float ty = TerrainWorld.surfaceHeightAt(tx, tz) + 42f;
