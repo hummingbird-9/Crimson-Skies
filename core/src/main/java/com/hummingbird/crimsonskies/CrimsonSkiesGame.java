@@ -17,10 +17,8 @@ import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
-import com.badlogic.gdx.graphics.g3d.model.Node;
 import com.badlogic.gdx.graphics.g3d.attributes.BlendingAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
-import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
 import com.badlogic.gdx.graphics.g3d.environment.DirectionalLight;
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
 import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
@@ -32,10 +30,9 @@ import com.badlogic.gdx.math.Vector3;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
-import net.mgsx.gltf.loaders.glb.GLBLoader;
-import net.mgsx.gltf.scene3d.scene.Scene;
-import net.mgsx.gltf.scene3d.scene.SceneAsset;
-import net.mgsx.gltf.scene3d.utils.MaterialConverter;
+import java.util.Map;
+import java.util.HashMap;
+import java.util.Random;
 
 /**
  * Crimson Skies is a lightweight arcade flight-combat sandbox with locally
@@ -49,12 +46,16 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private static final float MISSILE_LOCK_RANGE = 2600f;
     private static final float MISSILE_LOCK_DOT = 0.88f;
     private static final float ENEMY_DETECTION_RANGE = 9000f;
-    private static final int[] PLANE_UNLOCK_KILLS = {0, 3, 7, 32, 24, 10, 14, 18, 20, 23, 26};
+    private static final int[] PLANE_UNLOCK_KILLS = {0, 3, 7, 32, 24, 10, 14, 18, 20, 23, 26, 0, 0, 0};
     private static final float MISSILE_LOCK_SECONDS = 0.60f;
     private static final float GUN_MUZZLE_SPEED = 480f;
     private static final float SPEED_OF_SOUND = 343f;
     private static final float MISSILE_SPEED = 470f;
-    private static final float WORLD_CEILING = 1200f;
+    private static final float WORLD_CEILING = 26000f;
+    private static final float CLOUD_BASE_ALTITUDE = 1650f;
+    private static final float CLOUD_TOP_ALTITUDE = 2250f;
+    private static final float CLOUD_HIDE_ALTITUDE = 2450f;
+    private static final float CLOUD_CELL_SIZE = 2500f;
     private static final float PLAYER_GROUND_CLEARANCE = 1.42f;
 
     private final Vector3 forward = new Vector3();
@@ -119,21 +120,12 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private Environment environment;
     private Preferences progress;
 
-    private SceneAsset playerAircraftAsset;
-    private SceneAsset rafaleAircraftAsset;
-    private SceneAsset gripenAircraftAsset;
-    private SceneAsset su27AircraftAsset;
-    private SceneAsset f14AircraftAsset;
-    private SceneAsset f15AircraftAsset;
-    private SceneAsset f22AircraftAsset;
-    private SceneAsset f35AircraftAsset;
-    private SceneAsset fa18AircraftAsset;
-    private SceneAsset mig29AircraftAsset;
-    private SceneAsset typhoonAircraftAsset;
-    private SceneAsset[] playerAircraftModels;
+    private AircraftModel[] playerAircraftModels;
     private AircraftStats[] playerAircraftProfiles;
-    private SceneAsset[] enemyAircraftModels;
+    private AircraftModel[] enemyAircraftModels;
     private AircraftStats[] enemyAircraftProfiles;
+    private Model cloudFormationModel;
+    private final Map<Long, ModelInstance> cloudInstances = new HashMap<>();
     private TerrainWorld terrainWorld;
     private Model playerBulletModel;
     private Model enemyBulletModel;
@@ -158,8 +150,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private Model damageMarkModel;
     private Model missionGunBaseModel;
     private Model missionGunBarrelModel;
-    private Texture[] aircraftLiveryTextures;
-
+    private float vaporConeStrength;
+    private final Matrix4 aircraftPartTransform = new Matrix4();
+    private final Matrix4 cloudTransform = new Matrix4();
     private Aircraft player;
     private float playerHealth = PLAYER_MAX_HEALTH;
     private float playerMaxHealth = PLAYER_MAX_HEALTH;
@@ -221,7 +214,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
         camera = new PerspectiveCamera(67f, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
         camera.near = 0.1f;
-        camera.far = 11000f;
+        camera.far = 52000f;
 
         environment = new Environment();
         // Warm late-day key light, cool sky fill and distance haze.
@@ -230,8 +223,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         environment.add(new DirectionalLight().set(1.0f, 0.57f, 0.38f, -0.48f, -0.30f, -0.62f));
 
         buildModels();
-        loadAircraftModels();
-        createAircraftLiveries();
+        buildAircraftModels();
+        buildCloudFormationModel();
         terrainWorld = new TerrainWorld();
         progress = Gdx.app.getPreferences("CrimsonSkiesCareer");
         totalKills = Math.max(0, progress.getInteger("totalKills", 0));
@@ -866,13 +859,14 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         vaporSpawnAccumulator = 0f;
         float startZ = missionOneActive ? 220f : 0f;
         float groundAtStart = TerrainWorld.surfaceHeightAt(0f, startZ);
-        float startingAltitude = Math.max(560f, groundAtStart + 330f);
-        player = new Aircraft(false, new Vector3(0f, startingAltitude, startZ), playerAircraftModels[playerAircraftIndex], 0.54f,
-            playerAircraftProfiles[playerAircraftIndex]);
+        AircraftStats selectedStats = playerAircraftProfiles[playerAircraftIndex];
+        float startingAltitude = Math.max(selectedStats.initialAltitude, groundAtStart + 330f);
+        player = new Aircraft(false, new Vector3(0f, startingAltitude, startZ),
+            playerAircraftModels[playerAircraftIndex], selectedStats.modelScale, selectedStats);
         playerMaxHealth = PLAYER_MAX_HEALTH;
         playerHealth = playerMaxHealth;
-        speed = 92f;
-        throttle = 44f;
+        speed = selectedStats.initialSpeed;
+        throttle = selectedStats.initialThrottle;
         playerVelocity.set(0f, 0f, -speed);
         stalled = false;
         cameraMode = 0;
@@ -946,8 +940,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         drawSunsetSkyBackdrop();
 
         terrainWorld.prepare(player.position.x, player.position.z);
+        prepareClouds(player.position.x, player.position.z);
         modelBatch.begin(camera);
         terrainWorld.render(modelBatch, environment, player.position.x, player.position.z);
+        for (ModelInstance cloud : cloudInstances.values()) modelBatch.render(cloud, environment);
         if (cameraMode == 0) player.render(modelBatch);
         for (Enemy enemy : enemies) if (enemy.active) enemy.aircraft.render(modelBatch);
         for (GroundGun gun : missionGroundGuns) if (gun.active) gun.render(modelBatch);
