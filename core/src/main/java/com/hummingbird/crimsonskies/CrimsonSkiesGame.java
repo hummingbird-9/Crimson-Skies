@@ -4032,6 +4032,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         final Vector3 position;
         final Vector3 muzzle = new Vector3();
         final Vector3 predicted = new Vector3();
+        final Vector3 flashPosition = new Vector3();
         final Vector3 aimDirection = new Vector3(0f, 0f, -1f);
         final Vector3 barrelForward = new Vector3(0f, 0f, -1f);
         final Quaternion barrelOrientation = new Quaternion();
@@ -4064,7 +4065,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 .rotate(barrelOrientation).rotate(Vector3.Y, spinAngle);
             batch.render(barrelInstance, environment);
             if (flashTimer > 0f) {
-                flashInstance.transform.idt().translate(muzzle).mulAdd(barrelForward, 8.5f)
+                flashPosition.set(muzzle).mulAdd(barrelForward, 8.5f);
+                flashInstance.transform.idt().translate(flashPosition)
                     .rotate(barrelOrientation).rotate(Vector3.X, 90f)
                     .scale(0.45f + flashTimer * 7f, 0.60f, 0.45f + flashTimer * 7f);
                 batch.render(flashInstance, environment);
