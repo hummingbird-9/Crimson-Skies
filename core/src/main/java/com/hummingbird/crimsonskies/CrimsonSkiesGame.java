@@ -115,6 +115,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private final List<VaporParticle> vaporParticles = new ArrayList<>();
     private final List<ExplosionParticle> explosionParticles = new ArrayList<>();
     private final List<GroundGun> missionGroundGuns = new ArrayList<>();
+    private final List<CramBattery> cramBatteries = new ArrayList<>();
 
     private PerspectiveCamera camera;
     private ModelBatch modelBatch;
@@ -158,9 +159,12 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private Model damageMarkModel;
     private Model missionGunBaseModel;
     private Model missionGunBarrelModel;
+    private Model cramBaseModel;
+    private Model cramBarrelModel;
     private float vaporConeStrength;
     private final Matrix4 aircraftPartTransform = new Matrix4();
     private final Matrix4 cloudTransform = new Matrix4();
+    private final Matrix4 transformForModel = new Matrix4();
     private Aircraft player;
     private float playerHealth = PLAYER_MAX_HEALTH;
     private float playerMaxHealth = PLAYER_MAX_HEALTH;
@@ -379,6 +383,29 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             mineGunMetal, attributes);
         missionGunBarrelModel = builder.createCylinder(0.56f, 7.2f, 0.56f,
             12, mineGunBarrel, attributes);
+
+        Material cramArmor = new Material(
+            ColorAttribute.createDiffuse(new Color(0.20f, 0.23f, 0.22f, 1f)),
+            ColorAttribute.createSpecular(new Color(0.47f, 0.51f, 0.47f, 1f)));
+        Material cramSteel = new Material(
+            ColorAttribute.createDiffuse(new Color(0.075f, 0.085f, 0.085f, 1f)),
+            ColorAttribute.createSpecular(new Color(0.54f, 0.58f, 0.56f, 1f)));
+        cramBaseModel = builder.createBox(8.8f, 3.4f, 8.8f, cramArmor, attributes);
+        ModelBuilder cramBuilder = new ModelBuilder();
+        cramBuilder.begin();
+        MeshPartBuilder barrels = cramBuilder.part("six-barrel-rotary-cannon",
+            GL20.GL_TRIANGLES, attributes, cramSteel);
+        for (int i = 0; i < 6; i++) {
+            float angle = MathUtils.PI2 * i / 6f;
+            transformForModel.setToTranslation(MathUtils.cos(angle) * 0.43f, 0f,
+                MathUtils.sin(angle) * 0.43f);
+            barrels.setVertexTransform(transformForModel);
+            barrels.cylinder(0.14f, 8.6f, 0.14f, 8);
+        }
+        MeshPartBuilder hub = cramBuilder.part("rotary-hub", GL20.GL_TRIANGLES,
+            attributes, cramArmor);
+        hub.cylinder(0.48f, 8.9f, 0.48f, 10);
+        cramBarrelModel = cramBuilder.end();
     }
 
     private Texture createParticleTexture(boolean fire) {
@@ -1289,6 +1316,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         steamVisionOpacity = 0f;
         insideVolcanicSteam = false;
         missionGroundGuns.clear();
+        cramBatteries.clear();
         openWorld.reset();
         TerrainWorld.setHydraulicMiningActive(missionOneActive);
         enemies.clear();
@@ -1359,12 +1387,28 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             addEnemy(280f, startingAltitude + 54f, -980f);
             addEnemy(-160f, startingAltitude + 118f, -1510f);
             addEnemy(410f, startingAltitude + 70f, -2250f);
+            addEnemy(-760f, startingAltitude + 175f, -1120f);
+            addEnemy(780f, startingAltitude + 145f, -1420f);
+            addEnemy(-580f, startingAltitude + 205f, -2050f);
+            addEnemy(640f, startingAltitude + 185f, -2580f);
+            addEnemy(80f, startingAltitude + 115f, -3020f);
+            addEnemy(-920f, startingAltitude + 135f, -3380f);
+            addEnemy(940f, startingAltitude + 155f, -3700f);
             showWeaponMessage("OPERATION 01  /  JARBENDELLER MINING SITE");
         } else {
             addEnemy(-150f, startingAltitude + 22f, -620f);
             addEnemy(165f, startingAltitude - 18f, -790f);
             addEnemy(18f, startingAltitude + 42f, -940f);
+            addEnemy(-650f, startingAltitude + 110f, -1250f);
+            addEnemy(720f, startingAltitude + 85f, -1450f);
+            addEnemy(-960f, startingAltitude + 160f, -1880f);
+            addEnemy(1080f, startingAltitude + 125f, -2140f);
+            addEnemy(-420f, startingAltitude + 210f, 720f);
+            addEnemy(520f, startingAltitude + 185f, 920f);
+            addEnemy(1350f, startingAltitude + 95f, -760f);
+            addEnemy(-1320f, startingAltitude + 130f, -980f);
         }
+        addCramBatteries();
     }
 
     private void updateMissionTunnelPassage() {
