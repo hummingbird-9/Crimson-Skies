@@ -1750,6 +1750,62 @@ public final class OpenWorldSystem implements Disposable {
         mesh.box(width, height, depth);
     }
 
+    private final class Settlement {
+        final String name;
+        final int biome;
+        final Vector3 center;
+        Settlement(String name, int biome, Vector3 center) {
+            this.name = name;
+            this.biome = biome;
+            this.center = new Vector3(center);
+        }
+    }
+
+    private final class Animal {
+        final int species;
+        final Vector3 position = new Vector3();
+        final Vector3 target = new Vector3();
+        final ModelInstance visual;
+        float yaw;
+        float walkPhase;
+        float panicTimer;
+        float knockdownTimer;
+
+        Animal(int species, float x, float z) {
+            this.species = species;
+            position.set(x, TerrainWorld.surfaceHeightAt(x, z) + 0.08f, z);
+            target.set(position);
+            visual = new ModelInstance(animalModels[species]);
+            yaw = random.nextFloat() * 360f;
+        }
+
+        void render(ModelBatch batch, Environment environment) {
+            float bob = knockdownTimer > 0f ? 0f : Math.abs(MathUtils.sin(walkPhase)) * 0.035f;
+            visual.transform.idt().translate(position).translate(0f, bob, 0f)
+                .rotate(Vector3.Y, yaw)
+                .rotate(Vector3.Z, knockdownTimer > 0f ? 74f : MathUtils.sin(walkPhase) * 2.0f);
+            batch.render(visual, environment);
+        }
+    }
+
+    private final class FootBullet {
+        final Vector3 position = new Vector3();
+        final Vector3 previous = new Vector3();
+        final Vector3 velocity = new Vector3();
+        final Vector3 midpoint = new Vector3();
+        final Vector3 direction = new Vector3();
+        final Quaternion orientation = new Quaternion();
+        final ModelInstance instance;
+        float life = 1.05f;
+
+        FootBullet(Vector3 origin, Vector3 velocity) {
+            position.set(origin);
+            previous.set(origin);
+            this.velocity.set(velocity);
+            instance = new ModelInstance(footBulletModel);
+        }
+    }
+
     private final class CashPickup {
         final Vector3 position;
         final ModelInstance instance;
@@ -1834,5 +1890,10 @@ public final class OpenWorldSystem implements Disposable {
         buildings.clear();
         cars.clear();
         pedestrians.clear();
+        animals.clear();
+        footBullets.clear();
+        settlementProps.clear();
+        settlementRoads.clear();
+        settlements.clear();
     }
 }
