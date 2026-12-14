@@ -1649,13 +1649,13 @@ public final class OpenWorldSystem implements Disposable {
 
     private void renderCar(ModelBatch batch, Car car) {
         if (car.health <= 0f) return;
-        car.body.transform.idt().translate(car.position).rotate(Vector3.Y, car.yaw);
+        car.body.transform.idt().translate(car.position).rotate(Vector3.Y, -car.yaw);
         batch.render(car.body, currentEnvironment);
         float[] wheelX = {-1.04f, 1.04f, -1.04f, 1.04f};
         float wheelbase = car.type == 4 ? 1.95f : (car.type == 2 ? 1.65f : 1.48f);
         float[] wheelZ = {-wheelbase, -wheelbase, wheelbase, wheelbase};
         for (int i = 0; i < car.wheels.length; i++) {
-            car.wheels[i].transform.idt().translate(car.position).rotate(Vector3.Y, car.yaw)
+            car.wheels[i].transform.idt().translate(car.position).rotate(Vector3.Y, -car.yaw)
                 .translate(wheelX[i], 0.47f, wheelZ[i]).rotate(Vector3.Z, 90f)
                 .rotate(Vector3.X, car.wheelRotation);
             batch.render(car.wheels[i], currentEnvironment);
@@ -1724,20 +1724,20 @@ public final class OpenWorldSystem implements Disposable {
         if (onFoot && occupiedCar == null) {
             float bob = Math.abs(MathUtils.sin(footStepPhase)) * 0.055f;
             playerAvatar.transform.idt().translate(footPosition).translate(0f, bob, 0f)
-                .rotate(Vector3.Y, footYaw)
+                .rotate(Vector3.Y, -footYaw)
                 .rotate(Vector3.Z, MathUtils.sin(footStepPhase) * 1.8f);
             batch.render(playerAvatar, environment);
             float stride = MathUtils.sin(footStepPhase) * 30f;
             float armSwing = -stride * 0.72f;
-            playerLeftLeg.transform.idt().translate(footPosition).rotate(Vector3.Y, footYaw)
+            playerLeftLeg.transform.idt().translate(footPosition).rotate(Vector3.Y, -footYaw)
                 .translate(-0.19f, 0.57f, 0f).rotate(Vector3.X, stride);
-            playerRightLeg.transform.idt().translate(footPosition).rotate(Vector3.Y, footYaw)
+            playerRightLeg.transform.idt().translate(footPosition).rotate(Vector3.Y, -footYaw)
                 .translate(0.19f, 0.57f, 0f).rotate(Vector3.X, -stride);
-            playerLeftArm.transform.idt().translate(footPosition).rotate(Vector3.Y, footYaw)
+            playerLeftArm.transform.idt().translate(footPosition).rotate(Vector3.Y, -footYaw)
                 .translate(-0.50f, 1.40f, 0f).rotate(Vector3.X, armSwing);
             // The right arm stays forward around the weapon; the left arm
             // counter-swings with the legs while running.
-            playerRightArm.transform.idt().translate(footPosition).rotate(Vector3.Y, footYaw)
+            playerRightArm.transform.idt().translate(footPosition).rotate(Vector3.Y, -footYaw)
                 .translate(0.50f, 1.40f, 0f).rotate(Vector3.X, -48f);
             batch.render(playerLeftLeg, environment);
             batch.render(playerRightLeg, environment);
@@ -1745,12 +1745,12 @@ public final class OpenWorldSystem implements Disposable {
             batch.render(playerRightArm, environment);
 
             float recoil = (pistolRecoilTimer / 0.14f);
-            playerPistol.transform.idt().translate(footPosition).rotate(Vector3.Y, footYaw)
+            playerPistol.transform.idt().translate(footPosition).rotate(Vector3.Y, -footYaw)
                 .translate(0.47f, 1.15f + bob + recoil * 0.08f, -0.40f + recoil * 0.18f)
                 .rotate(Vector3.X, -10f - recoil * 18f).scale(1.18f, 1.18f, 1.18f);
             batch.render(playerPistol, environment);
             if (muzzleFlashTimer > 0f) {
-                pistolFlash.transform.idt().translate(footPosition).rotate(Vector3.Y, footYaw)
+                pistolFlash.transform.idt().translate(footPosition).rotate(Vector3.Y, -footYaw)
                     .translate(0.47f, 1.17f + bob, -0.86f)
                     .rotate(Vector3.X, -90f)
                     .scale(0.7f + muzzleFlashTimer * 4f, 0.85f, 0.7f + muzzleFlashTimer * 4f);
@@ -1932,7 +1932,7 @@ public final class OpenWorldSystem implements Disposable {
         void render(ModelBatch batch, Environment environment) {
             float bob = knockdownTimer > 0f ? 0f : Math.abs(MathUtils.sin(walkPhase)) * 0.035f;
             visual.transform.idt().translate(position).translate(0f, bob, 0f)
-                .rotate(Vector3.Y, yaw)
+                .rotate(Vector3.Y, -yaw)
                 .rotate(Vector3.Z, knockdownTimer > 0f ? 74f : MathUtils.sin(walkPhase) * 2.0f);
             batch.render(visual, environment);
         }
@@ -2036,16 +2036,16 @@ public final class OpenWorldSystem implements Disposable {
             boolean down = knockdownTimer > 0f;
             float stride = down ? 0f : MathUtils.sin(walkPhase) * 30f;
             float armSwing = -stride * 0.72f;
-            visual.transform.idt().translate(position).rotate(Vector3.Y, yaw)
+            visual.transform.idt().translate(position).rotate(Vector3.Y, -yaw)
                 .rotate(Vector3.Z, down ? 86f : MathUtils.sin(walkPhase) * 2.5f);
             batch.render(visual, environment);
-            leftLeg.transform.idt().translate(position).rotate(Vector3.Y, yaw)
+            leftLeg.transform.idt().translate(position).rotate(Vector3.Y, -yaw)
                 .translate(-0.19f, 0.57f, 0f).rotate(Vector3.X, down ? 78f : stride);
-            rightLeg.transform.idt().translate(position).rotate(Vector3.Y, yaw)
+            rightLeg.transform.idt().translate(position).rotate(Vector3.Y, -yaw)
                 .translate(0.19f, 0.57f, 0f).rotate(Vector3.X, down ? 78f : -stride);
-            leftArm.transform.idt().translate(position).rotate(Vector3.Y, yaw)
+            leftArm.transform.idt().translate(position).rotate(Vector3.Y, -yaw)
                 .translate(-0.50f, 1.40f, 0f).rotate(Vector3.X, down ? -20f : armSwing);
-            rightArm.transform.idt().translate(position).rotate(Vector3.Y, yaw)
+            rightArm.transform.idt().translate(position).rotate(Vector3.Y, -yaw)
                 .translate(0.50f, 1.40f, 0f).rotate(Vector3.X, down ? -20f : -armSwing);
             batch.render(leftLeg, environment);
             batch.render(rightLeg, environment);
