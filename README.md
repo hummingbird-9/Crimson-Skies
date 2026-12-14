@@ -86,7 +86,7 @@ The free-flight world also contains a low-poly downtown district with a street g
 
 Land the aircraft and press **F** to get out. Downtown is marked in purple on the flight radar. On foot, use **W/S** to walk, **A/D** to turn, **Q/E** to strafe, and **Left Shift** to run. Press **F** beside a civilian car to take it, then use **W/S** to accelerate/reverse, **A/D** to steer, and **Space** to brake. Press **F** again to leave the car, or walk back to the parked aircraft and press **F** to return to flying.
 
-Pedestrians wander around the sidewalks and flee when trouble starts. **X** throws a punch; **Z** fires the on-foot sidearm; **R** reloads; and **B** buys first aid for $100. Damaging civilians or stealing vehicles raises a wanted level and brings police cruisers into the chase. Green cash bundles are scattered around downtown and award $50 each when collected. The minimap shows cars, pedestrians, police and uncollected cash.
+Pedestrians wander around the sidewalks and flee when trouble starts. **X** throws a punch; **Z** fires the on-foot sidearm; **R** reloads; and **B** buys first aid for $100. Damaging civilians or stealing vehicles raises a wanted level and brings police cruisers into the chase. Green cash bundles are scattered around downtown and award $50 each when collected. Two fuel stations are marked in gold on the minimap; player-driven cars consume fuel and can be refilled there for $50 with **B**. The minimap shows cars, pedestrians, police, cash and fuel stations.
 
 ## Aircraft model credits
 
