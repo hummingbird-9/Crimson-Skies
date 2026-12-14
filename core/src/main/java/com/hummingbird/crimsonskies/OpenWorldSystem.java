@@ -89,6 +89,7 @@ public final class OpenWorldSystem implements Disposable {
     private float footStamina = 100f;
     private float footStepPhase;
     private float muzzleFlashTimer;
+    private float pistolRecoilTimer;
     private float footHealth = 100f;
     private int pistolAmmo = 12;
     private int pistolReserve = 48;
@@ -190,6 +191,7 @@ public final class OpenWorldSystem implements Disposable {
         footVerticalVelocity = 0f;
         footStamina = 100f;
         muzzleFlashTimer = 0f;
+        pistolRecoilTimer = 0f;
         populateTraffic();
         populatePedestrians();
         populateRegionalResidents();
@@ -228,6 +230,7 @@ public final class OpenWorldSystem implements Disposable {
         attackCooldown = Math.max(0f, attackCooldown - delta);
         pistolCooldown = Math.max(0f, pistolCooldown - delta);
         muzzleFlashTimer = Math.max(0f, muzzleFlashTimer - delta);
+        pistolRecoilTimer = Math.max(0f, pistolRecoilTimer - delta);
         wantedDecay = Math.max(0f, wantedDecay - delta);
         if (Gdx.input.isKeyJustPressed(Input.Keys.G)) reloadPistol();
         if (Gdx.input.isKeyJustPressed(Input.Keys.B)) {
@@ -362,6 +365,7 @@ public final class OpenWorldSystem implements Disposable {
         footBullets.add(new FootBullet(origin, velocity));
         while (footBullets.size() > 42) footBullets.remove(0);
         muzzleFlashTimer = 0.075f;
+        pistolRecoilTimer = 0.14f;
         showMessage("PISTOL  /  " + pistolAmmo + " ROUNDS LEFT");
     }
 
@@ -431,7 +435,8 @@ public final class OpenWorldSystem implements Disposable {
         bulletSegment.set(end).sub(start);
         float length2 = bulletSegment.len2();
         if (length2 < 0.0001f) return point.dst2(start);
-        float along = MathUtils.clamp(new Vector3(point).sub(start).dot(bulletSegment) / length2, 0f, 1f);
+        float along = MathUtils.clamp(temporary2.set(point).sub(start).dot(bulletSegment)
+            / length2, 0f, 1f);
         temporary2.set(start).mulAdd(bulletSegment, along);
         return point.dst2(temporary2);
     }
@@ -1627,9 +1632,10 @@ public final class OpenWorldSystem implements Disposable {
                 .rotate(Vector3.Z, MathUtils.sin(footStepPhase) * 1.8f);
             batch.render(playerAvatar, environment);
 
+            float recoil = (pistolRecoilTimer / 0.14f);
             playerPistol.transform.idt().translate(footPosition).rotate(Vector3.Y, footYaw)
-                .translate(0.47f, 1.39f + bob, -0.22f)
-                .rotate(Vector3.X, -10f).scale(1.18f, 1.18f, 1.18f);
+                .translate(0.47f, 1.39f + bob + recoil * 0.08f, -0.22f + recoil * 0.18f)
+                .rotate(Vector3.X, -10f - recoil * 18f).scale(1.18f, 1.18f, 1.18f);
             batch.render(playerPistol, environment);
             if (muzzleFlashTimer > 0f) {
                 pistolFlash.transform.idt().translate(footPosition).rotate(Vector3.Y, footYaw)
