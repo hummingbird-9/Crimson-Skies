@@ -468,8 +468,8 @@ public final class OpenWorldSystem implements Disposable {
         } else {
             car.position.set(temporary);
         }
-        car.position.x = MathUtils.clamp(car.position.x, CITY_X - 1180f, CITY_X + 1180f);
-        car.position.z = MathUtils.clamp(car.position.z, CITY_Z - 1180f, CITY_Z + 1180f);
+        car.position.x = MathUtils.clamp(car.position.x, CITY_X - 14500f, CITY_X + 14500f);
+        car.position.z = MathUtils.clamp(car.position.z, CITY_Z - 14500f, CITY_Z + 14500f);
         car.position.y = TerrainWorld.surfaceHeightAt(car.position.x, car.position.z) + 0.08f;
         car.wheelRotation += car.speed * delta * 52f;
         car.fuel = Math.max(0f, car.fuel - Math.abs(car.speed) / 48f * 0.20f * delta);
@@ -538,8 +538,12 @@ public final class OpenWorldSystem implements Disposable {
             }
 
             float distance = pedestrian.position.dst(actorPosition);
-            if (distance < 24f || wantedLevel > 0.2f) pedestrian.panicTimer = Math.max(
-                pedestrian.panicTimer, distance < 12f ? 8f : 2.8f);
+            // Civilians keep walking normally until the player gets close or
+            // causes trouble; this prevents the whole town fleeing at once.
+            if (distance < 10f || (wantedLevel > 0.2f && distance < 95f)) {
+                pedestrian.panicTimer = Math.max(pedestrian.panicTimer,
+                    distance < 12f ? 7.5f : 3.0f);
+            }
             pedestrian.panicTimer = Math.max(0f, pedestrian.panicTimer - delta);
             if (pedestrian.panicTimer > 0f) {
                 temporary.set(pedestrian.position).sub(actorPosition);
@@ -1545,38 +1549,81 @@ public final class OpenWorldSystem implements Disposable {
         float renderX = onFoot ? actorPosition.x : focusX;
         float renderZ = onFoot ? actorPosition.z : focusZ;
         float distanceToCity = Vector3.dst(renderX, 0f, renderZ, CITY_X, 0f, CITY_Z);
-        if (distanceToCity > 6200f) return;
         currentEnvironment = environment;
-        batch.render(citySurfaceInstance, environment);
+
+        if (distanceToCity < 1850f) batch.render(citySurfaceInstance, environment);
         for (int i = 0; i < gasStationInstances.size(); i++) {
             Vector3 station = gasStationPositions.get(i);
-            if (Vector3.dst2(renderX, 0f, renderZ, station.x, 0f, station.z) < 2200f * 2200f) {
+            if (Vector3.dst2(renderX, 0f, renderZ, station.x, 0f, station.z) < 2300f * 2300f) {
                 batch.render(gasStationInstances.get(i), environment);
             }
         }
         for (Building building : buildings) {
-            if (Vector3.dst2(renderX, 0f, renderZ, building.x, 0f, building.z) < 4600f * 4600f) {
+            if (Vector3.dst2(renderX, 0f, renderZ, building.x, 0f, building.z) < 2800f * 2800f) {
                 batch.render(building.instance, environment);
             }
         }
+        for (int i = 0; i < settlements.size(); i++) {
+            Settlement settlement = settlements.get(i);
+            if (Vector3.dst2(renderX, 0f, renderZ,
+                settlement.center.x, 0f, settlement.center.z) > 1850f * 1850f) continue;
+            int first = i * 2;
+            if (first < settlementRoads.size()) batch.render(settlementRoads.get(first), environment);
+            if (first + 1 < settlementRoads.size()) batch.render(settlementRoads.get(first + 1), environment);
+        }
+        for (ModelInstance prop : settlementProps) {
+            // Houses are also present in the collision/building collection; use
+            // their translation to keep draw distance local and avoid far-town overdraw.
+            Vector3 propPosition = prop.transform.getTranslation(new Vector3());
+            if (Vector3.dst2(renderX, 0f, renderZ,
+                propPosition.x, 0f, propPosition.z) < 2200f * 2200f) batch.render(prop, environment);
+        }
         for (Car car : cars) {
-            if (Vector3.dst2(renderX, 0f, renderZ, car.position.x, 0f, car.position.z) < 1900f * 1900f) {
+            if (Vector3.dst2(renderX, 0f, renderZ, car.position.x, 0f, car.position.z) < 2200f * 2200f) {
                 renderCar(batch, car);
             }
         }
         for (Pedestrian pedestrian : pedestrians) {
-            if (Vector3.dst2(renderX, pedestrian.position.y, renderZ,
-                pedestrian.position.x, pedestrian.position.y, pedestrian.position.z)
-                > 1500f * 1500f) continue;
+            if (pedestrian.knockdownTimer > 0f && pedestrian.knockdownTimer < 8f) continue;
+            if (Vector3.dst2(renderX, 0f, renderZ,
+                pedestrian.position.x, 0f, pedestrian.position.z) > 1050f * 1050f) continue;
             pedestrian.render(batch, environment);
         }
+        for (Animal animal : animals) {
+            if (Vector3.dst2(renderX, 0f, renderZ,
+                animal.position.x, 0f, animal.position.z) > 1950f * 1950f) continue;
+            animal.render(batch, environment);
+        }
+        for (FootBullet bullet : footBullets) {
+            bullet.direction.set(bullet.velocity).nor();
+            bullet.orientation.setFromCross(Vector3.Y, bullet.direction);
+            bullet.midpoint.set(bullet.previous).lerp(bullet.position, 0.5f);
+            bullet.instance.transform.idt().translate(bullet.midpoint).rotate(bullet.orientation)
+                .scale(0.78f, 1f, 0.78f);
+            batch.render(bullet.instance, environment);
+        }
         if (onFoot && occupiedCar == null) {
-            playerAvatar.transform.idt().translate(footPosition).rotate(Vector3.Y, footYaw);
+            float bob = Math.abs(MathUtils.sin(footStepPhase)) * 0.055f;
+            playerAvatar.transform.idt().translate(footPosition).translate(0f, bob, 0f)
+                .rotate(Vector3.Y, footYaw)
+                .rotate(Vector3.Z, MathUtils.sin(footStepPhase) * 1.8f);
             batch.render(playerAvatar, environment);
+
+            playerPistol.transform.idt().translate(footPosition).rotate(Vector3.Y, footYaw)
+                .translate(0.49f, 1.42f + bob, -0.10f)
+                .rotate(Vector3.X, -10f).scale(0.82f, 0.82f, 0.82f);
+            batch.render(playerPistol, environment);
+            if (muzzleFlashTimer > 0f) {
+                pistolFlash.transform.idt().translate(footPosition).rotate(Vector3.Y, footYaw)
+                    .translate(0.49f, 1.48f + bob, -0.53f)
+                    .rotate(Vector3.X, -90f)
+                    .scale(0.7f + muzzleFlashTimer * 4f, 0.85f, 0.7f + muzzleFlashTimer * 4f);
+                batch.render(pistolFlash, environment);
+            }
         }
         for (CashPickup pickup : cashPickups) {
-            if (pickup.collected || Vector3.dst2(renderX, pickup.position.y, renderZ,
-                pickup.position.x, pickup.position.y, pickup.position.z) > 1450f * 1450f) continue;
+            if (pickup.collected || Vector3.dst2(renderX, 0f, renderZ,
+                pickup.position.x, 0f, pickup.position.z) > 1450f * 1450f) continue;
             pickup.instance.transform.idt().translate(pickup.position)
                 .translate(0f, MathUtils.sin(worldClock * 2.4f + pickup.position.x) * 0.13f, 0f)
                 .rotate(Vector3.Y, worldClock * 65f);
@@ -1589,22 +1636,30 @@ public final class OpenWorldSystem implements Disposable {
         float yaw = occupiedCar == null ? footYaw : occupiedCar.yaw;
         float radians = yaw * MathUtils.degreesToRadians;
         forward.set(MathUtils.sin(radians), 0f, -MathUtils.cos(radians));
-        float distance = occupiedCar == null ? 8.2f : 13.5f;
-        float height = occupiedCar == null ? 4.0f : 5.3f;
-        desiredCameraPosition.set(actorPosition).mulAdd(forward, -distance).add(0f, height, 0f);
+        right.set(MathUtils.cos(radians), 0f, MathUtils.sin(radians));
+        boolean crouching = Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT)
+            || Gdx.input.isKeyPressed(Input.Keys.CONTROL_RIGHT);
+        float distance = occupiedCar == null ? 6.4f : 12.2f;
+        float height = occupiedCar == null ? (crouching ? 2.65f : 3.0f) : 5.0f;
+        desiredCameraPosition.set(actorPosition).mulAdd(forward, -distance)
+            .mulAdd(right, occupiedCar == null ? 0.85f : 0f).add(0f, height, 0f);
         if (cameraSmoothing >= 1f) {
             camera.position.set(desiredCameraPosition);
             cameraSmoothing = 0f;
         } else {
-            camera.position.lerp(desiredCameraPosition, 1f - (float)Math.exp(-4.8f * delta));
+            camera.position.lerp(desiredCameraPosition, 1f - (float)Math.exp(-6.2f * delta));
         }
-        cameraTarget.set(actorPosition).mulAdd(forward, occupiedCar == null ? 2.4f : 4.5f)
-            .add(0f, occupiedCar == null ? 1.55f : 1.3f, 0f);
+        cameraTarget.set(actorPosition).mulAdd(forward, occupiedCar == null ? 2.0f : 4.0f)
+            .add(0f, occupiedCar == null ? (crouching ? 1.0f : 1.48f) : 1.35f, 0f);
+        if (occupiedCar == null) {
+            float bob = Math.abs(MathUtils.sin(footStepPhase)) * 0.035f;
+            cameraTarget.add(0f, bob, 0f);
+        }
         camera.direction.set(cameraTarget).sub(camera.position).nor();
         camera.up.set(Vector3.Y);
-        camera.fieldOfView = occupiedCar == null ? 74f : 78f;
+        camera.fieldOfView = occupiedCar == null ? 70f : 76f;
         camera.near = 0.1f;
-        camera.far = 7200f;
+        camera.far = 8200f;
         camera.update();
     }
 
