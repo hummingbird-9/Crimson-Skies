@@ -15,5 +15,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - name: Build desktop and WebAssembly GC targets
-        run: ./gradlew :desktop:compileJava :web:gdx_teavm_web_wasm_build --no-daemon
+      - name: Compile desktop and shared Java sources
+        run: ./gradlew :desktop:compileJava --no-daemon --configure-on-demand
+      - name: Build WebAssembly GC target
+        run: ./gradlew :web:gdx_teavm_web_wasm_build --no-daemon
