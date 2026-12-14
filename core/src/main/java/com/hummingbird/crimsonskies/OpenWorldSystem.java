@@ -115,6 +115,7 @@ public final class OpenWorldSystem implements Disposable {
         right.set(1f, 0f, 0f).rot(orientation).nor();
         footPosition.set(aircraftPosition).mulAdd(right, 9.5f);
         footPosition.y = TerrainWorld.surfaceHeightAt(footPosition.x, footPosition.z) + 0.08f;
+        actorPosition.set(footPosition);
         footYaw = MathUtils.atan2(forward.x, -forward.z) * MathUtils.radiansToDegrees;
         occupiedCar = null;
         onFoot = true;
@@ -381,7 +382,10 @@ public final class OpenWorldSystem implements Disposable {
     }
 
     private void updateWanted(float delta) {
-        if (wantedLevel <= 0f) return;
+        if (wantedLevel <= 0f) {
+            for (Car car : cars) if (car.police) car.health = 0f;
+            return;
+        }
         boolean policeNearby = false;
         for (Car car : cars) {
             if (car.police && car.position.dst2(actorPosition) < 560f * 560f) {
@@ -878,7 +882,10 @@ public final class OpenWorldSystem implements Disposable {
     }
 
     private static float lerpAngle(float from, float to, float alpha) {
-        return from + MathUtils.wrap(to - from, -180f, 180f) * alpha;
+        float difference = to - from;
+        while (difference > 180f) difference -= 360f;
+        while (difference < -180f) difference += 360f;
+        return from + difference * alpha;
     }
 
     private Material diffuse(Color color) {
