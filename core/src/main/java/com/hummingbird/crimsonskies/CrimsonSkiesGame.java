@@ -2684,7 +2684,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             }
             battery.aimDirection.set(battery.predicted).sub(muzzle);
             float range = battery.aimDirection.len();
-            if (range < 90f || range > 3600f) {
+            if (range < 90f || range > 2350f) {
                 battery.burstShots = 0;
                 continue;
             }
@@ -3067,6 +3067,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 + "    /    MONITORS  " + missionGunsDestroyed + "/" + MISSION_ONE_GUN_COUNT
                 + "    /    JARBENDELLER MINING CO."
             : "SCORE  " + score + "      HOSTILES  " + activeEnemyCount()
+                + "      CRAM SITES  " + activeCramCount()
                 + "      DESTROYED  " + destroyed + "      CAREER KILLS  " + totalKills,
             22f, height - 49f);
         if (playerAboveClouds()) {
