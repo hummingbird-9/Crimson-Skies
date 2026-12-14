@@ -2504,11 +2504,24 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             } else if (enemy.extendTimer > 0f) {
                 aircraft.getOrientation(enemy.orientationMatrix);
                 enemy.forward.set(0f, 0f, -1f).rot(enemy.orientationMatrix).nor();
-                enemy.targetPoint.set(aircraft.position).mulAdd(enemy.forward, 230f)
-                    .mulAdd(enemy.orbitDirection, 28f);
+                float extensionDistance = enemy.tactic == 1 ? 340f : (enemy.tactic == 2 ? 190f : 250f);
+                float extensionOffset = enemy.tactic == 1 ? 120f : 38f;
+                enemy.targetPoint.set(aircraft.position).mulAdd(enemy.forward, extensionDistance)
+                    .mulAdd(enemy.orbitDirection, extensionOffset);
             } else {
-                enemy.targetPoint.set(player.position).mulAdd(playerVelocity, 0.90f)
-                    .mulAdd(enemy.orbitDirection, 22f);
+                float leadTime = enemy.tactic == 1 ? 1.18f : (enemy.tactic == 2 ? 0.62f : 0.90f);
+                float lateralOffset = enemy.tactic == 1 ? 145f : (enemy.tactic == 2 ? -62f : 24f);
+                enemy.targetPoint.set(player.position).mulAdd(playerVelocity, leadTime)
+                    .mulAdd(enemy.orbitDirection, lateralOffset);
+                if (enemy.tactic == 2) {
+                    // High-cover fighters stay above the merge and dive in once
+                    // they have a clean pass instead of following the player down.
+                    enemy.targetPoint.y += 155f + 42f * MathUtils.sin(missionTime * 0.63f + enemy.modelIndex);
+                } else if (enemy.tactic == 1) {
+                    // Flankers vary their vertical entry so the player has to
+                    // check more than one part of the sky.
+                    enemy.targetPoint.y += 48f * MathUtils.sin(missionTime * 0.91f + enemy.modelIndex * 1.7f);
+                }
             }
             enemy.targetDirection.set(enemy.targetPoint).sub(aircraft.position);
             float distance = enemy.targetDirection.len();
@@ -2639,18 +2652,30 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             }
 
             enemy.fireTimer -= delta;
-            enemy.shotDirection.set(player.position).mulAdd(playerVelocity, 0.38f)
+            float shotLead = enemy.tactic == 1 ? 0.58f : (enemy.tactic == 2 ? 0.24f : 0.40f);
+            enemy.shotDirection.set(player.position).mulAdd(playerVelocity, shotLead)
                 .sub(aircraft.position);
             float shotDistance = enemy.shotDirection.len();
             if (shotDistance > 0.001f) {
                 enemy.shotDirection.scl(1f / shotDistance);
                 float noseAlignment = enemy.forward.dot(enemy.shotDirection);
-                if (!hiddenByClouds && shotDistance < 155f && noseAlignment > 0.86f && enemy.fireTimer <= 0f) {
+                float firingRange = enemy.tactic == 1 ? 205f : (enemy.tactic == 2 ? 138f : 170f);
+                float firingAlignment = enemy.tactic == 1 ? 0.78f : (enemy.tactic == 2 ? 0.91f : 0.86f);
+                if (!hiddenByClouds && shotDistance < firingRange
+                    && noseAlignment > firingAlignment && enemy.fireTimer <= 0f) {
                     Vector3 origin = new Vector3(aircraft.position).mulAdd(enemy.forward, 3.5f);
-                    Vector3 shotVelocity = new Vector3(enemy.shotDirection).scl(330f).mulAdd(enemy.velocity, 0.68f);
-                    projectiles.add(new Projectile(origin, shotVelocity, false, 7f, null, false));
-                    enemy.fireTimer = 1.15f + MathUtils.random(0.75f);
-                    enemy.extendTimer = 2.8f + MathUtils.random(0.9f);
+                    float muzzleSpeed = enemy.tactic == 1 ? 355f : (enemy.tactic == 2 ? 290f : 330f);
+                    float damage = enemy.tactic == 1 ? 5.6f : (enemy.tactic == 2 ? 8.2f : 7f);
+                    Vector3 shotVelocity = new Vector3(enemy.shotDirection).scl(muzzleSpeed)
+                        .mulAdd(enemy.velocity, 0.68f);
+                    projectiles.add(new Projectile(origin, shotVelocity, false, damage, null, false));
+                    enemy.fireTimer = enemy.tactic == 1
+                        ? 0.76f + MathUtils.random(0.32f)
+                        : (enemy.tactic == 2 ? 1.48f + MathUtils.random(0.65f)
+                        : 1.08f + MathUtils.random(0.72f));
+                    enemy.extendTimer = enemy.tactic == 2
+                        ? 3.6f + MathUtils.random(1.1f)
+                        : 2.55f + MathUtils.random(1.0f);
                 }
             }
         }
@@ -4169,6 +4194,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         final Quaternion desiredOrientation = new Quaternion();
         final Quaternion bankRotation = new Quaternion();
         final float orbitSide;
+        final int tactic;
         float health;
         float fireTimer = 0.8f + MathUtils.random(0.8f);
         float extendTimer;
@@ -4182,6 +4208,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             this.aircraft = aircraft;
             modelIndex = index % enemyAircraftModels.length;
             orbitSide = (index % 2 == 0) ? -1f : 1f;
+            tactic = Math.floorMod(index, 4);
             health = 100f;
         }
 
