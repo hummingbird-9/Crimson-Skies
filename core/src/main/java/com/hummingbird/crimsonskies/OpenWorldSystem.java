@@ -292,7 +292,7 @@ public final class OpenWorldSystem implements Disposable {
 
     private void updatePlayerOnFoot(float delta) {
         float turn = axis(Input.Keys.D, Input.Keys.A);
-        footYaw -= turn * 142f * delta;
+        footYaw += turn * 142f * delta;
         float walk = axis(Input.Keys.W, Input.Keys.S);
         float strafe = axis(Input.Keys.E, Input.Keys.Q);
         boolean sprintHeld = Gdx.input.isKeyPressed(Input.Keys.R)
@@ -544,7 +544,7 @@ public final class OpenWorldSystem implements Disposable {
 
         float steering = axis(Input.Keys.D, Input.Keys.A);
         float steeringAuthority = 0.34f + Math.min(1.15f, Math.abs(car.speed) * 0.038f);
-        car.yaw -= steering * steeringAuthority * delta * (car.speed < -0.5f ? -1f : 1f) * 78f;
+        car.yaw += steering * steeringAuthority * delta * (car.speed < -0.5f ? -1f : 1f) * 78f;
         float radians = car.yaw * MathUtils.degreesToRadians;
         forward.set(MathUtils.sin(radians), 0f, -MathUtils.cos(radians));
         temporary.set(car.position).mulAdd(forward, car.speed * delta);
