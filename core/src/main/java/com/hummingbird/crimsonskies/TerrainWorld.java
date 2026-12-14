@@ -46,6 +46,9 @@ public final class TerrainWorld implements Disposable {
     private static final float MINING_TUNNEL_HALF_LENGTH = 178f;
     private static final float MINING_TUNNEL_HALF_WIDTH = 82f;
     private static final float MINING_TUNNEL_HEIGHT = 76f;
+    private static final float CITY_CENTER_X = 1750f;
+    private static final float CITY_CENTER_Z = -720f;
+    private static final float CITY_GROUND_LEVEL = 36f;
 
     private static final long TERRAIN_SEED = 0x4C534B59534B4945L;
     private static boolean hydraulicMiningActive;
@@ -134,8 +137,17 @@ public final class TerrainWorld implements Disposable {
             height = Math.max(4.5f, height);
         }
         if (hydraulicMiningActive) height = carveMiningTunnel(worldX, worldZ, height);
+        // A broad, feathered plateau gives the procedural downtown level roads,
+        // foundations and sidewalks while blending naturally back into the hills.
+        float cityDistance = distance(worldX, worldZ, CITY_CENTER_X, CITY_CENTER_Z);
+        float cityBlend = 1f - smoothStep(1460f, 1750f, cityDistance);
+        height = lerp(height, CITY_GROUND_LEVEL, cityBlend);
         return height;
     }
+
+    public static float cityCenterX() { return CITY_CENTER_X; }
+    public static float cityCenterZ() { return CITY_CENTER_Z; }
+    public static float cityGroundLevel() { return CITY_GROUND_LEVEL; }
 
     public static float miningChannelCenterX(float z) {
         return mineMainChannelX(z);
