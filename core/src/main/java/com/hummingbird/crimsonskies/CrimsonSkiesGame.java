@@ -2440,6 +2440,12 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         missileLockTimer = 0f;
     }
 
+    private int activeCramCount() {
+        int count = 0;
+        for (CramBattery battery : cramBatteries) if (battery.active) count++;
+        return count;
+    }
+
     private int activeEnemyCount() {
         int count = 0;
         for (Enemy enemy : enemies) if (enemy.active) count++;
@@ -2659,8 +2665,23 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             battery.burstTimer = Math.max(0f, battery.burstTimer - delta);
             battery.flashTimer = Math.max(0f, battery.flashTimer - delta);
 
-            Vector3 muzzle = battery.muzzle.set(battery.position).add(0f, 5.6f, 0f);
-            battery.predicted.set(player.position).mulAdd(playerVelocity, 0.16f);
+            Vector3 muzzle = battery.muzzle.set(battery.position).add(0f, 4.65f, 0f);
+            Projectile incomingMissile = null;
+            float nearestMissileDistance = 2500f * 2500f;
+            for (Projectile candidate : projectiles) {
+                if (!candidate.playerOwned || !candidate.missile || candidate.life <= 0f) continue;
+                float distance2 = candidate.position.dst2(battery.position);
+                if (distance2 < nearestMissileDistance) {
+                    nearestMissileDistance = distance2;
+                    incomingMissile = candidate;
+                }
+            }
+            battery.targetingMissile = incomingMissile != null;
+            if (incomingMissile != null) {
+                battery.predicted.set(incomingMissile.position).mulAdd(incomingMissile.velocity, 0.18f);
+            } else {
+                battery.predicted.set(player.position).mulAdd(playerVelocity, 0.16f);
+            }
             battery.aimDirection.set(battery.predicted).sub(muzzle);
             float range = battery.aimDirection.len();
             if (range < 90f || range > 3600f) {
@@ -2686,16 +2707,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
             if (battery.burstShots <= 0) {
                 if (battery.cooldown > 0f) continue;
-                float targetBearing = MathUtils.atan2(battery.aimDirection.x, -battery.aimDirection.z);
-                float currentBearing = MathUtils.atan2(battery.barrelForward.x, -battery.barrelForward.z);
-                float bearingError = Math.abs(MathUtils.atan2(
-                    MathUtils.sin(targetBearing - currentBearing),
-                    MathUtils.cos(targetBearing - currentBearing)));
-                battery.barrelForward.set(battery.aimDirection);
-                if (bearingError > 0.95f) {
-                    battery.cooldown = 0.22f;
-                    continue;
-                }
+                battery.barrelForward.lerp(battery.aimDirection,
+                    1f - (float)Math.exp(-4.8f * delta)).nor();
+                float alignment = battery.barrelForward.dot(battery.aimDirection);
+                if (alignment < 0.992f) continue;
                 battery.burstShots = 18;
                 battery.burstTimer = 0f;
                 battery.cooldown = 1.05f + MathUtils.random(0.25f);
@@ -2703,12 +2718,14 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
             if (battery.burstTimer <= 0f && battery.burstShots > 0) {
                 float spread = 0.0105f + range * 0.0000012f;
-                Vector3 shotDirection = new Vector3(battery.aimDirection)
+                Vector3 shotDirection = new Vector3(battery.barrelForward)
                     .add(MathUtils.random(-spread, spread),
                         MathUtils.random(-spread * 0.65f, spread * 0.65f),
                         MathUtils.random(-spread, spread)).nor();
-                projectiles.add(new Projectile(new Vector3(muzzle),
-                    shotDirection.scl(520f), false, 3.1f, null, false));
+                Projectile cramRound = new Projectile(new Vector3(muzzle),
+                    shotDirection.scl(520f), false, 3.1f, null, false);
+                cramRound.cramShot = battery.targetingMissile;
+                projectiles.add(cramRound);
                 battery.burstShots--;
                 battery.burstTimer = 0.055f;
                 battery.flashTimer = 0.065f;
@@ -2794,8 +2811,21 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 }
             }
             boolean remove = projectile.life <= 0f;
+            if (projectile.cramShot && !remove) {
+                for (Projectile threat : projectiles) {
+                    if (threat == projectile || !threat.playerOwned || !threat.missile || threat.life <= 0f) continue;
+                    if (distanceSquaredToSegment(threat.position,
+                        projectile.previousPosition, projectile.position) < 12f * 12f) {
+                        threat.life = 0f;
+                        remove = true;
+                        spawnExplosion(threat.position, 0.24f);
+                        showWeaponMessage("CRAM INTERCEPT  /  INCOMING MISSILE DESTROYED");
+                        break;
+                    }
+                }
+            }
 
-            if (projectile.playerOwned) {
+            if (!remove && projectile.playerOwned) {
                 if (projectile.target != null) {
                     float hitRadius = projectile.missile ? 14f : 19.5f;
                     if (projectile.target.active && distanceSquaredToSegment(
@@ -2858,7 +2888,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                         break;
                     }
                 }
-            } else if (projectile.position.dst2(player.position) < 12f) {
+            } else if (!remove && !projectile.playerOwned
+                && distanceSquaredToSegment(player.position,
+                    projectile.previousPosition, projectile.position) < 12f) {
                 playerHealth = Math.max(0f, playerHealth - projectile.damage / player.stats.defense);
                 applyAircraftImpactDamage(player, projectile.position, projectile.velocity,
                     projectile.damage / player.stats.defense);
@@ -4011,7 +4043,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         float flashTimer;
         float spinAngle;
         int burstShots;
+        boolean targetingMissile;
         boolean active = true;
+        final ModelInstance flashInstance = new ModelInstance(explosionSparkModel);
 
         CramBattery(Vector3 position, int index) {
             this.position = new Vector3(position);
@@ -4023,11 +4057,17 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             batch.render(baseInstance, environment);
 
             muzzle.set(position).add(0f, 4.65f, 0f);
-            barrelOrientation.setFromCross(Vector3.Y, aimDirection);
-            Vector3 center = new Vector3(muzzle).mulAdd(aimDirection, 4.1f);
+            barrelOrientation.setFromCross(Vector3.Y, barrelForward);
+            Vector3 center = new Vector3(muzzle).mulAdd(barrelForward, 4.1f);
             barrelInstance.transform.idt().translate(center)
                 .rotate(barrelOrientation).rotate(Vector3.Y, spinAngle);
             batch.render(barrelInstance, environment);
+            if (flashTimer > 0f) {
+                flashInstance.transform.idt().translate(muzzle).mulAdd(barrelForward, 8.5f)
+                    .rotate(barrelOrientation).rotate(Vector3.X, 90f)
+                    .scale(0.45f + flashTimer * 7f, 0.60f, 0.45f + flashTimer * 7f);
+                batch.render(flashInstance, environment);
+            }
         }
     }
 
@@ -4165,6 +4205,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         float life;
 
         final boolean missile;
+        boolean cramShot;
         float trailAccumulator;
 
         Projectile(Vector3 position, Vector3 velocity, boolean playerOwned, float damage,
