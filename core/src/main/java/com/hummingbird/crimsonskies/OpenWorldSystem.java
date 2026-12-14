@@ -140,7 +140,7 @@ public final class OpenWorldSystem implements Disposable {
         occupiedCar = null;
         onFoot = true;
         cameraSmoothing = 1f;
-        showMessage("ON FOOT  /  W A S D MOVE  /  F ENTER VEHICLE");
+        showMessage("ON FOOT  /  W A S D MOVE  /  R SPRINT  /  F VEHICLE");
     }
 
     /**
@@ -156,7 +156,7 @@ public final class OpenWorldSystem implements Disposable {
         attackCooldown = Math.max(0f, attackCooldown - delta);
         pistolCooldown = Math.max(0f, pistolCooldown - delta);
         wantedDecay = Math.max(0f, wantedDecay - delta);
-        if (Gdx.input.isKeyJustPressed(Input.Keys.R)) reloadPistol();
+        if (Gdx.input.isKeyJustPressed(Input.Keys.G)) reloadPistol();
         if (Gdx.input.isKeyJustPressed(Input.Keys.B)) {
             if (occupiedCar == null) buyFirstAid();
             else refuelVehicle();
@@ -206,8 +206,10 @@ public final class OpenWorldSystem implements Disposable {
         footYaw -= turn * 142f * delta;
         float walk = axis(Input.Keys.W, Input.Keys.S);
         float strafe = axis(Input.Keys.E, Input.Keys.Q);
-        float speed = Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT)
-            || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT) ? 7.2f : 3.9f;
+        boolean sprinting = Gdx.input.isKeyPressed(Input.Keys.R)
+            || Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT)
+            || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT);
+        float speed = sprinting ? 8.6f : 3.9f;
         float radians = footYaw * MathUtils.degreesToRadians;
         forward.set(MathUtils.sin(radians), 0f, -MathUtils.cos(radians));
         right.set(MathUtils.cos(radians), 0f, MathUtils.sin(radians));
@@ -241,7 +243,7 @@ public final class OpenWorldSystem implements Disposable {
     private void firePistol() {
         pistolCooldown = 0.28f;
         if (pistolAmmo <= 0) {
-            showMessage("PISTOL EMPTY  /  PRESS R TO RELOAD");
+            showMessage("PISTOL EMPTY  /  PRESS G TO RELOAD");
             return;
         }
         pistolAmmo--;
