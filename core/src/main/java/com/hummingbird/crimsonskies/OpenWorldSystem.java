@@ -72,6 +72,7 @@ public final class OpenWorldSystem implements Disposable {
     private Model[] pedestrianLegModels;
     private Model[] pedestrianArmModels;
     private Model[] ruralModels;
+    private Model[] settlementLandmarkModels;
     private Model[] animalModels;
     private Model cashPickupModel;
     private Model gasStationModel;
@@ -854,8 +855,9 @@ public final class OpenWorldSystem implements Disposable {
 
     private void populateWildlife() {
         int[] habitats = {TerrainWorld.BIOME_FOREST, TerrainWorld.BIOME_PLAINS,
-            TerrainWorld.BIOME_HIGHLANDS, TerrainWorld.BIOME_COAST, TerrainWorld.BIOME_VOLCANIC};
-        int[] species = {0, 1, 3, 2, 2};
+            TerrainWorld.BIOME_HIGHLANDS, TerrainWorld.BIOME_COAST,
+            TerrainWorld.BIOME_VOLCANIC, TerrainWorld.BIOME_RIVERLAND};
+        int[] species = {0, 1, 3, 2, 2, 4};
         for (int habitat = 0; habitat < habitats.length; habitat++) {
             int spawned = 0;
             int attempts = 0;
@@ -884,9 +886,10 @@ public final class OpenWorldSystem implements Disposable {
         for (Animal animal : animals) if (animal.position.dst2(center) < 220f * 220f) nearby++;
         if (nearby >= 3) return;
         int biome = TerrainWorld.biomeAt(center.x, center.z);
-        int type = biome == TerrainWorld.BIOME_HIGHLANDS ? 3
+        int type = biome == TerrainWorld.BIOME_RIVERLAND ? 4
+            : (biome == TerrainWorld.BIOME_HIGHLANDS ? 3
             : (biome == TerrainWorld.BIOME_COAST ? 2
-            : (biome == TerrainWorld.BIOME_FOREST ? 0 : 1));
+            : (biome == TerrainWorld.BIOME_FOREST ? 0 : 1)));
         for (int i = nearby; i < 5; i++) {
             float angle = random.nextFloat() * MathUtils.PI2;
             float radius = 55f + random.nextFloat() * 165f;
@@ -1180,6 +1183,65 @@ public final class OpenWorldSystem implements Disposable {
         tank.cylinder(6.4f, 4.5f, 6.4f, 9);
         waterTowerModel = towerBuilder.end();
         ownedModels.add(waterTowerModel);
+
+        // One recognizable skyline feature per biome gives every rural town
+        // a different silhouette from a distance.
+        settlementLandmarkModels = new Model[6];
+        for (int biome = 0; biome < settlementLandmarkModels.length; biome++) {
+            ModelBuilder landmarkBuilder = new ModelBuilder();
+            landmarkBuilder.begin();
+            MeshPartBuilder masonry = landmarkBuilder.part("landmark-structure",
+                GL20.GL_TRIANGLES, attributes, diffuse(new Color(0.46f, 0.42f, 0.34f, 1f)));
+            MeshPartBuilder accent = landmarkBuilder.part("landmark-detail",
+                GL20.GL_TRIANGLES, attributes, diffuse(new Color(0.20f, 0.29f, 0.33f, 1f)));
+            MeshPartBuilder bright = landmarkBuilder.part("landmark-highlight",
+                GL20.GL_TRIANGLES, attributes, diffuse(new Color(0.82f, 0.72f, 0.42f, 1f)));
+            if (biome == 0) { // Breakwater lighthouse
+                addBox(masonry, 0f, 8f, 0f, 4.4f, 16f, 4.4f);
+                addBox(bright, 0f, 16.7f, 0f, 6.0f, 1.3f, 6.0f);
+                addBox(accent, 0f, 18.2f, 0f, 3.8f, 2.0f, 3.8f);
+                transform.idt().setToTranslation(0f, 19.8f, 0f);
+                bright.setVertexTransform(transform);
+                bright.cone(2.8f, 3.2f, 2.8f, 8);
+            } else if (biome == 1) { // Pinewatch fire lookout
+                for (int sx : new int[] {-1, 1}) for (int sz : new int[] {-1, 1}) {
+                    addBox(masonry, sx * 3.1f, 7f, sz * 3.1f, 0.38f, 14f, 0.38f);
+                }
+                addBox(bright, 0f, 14.3f, 0f, 8.4f, 0.6f, 8.4f);
+                addBox(accent, 0f, 17.0f, 0f, 6.6f, 4.8f, 6.6f);
+                addBox(bright, 0f, 20.0f, 0f, 7.2f, 0.35f, 7.2f);
+            } else if (biome == 2) { // Dry Creek windmill
+                addBox(masonry, 0f, 5.8f, 0f, 3.6f, 11.6f, 3.6f);
+                addBox(accent, 0f, 12.6f, -2.15f, 0.45f, 0.45f, 0.7f);
+                addBox(bright, 0f, 12.6f, -2.7f, 0.35f, 0.35f, 0.3f);
+                for (int blade = 0; blade < 4; blade++) {
+                    transform.idt().setToTranslation(0f, 12.6f, -2.9f)
+                        .rotate(Vector3.Z, blade * 90f);
+                    bright.setVertexTransform(transform);
+                    bright.box(0.44f, 7.2f, 0.22f);
+                }
+            } else if (biome == 3) { // Eagle Pass stone arch
+                addBox(masonry, -4.8f, 5.5f, 0f, 2.0f, 11f, 2.6f);
+                addBox(masonry, 4.8f, 5.5f, 0f, 2.0f, 11f, 2.6f);
+                addBox(bright, 0f, 11.0f, 0f, 11.5f, 2.0f, 3.0f);
+                addBox(accent, 0f, 8.0f, -1.45f, 4.8f, 0.5f, 0.18f);
+            } else if (biome == 4) { // Ashford mining smelter
+                addBox(masonry, 0f, 4.0f, 0f, 10f, 8f, 8f);
+                addBox(accent, -2.9f, 12.5f, 1.8f, 2.0f, 9f, 2.0f);
+                addBox(accent, 2.9f, 13.5f, -1.6f, 2.0f, 11f, 2.0f);
+                addBox(bright, 0f, 8.4f, -4.2f, 3.2f, 2.4f, 0.4f);
+            } else { // Riverbend footbridge
+                addBox(masonry, 0f, 2.4f, 0f, 18f, 0.65f, 5.0f);
+                addBox(bright, 0f, 4.4f, -2.1f, 18f, 0.25f, 0.25f);
+                addBox(bright, 0f, 4.4f, 2.1f, 18f, 0.25f, 0.25f);
+                for (int post = -4; post <= 4; post += 2) {
+                    addBox(accent, post * 1.8f, 3.3f, -2.1f, 0.22f, 1.8f, 0.22f);
+                    addBox(accent, post * 1.8f, 3.3f, 2.1f, 0.22f, 1.8f, 0.22f);
+                }
+            }
+            settlementLandmarkModels[biome] = landmarkBuilder.end();
+            ownedModels.add(settlementLandmarkModels[biome]);
+        }
     }
 
     private void placeRegionalSettlements() {
@@ -1250,9 +1312,13 @@ public final class OpenWorldSystem implements Disposable {
             tower.transform.idt().translate(chosen.x + 26f,
                 TerrainWorld.surfaceHeightAt(chosen.x + 26f, chosen.z) + 0.1f, chosen.z - 35f);
             settlementProps.add(tower);
-            settlementProps.add(new ModelInstance(ruralModels[biomes[index] == TerrainWorld.BIOME_COAST ? 1 : 0]));
-            settlementProps.get(settlementProps.size() - 1).transform.idt()
-                .translate(chosen.x - 26f, chosen.y + 0.1f, chosen.z + 38f);
+            ModelInstance landmark = new ModelInstance(settlementLandmarkModels[index]);
+            float landmarkX = chosen.x + 72f;
+            float landmarkZ = chosen.z + 68f;
+            landmark.transform.idt().translate(landmarkX,
+                TerrainWorld.surfaceHeightAt(landmarkX, landmarkZ) + 0.1f, landmarkZ)
+                .rotate(Vector3.Y, index * 23f);
+            settlementProps.add(landmark);
         }
     }
 
@@ -1432,12 +1498,13 @@ public final class OpenWorldSystem implements Disposable {
     }
 
     private void buildAnimalModels() {
-        animalModels = new Model[4];
+        animalModels = new Model[5];
         Color[] hides = {
             new Color(0.47f, 0.30f, 0.16f, 1f),
             new Color(0.72f, 0.38f, 0.12f, 1f),
             new Color(0.26f, 0.23f, 0.19f, 1f),
-            new Color(0.60f, 0.57f, 0.48f, 1f)
+            new Color(0.60f, 0.57f, 0.48f, 1f),
+            new Color(0.30f, 0.19f, 0.12f, 1f)
         };
         for (int type = 0; type < animalModels.length; type++) {
             ModelBuilder builder = new ModelBuilder();
@@ -1480,7 +1547,7 @@ public final class OpenWorldSystem implements Disposable {
                 }
                 addBox(horns, -0.35f, 1.22f, -0.85f, 0.12f, 0.22f, 0.26f);
                 addBox(horns, 0.35f, 1.22f, -0.85f, 0.12f, 0.22f, 0.26f);
-            } else { // mountain goat / bighorn
+            } else if (type == 3) { // mountain goat / bighorn
                 addBox(hide, 0f, 1.02f, 0f, 0.88f, 0.82f, 1.35f);
                 addBox(hide, 0f, 1.43f, -0.48f, 0.42f, 0.68f, 0.40f);
                 addBox(muzzle, 0f, 1.75f, -0.70f, 0.38f, 0.30f, 0.38f);
@@ -1491,6 +1558,16 @@ public final class OpenWorldSystem implements Disposable {
                 addBox(horns, 0.20f, 2.05f, -0.58f, 0.13f, 0.48f, 0.13f);
                 addBox(horns, -0.31f, 2.27f, -0.50f, 0.13f, 0.12f, 0.35f);
                 addBox(horns, 0.31f, 2.27f, -0.50f, 0.13f, 0.12f, 0.35f);
+            } else { // beaver / river otter
+                addBox(hide, 0f, 0.62f, 0f, 0.92f, 0.66f, 1.65f);
+                addBox(hide, 0f, 0.92f, -0.64f, 0.50f, 0.52f, 0.54f);
+                addBox(muzzle, 0f, 0.78f, -0.94f, 0.45f, 0.26f, 0.32f);
+                addBox(hide, 0f, 0.34f, 1.00f, 0.66f, 0.15f, 1.08f);
+                for (int sx : new int[] {-1, 1}) for (int sz : new int[] {-1, 1}) {
+                    addBox(muzzle, sx * 0.34f, 0.30f, sz * 0.44f, 0.16f, 0.48f, 0.20f);
+                }
+                addBox(horns, -0.16f, 1.22f, -0.72f, 0.12f, 0.16f, 0.16f);
+                addBox(horns, 0.16f, 1.22f, -0.72f, 0.12f, 0.16f, 0.16f);
             }
             animalModels[type] = builder.end();
             ownedModels.add(animalModels[type]);
