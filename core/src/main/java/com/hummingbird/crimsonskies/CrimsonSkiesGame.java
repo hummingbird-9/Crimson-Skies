@@ -4122,7 +4122,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             if (flashTimer > 0f) {
                 flashPosition.set(muzzle).mulAdd(barrelForward, 8.5f);
                 flashInstance.transform.idt().translate(flashPosition)
-                    .rotate(barrelOrientation).rotate(Vector3.X, 90f)
+                    .rotate(barrelOrientation)
                     .scale(0.45f + flashTimer * 7f, 0.60f, 0.45f + flashTimer * 7f);
                 batch.render(flashInstance, environment);
             }
