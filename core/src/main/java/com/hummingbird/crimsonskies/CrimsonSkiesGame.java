@@ -1842,6 +1842,13 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         for (int segment = 1; segment <= sweepSegments; segment++) {
             float currentT = segment / (float)sweepSegments;
             sweepPosition.set(positionBeforeStep).lerp(positionAfterStep, currentT);
+            if (openWorld != null && openWorld.collidesWithBuilding(
+                sweepPosition.x, sweepPosition.y, sweepPosition.z, 4.2f)) {
+                player.position.set(sweepPosition);
+                collisionPoint.set(sweepPosition);
+                crashPlayer(Math.max(42f, playerVelocity.len() * 0.72f), collisionPoint);
+                return true;
+            }
             float tunnelRoof = TerrainWorld.miningTunnelCeilingAt(sweepPosition.x, sweepPosition.z);
             if (Float.isFinite(tunnelRoof)
                 && sweepPosition.y > tunnelRoof - 7.5f
