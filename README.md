@@ -39,9 +39,10 @@ The art and rendering lean into a low-poly late-90s look: nearest-filtered pixel
 | P | Toggle level-off autopilot |
 | C | Cycle chase, cockpit and HUD views |
 | 1–8 | Select F-16, F-14, F-15, F-22, F-35, F/A-18, MiG-29 or Typhoon |
-| G | Extend / retract landing gear |
+| G | Extend / retract landing gear / reload sidearm on foot |
 | Space (on ground) | Wheel brakes |
 | R | Sprint on foot / reset the test area after a crash |
+| T | Exit the aircraft after landing |
 | Esc | Return to the hangar / start screen |
 | Left / Right (hangar) | Select an unlocked aircraft |
 | Enter / Space (hangar) | Start flight |
