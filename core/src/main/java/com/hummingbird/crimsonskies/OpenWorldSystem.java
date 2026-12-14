@@ -342,6 +342,7 @@ public final class OpenWorldSystem implements Disposable {
         float horizontalSpeed = (float)Math.sqrt(footVelocity.x * footVelocity.x + footVelocity.z * footVelocity.z);
         footStepPhase += delta * horizontalSpeed * (sprinting ? 2.55f : 1.85f);
 
+        if (Gdx.input.isKeyJustPressed(Input.Keys.V)) talkToNearestPedestrian();
         if (Gdx.input.isKeyJustPressed(Input.Keys.X) && attackCooldown <= 0f) {
             attackCooldown = 0.58f;
             Pedestrian victim = nearestPedestrian(footPosition, 3.35f);
@@ -358,6 +359,63 @@ public final class OpenWorldSystem implements Disposable {
         if (Gdx.input.isKeyJustPressed(Input.Keys.Z) && pistolCooldown <= 0f) firePistol();
     }
 
+    private void talkToNearestPedestrian() {
+        Pedestrian nearest = null;
+        float bestDistance = 5.8f * 5.8f;
+        for (Pedestrian pedestrian : pedestrians) {
+            if (pedestrian.knockdownTimer > 0f) continue;
+            float distance = footPosition.dst2(pedestrian.position);
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                nearest = pedestrian;
+            }
+        }
+        if (nearest == null) {
+            Animal nearestAnimal = null;
+            bestDistance = 4.5f * 4.5f;
+            for (Animal animal : animals) {
+                float distance = footPosition.dst2(animal.position);
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    nearestAnimal = animal;
+                }
+            }
+            if (nearestAnimal != null) {
+                nearestAnimal.panicTimer = Math.max(nearestAnimal.panicTimer, 2.5f);
+                showMessage("WILDLIFE  /  IT BACKS AWAY CAUTIOUSLY");
+            } else {
+                showMessage("NO ONE CLOSE ENOUGH TO TALK TO");
+            }
+            return;
+        }
+
+        nearest.conversationTimer = 2.4f;
+        nearest.panicTimer = 0f;
+        nearest.target.set(nearest.position);
+        float dx = footPosition.x - nearest.position.x;
+        float dz = footPosition.z - nearest.position.z;
+        nearest.yaw = MathUtils.atan2(dx, -dz) * MathUtils.radiansToDegrees;
+
+        String[] ordinaryLines = {
+            "CIVILIAN  /  NICE DAY TO STAY OFF THE MAIN ROAD.",
+            "CIVILIAN  /  THE OLD MILL ROAD GETS ROUGH AFTER RAIN.",
+            "CIVILIAN  /  KEEP YOUR EYES OPEN OUT PAST THE RIDGE.",
+            "CIVILIAN  /  THEY SAY THE LIGHTHOUSE STILL WORKS.",
+            "CIVILIAN  /  THERE'S WORK AT THE RIVER DOCK IF YOU CAN HAUL.",
+            "CIVILIAN  /  THE CATTLE TRAIL CUTS THROUGH THE PINE TREES."
+        };
+        String[] wantedLines = {
+            "CIVILIAN  /  I DON'T WANT ANY TROUBLE WITH YOU.",
+            "CIVILIAN  /  THE POLICE HAVE BEEN ASKING ABOUT THAT CAR.",
+            "CIVILIAN  /  MAYBE YOU SHOULD PUT THAT WEAPON AWAY.",
+            "CIVILIAN  /  I'M JUST TRYING TO GET HOME."
+        };
+        String line = wantedLevel > 0.2f
+            ? wantedLines[random.nextInt(wantedLines.length)]
+            : ordinaryLines[random.nextInt(ordinaryLines.length)];
+        showMessage(line);
+    }
+
     private void firePistol() {
         pistolCooldown = 0.24f;
         if (pistolAmmo <= 0) {
@@ -370,9 +428,10 @@ public final class OpenWorldSystem implements Disposable {
         right.set(MathUtils.cos(yaw), 0f, MathUtils.sin(yaw)).nor();
         Vector3 origin = new Vector3(footPosition).mulAdd(right, 0.47f)
             .add(0f, 1.18f, 0f).mulAdd(forward, 0.65f);
+        float spread = Gdx.input.isButtonPressed(Input.Buttons.RIGHT) ? 0.12f : 0.45f;
         Vector3 velocity = new Vector3(forward).scl(145f)
-            .add(MathUtils.random(-0.45f, 0.45f), MathUtils.random(-0.32f, 0.32f),
-                MathUtils.random(-0.45f, 0.45f));
+            .add(MathUtils.random(-spread, spread), MathUtils.random(-spread * 0.72f, spread * 0.72f),
+                MathUtils.random(-spread, spread));
         footBullets.add(new FootBullet(origin, velocity));
         while (footBullets.size() > 42) footBullets.remove(0);
         muzzleFlashTimer = 0.075f;
@@ -568,6 +627,15 @@ public final class OpenWorldSystem implements Disposable {
                 continue;
             }
 
+            pedestrian.conversationTimer = Math.max(0f, pedestrian.conversationTimer - delta);
+            if (pedestrian.conversationTimer > 0f) {
+                temporary.set(actorPosition).sub(pedestrian.position);
+                if (temporary.len2() > 0.01f) {
+                    pedestrian.yaw = MathUtils.atan2(temporary.x, -temporary.z) * MathUtils.radiansToDegrees;
+                }
+                pedestrian.target.set(pedestrian.position);
+                continue;
+            }
             float distance = pedestrian.position.dst(actorPosition);
             // Civilians keep walking normally until the player gets close or
             // causes trouble; this prevents the whole town fleeing at once.
@@ -1775,10 +1843,11 @@ public final class OpenWorldSystem implements Disposable {
         right.set(MathUtils.cos(radians), 0f, MathUtils.sin(radians));
         boolean crouching = Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT)
             || Gdx.input.isKeyPressed(Input.Keys.CONTROL_RIGHT);
-        float distance = occupiedCar == null ? 6.4f : 12.2f;
-        float height = occupiedCar == null ? (crouching ? 2.65f : 3.0f) : 5.0f;
+        boolean aiming = occupiedCar == null && Gdx.input.isButtonPressed(Input.Buttons.RIGHT);
+        float distance = occupiedCar == null ? (aiming ? 4.85f : 6.4f) : 12.2f;
+        float height = occupiedCar == null ? (crouching ? 2.65f : (aiming ? 2.65f : 3.0f)) : 5.0f;
         desiredCameraPosition.set(actorPosition).mulAdd(forward, -distance)
-            .mulAdd(right, occupiedCar == null ? 0.85f : 0f).add(0f, height, 0f);
+            .mulAdd(right, occupiedCar == null ? (aiming ? 0.58f : 0.85f) : 0f).add(0f, height, 0f);
         if (cameraSmoothing >= 1f) {
             camera.position.set(desiredCameraPosition);
             cameraSmoothing = 0f;
@@ -1793,7 +1862,7 @@ public final class OpenWorldSystem implements Disposable {
         }
         camera.direction.set(cameraTarget).sub(camera.position).nor();
         camera.up.set(Vector3.Y);
-        camera.fieldOfView = occupiedCar == null ? 70f : 76f;
+        camera.fieldOfView = occupiedCar == null ? (aiming ? 54f : 70f) : 76f;
         camera.near = 0.1f;
         camera.far = 8200f;
         camera.update();
@@ -2020,6 +2089,7 @@ public final class OpenWorldSystem implements Disposable {
         float health = 100f;
         float panicTimer;
         float knockdownTimer;
+        float conversationTimer;
 
         Pedestrian(int style, float x, float z) {
             position.set(x, TerrainWorld.surfaceHeightAt(x, z) + 0.08f, z);
