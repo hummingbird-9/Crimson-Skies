@@ -3503,7 +3503,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         font.setColor(new Color(0.88f, 0.89f, 0.84f, 0.96f));
         font.draw(spriteBatch, openWorld.isDriving()
             ? "W / S  DRIVE     A / D  STEER     SPACE  BRAKE     B  REFUEL $50     F  EXIT VEHICLE"
-            : "W / S  WALK     A / D  TURN     Q / E  STRAFE     R  SPRINT     CTRL  CROUCH     SPACE  JUMP     X  PUNCH     Z  FIRE     G  RELOAD     F  VEHICLE",
+            : "W / S  WALK     A / D  TURN     Q / E  STRAFE     R  SPRINT     CTRL  CROUCH     SPACE  JUMP     V  TALK     RMB  AIM     X  PUNCH     Z  FIRE     G  RELOAD     F  VEHICLE",
             22f, 28f);
         if (!openWorld.getMessage().isEmpty()) {
             font.setColor(new Color(1f, 0.70f, 0.35f, 1f));
