@@ -3758,7 +3758,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         private void renderEngineFlames(ModelBatch batch) {
             AirframeShape shape = modelAsset.shape;
             // Piston aircraft use a propeller and must not emit jet exhaust.
-            if (shape.propeller || (!hostile && (playerCrashed || openWorld.isOnFoot()))) return;
+            if (shape.propeller || (!hostile && (!started || playerCrashed || openWorld.isOnFoot()))) return;
 
             boolean blackbird = stats.isBlackbird;
             float power = hostile
