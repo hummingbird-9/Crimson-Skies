@@ -1501,10 +1501,11 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             spriteBatch.setProjectionMatrix(cameraProjection(Gdx.graphics.getWidth(), Gdx.graphics.getHeight()));
             spriteBatch.begin();
             spriteBatch.setColor(Color.WHITE);
-            // Framebuffer textures are vertically flipped in LibGDX; nearest
-            // filtering deliberately preserves the chunky GTA III-era pixels.
+            // LibGDX framebuffer textures need the normal 0..1 UV order
+            // when copied to the screen; reversing V here flips the whole world.
+            // Nearest filtering preserves the chunky GTA III-era pixels.
             spriteBatch.draw(lowResolutionBuffer.getColorBufferTexture(), 0f, 0f,
-                Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), 0f, 1f, 1f, 0f);
+                Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), 0f, 0f, 1f, 1f);
             spriteBatch.end();
         }
         if (started) drawHud();
