@@ -41,6 +41,7 @@ public final class OpenWorldSystem implements Disposable {
     private final List<Building> buildings = new ArrayList<>();
     private final List<Car> cars = new ArrayList<>();
     private final List<Pedestrian> pedestrians = new ArrayList<>();
+    private final List<CashPickup> cashPickups = new ArrayList<>();
     private final List<Model> ownedModels = new ArrayList<>();
     private final Vector3 actorPosition = new Vector3();
     private final Vector3 footPosition = new Vector3();
@@ -58,6 +59,7 @@ public final class OpenWorldSystem implements Disposable {
     private Model[] vehicleModels;
     private Model wheelModel;
     private Model[] pedestrianModels;
+    private Model cashPickupModel;
     private ModelInstance citySurfaceInstance;
     private Car occupiedCar;
     private boolean onFoot;
@@ -70,6 +72,7 @@ public final class OpenWorldSystem implements Disposable {
     private float wantedDecay;
     private float attackCooldown;
     private float cameraSmoothing = 1f;
+    private float worldClock;
     private float messageTimer;
     private String message = "DOWNTOWN  /  CIVILIAN DISTRICT";
     private int cash = 500;
@@ -80,6 +83,8 @@ public final class OpenWorldSystem implements Disposable {
         placeBuildings();
         buildVehicleModels();
         buildPedestrianModels();
+        buildCashPickupModel();
+        placeCashPickups();
         populateTraffic();
         populatePedestrians();
     }
@@ -138,11 +143,13 @@ public final class OpenWorldSystem implements Disposable {
      */
     public boolean update(float delta, Vector3 parkedAircraftPosition) {
         if (!onFoot) return false;
+        worldClock += delta;
         messageTimer = Math.max(0f, messageTimer - delta);
         attackCooldown = Math.max(0f, attackCooldown - delta);
         pistolCooldown = Math.max(0f, pistolCooldown - delta);
         wantedDecay = Math.max(0f, wantedDecay - delta);
         if (Gdx.input.isKeyJustPressed(Input.Keys.R)) reloadPistol();
+        if (Gdx.input.isKeyJustPressed(Input.Keys.B) && occupiedCar == null) buyFirstAid();
 
         if (Gdx.input.isKeyJustPressed(Input.Keys.F)) {
             if (occupiedCar != null) {
@@ -174,6 +181,7 @@ public final class OpenWorldSystem implements Disposable {
         else updatePlayerOnFoot(delta);
 
         actorPosition.set(occupiedCar == null ? footPosition : occupiedCar.position);
+        collectCashPickups();
         updateTraffic(delta);
         updatePedestrians(delta);
         updatePolice(delta);
@@ -580,6 +588,64 @@ public final class OpenWorldSystem implements Disposable {
         }
     }
 
+
+    private void buildCashPickupModel() {
+        ModelBuilder builder = new ModelBuilder();
+        long attributes = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal;
+        builder.begin();
+        MeshPartBuilder bundle = builder.part("cash-bundle", GL20.GL_TRIANGLES, attributes,
+            new Material(ColorAttribute.createDiffuse(new Color(0.10f, 0.46f, 0.25f, 1f)),
+                ColorAttribute.createEmissive(new Color(0.015f, 0.07f, 0.03f, 1f))));
+        MeshPartBuilder band = builder.part("gold-cash-band", GL20.GL_TRIANGLES, attributes,
+            new Material(ColorAttribute.createDiffuse(new Color(0.83f, 0.66f, 0.25f, 1f))));
+        addBox(bundle, 0f, 0f, 0f, 0.9f, 0.42f, 0.58f);
+        addBox(band, 0f, 0.02f, 0f, 0.18f, 0.45f, 0.60f);
+        cashPickupModel = builder.end();
+        ownedModels.add(cashPickupModel);
+    }
+
+    private void placeCashPickups() {
+        for (int i = 0; i < 28; i++) {
+            boolean verticalStreet = (i & 1) == 0;
+            int street = (i % 9) - 4;
+            float side = (i % 4 < 2) ? -1f : 1f;
+            float along = -710f + ((i * 263) % 1420);
+            float x = verticalStreet
+                ? CITY_X + street * STREET_SPACING + side * 15f
+                : CITY_X + along;
+            float z = verticalStreet
+                ? CITY_Z + along
+                : CITY_Z + street * STREET_SPACING + side * 15f;
+            Vector3 position = new Vector3(x,
+                TerrainWorld.surfaceHeightAt(x, z) + 0.70f, z);
+            cashPickups.add(new CashPickup(position));
+        }
+    }
+
+    private void collectCashPickups() {
+        for (CashPickup pickup : cashPickups) {
+            if (pickup.collected) continue;
+            float range = occupiedCar == null ? 3.2f : 5.0f;
+            if (actorPosition.dst2(pickup.position) <= range * range) {
+                pickup.collected = true;
+                cash += 50;
+                showMessage("CASH FOUND  /  +$50");
+            }
+        }
+    }
+
+    private void buyFirstAid() {
+        if (footHealth >= 99.5f) {
+            showMessage("HEALTH ALREADY FULL");
+        } else if (cash < 100) {
+            showMessage("FIRST AID COSTS $100");
+        } else {
+            cash -= 100;
+            footHealth = Math.min(100f, footHealth + 55f);
+            showMessage("FIRST AID  /  HEALTH RESTORED");
+        }
+    }
+
     private void buildCitySurface() {
         ModelBuilder builder = new ModelBuilder();
         long attributes = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal;
@@ -885,6 +951,14 @@ public final class OpenWorldSystem implements Disposable {
                 > 1500f * 1500f) continue;
             pedestrian.render(batch, environment);
         }
+        for (CashPickup pickup : cashPickups) {
+            if (pickup.collected || Vector3.dst2(focusX, pickup.position.y, focusZ,
+                pickup.position.x, pickup.position.y, pickup.position.z) > 1450f * 1450f) continue;
+            pickup.instance.transform.idt().translate(pickup.position)
+                .translate(0f, MathUtils.sin(worldClock * 2.4f + pickup.position.x) * 0.13f, 0f)
+                .rotate(Vector3.Y, worldClock * 65f);
+            batch.render(pickup.instance, environment);
+        }
     }
 
     public void updateCamera(PerspectiveCamera camera, float delta) {
@@ -934,6 +1008,14 @@ public final class OpenWorldSystem implements Disposable {
             renderer.setColor(car.police ? Color.RED : new Color(0.35f,0.78f,0.93f,1f));
             renderer.circle(px, py, car.police ? 3.2f : 2.2f, 8);
         }
+        for (CashPickup pickup : cashPickups) {
+            if (pickup.collected) continue;
+            float px = x + (pickup.position.x - actorPosition.x) * scale;
+            float py = y - (pickup.position.z - actorPosition.z) * scale;
+            if (Math.abs(px - x) > radius || Math.abs(py - y) > radius) continue;
+            renderer.setColor(new Color(0.25f, 0.96f, 0.46f, 0.95f));
+            renderer.rect(px - 2.2f, py - 2.2f, 4.4f, 4.4f);
+        }
         for (Pedestrian pedestrian : pedestrians) {
             if (pedestrian.knockdownTimer > 0f) continue;
             float px = x + (pedestrian.position.x - actorPosition.x) * scale;
@@ -981,6 +1063,16 @@ public final class OpenWorldSystem implements Disposable {
         transform.idt().setToTranslation(x, y, z);
         mesh.setVertexTransform(transform);
         mesh.box(width, height, depth);
+    }
+
+    private final class CashPickup {
+        final Vector3 position;
+        final ModelInstance instance;
+        boolean collected;
+        CashPickup(Vector3 position) {
+            this.position = new Vector3(position);
+            instance = new ModelInstance(cashPickupModel);
+        }
     }
 
     private final class Building {
@@ -1049,6 +1141,7 @@ public final class OpenWorldSystem implements Disposable {
     public void dispose() {
         for (Model model : ownedModels) if (model != null) model.dispose();
         ownedModels.clear();
+        cashPickups.clear();
         buildings.clear();
         cars.clear();
         pedestrians.clear();
