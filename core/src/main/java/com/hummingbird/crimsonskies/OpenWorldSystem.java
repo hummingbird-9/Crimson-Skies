@@ -727,7 +727,7 @@ public final class OpenWorldSystem implements Disposable {
     }
 
     private void populateTraffic() {
-        for (int i = 0; i < 22; i++) {
+        for (int i = 0; i < 42; i++) {
             boolean vertical = random.nextBoolean();
             int street = random.nextInt(9) - 4;
             float direction = random.nextBoolean() ? -1f : 1f;
@@ -752,19 +752,107 @@ public final class OpenWorldSystem implements Disposable {
     }
 
     private void populatePedestrians() {
-        for (int i = 0; i < 42; i++) {
+        // Dense sidewalk population so a player can see people from the first
+        // block, not only after walking through the entire downtown grid.
+        for (int i = 0; i < 104; i++) {
             boolean vertical = random.nextBoolean();
             int street = random.nextInt(9) - 4;
             float side = random.nextBoolean() ? -1f : 1f;
             float x, z;
             if (vertical) {
-                x = CITY_X + street * STREET_SPACING + side * 12.7f;
-                z = CITY_Z + random.nextFloat() * 1520f - 760f;
+                x = CITY_X + street * STREET_SPACING + side * (12.4f + random.nextFloat() * 3.2f);
+                z = CITY_Z + random.nextFloat() * 1740f - 870f;
             } else {
-                z = CITY_Z + street * STREET_SPACING + side * 12.7f;
-                x = CITY_X + random.nextFloat() * 1520f - 760f;
+                z = CITY_Z + street * STREET_SPACING + side * (12.4f + random.nextFloat() * 3.2f);
+                x = CITY_X + random.nextFloat() * 1740f - 870f;
             }
+            if (!blockedByBuilding(x, z, 1.1f)) {
+                pedestrians.add(new Pedestrian(random.nextInt(pedestrianModels.length), x, z));
+            }
+        }
+    }
+
+    private void seedLocalCrowd(Vector3 center) {
+        float downtownDistance = Vector3.dst(center.x, 0f, center.z, CITY_X, 0f, CITY_Z);
+        if (downtownDistance > 2200f) return;
+        int nearby = 0;
+        for (Pedestrian pedestrian : pedestrians) {
+            if (pedestrian.knockdownTimer <= 0f && pedestrian.position.dst2(center) < 210f * 210f) nearby++;
+        }
+        int attempts = 0;
+        while (nearby < 18 && attempts++ < 100) {
+            float angle = random.nextFloat() * MathUtils.PI2;
+            float distance = 24f + random.nextFloat() * 170f;
+            float x = center.x + MathUtils.cos(angle) * distance;
+            float z = center.z + MathUtils.sin(angle) * distance;
+            if (Vector3.dst(x, 0f, z, CITY_X, 0f, CITY_Z) > 1050f
+                || blockedByBuilding(x, z, 1.1f)) continue;
             pedestrians.add(new Pedestrian(random.nextInt(pedestrianModels.length), x, z));
+            nearby++;
+        }
+    }
+
+    private void populateRegionalResidents() {
+        for (Settlement settlement : settlements) {
+            Random townRandom = new Random(CITY_SEED ^ (long)settlement.biome * 0x45D9F3BL);
+            int count = 7 + townRandom.nextInt(5);
+            for (int i = 0; i < count; i++) {
+                float angle = townRandom.nextFloat() * MathUtils.PI2;
+                float radius = 28f + townRandom.nextFloat() * 105f;
+                float x = settlement.center.x + MathUtils.cos(angle) * radius;
+                float z = settlement.center.z + MathUtils.sin(angle) * radius;
+                pedestrians.add(new Pedestrian(townRandom.nextInt(pedestrianModels.length), x, z));
+            }
+            // A couple of parked cars give the rural settlements a lived-in feel.
+            for (int i = 0; i < 2; i++) {
+                float x = settlement.center.x + (i == 0 ? -35f : 38f);
+                float z = settlement.center.z + 28f;
+                cars.add(new Car(i == 0 ? 2 : 0, x, z, i == 0 ? 90f : -90f, false));
+            }
+        }
+    }
+
+    private void populateWildlife() {
+        int[] habitats = {TerrainWorld.BIOME_FOREST, TerrainWorld.BIOME_PLAINS,
+            TerrainWorld.BIOME_HIGHLANDS, TerrainWorld.BIOME_COAST, TerrainWorld.BIOME_VOLCANIC};
+        int[] species = {0, 1, 3, 2, 2};
+        for (int habitat = 0; habitat < habitats.length; habitat++) {
+            int spawned = 0;
+            int attempts = 0;
+            while (spawned < 13 && attempts++ < 420) {
+                float angle = random.nextFloat() * MathUtils.PI2;
+                float radius = 2600f + random.nextFloat() * 8000f;
+                float x = CITY_X + MathUtils.cos(angle) * radius;
+                float z = CITY_Z + MathUtils.sin(angle) * radius;
+                if (TerrainWorld.biomeAt(x, z) != habitats[habitat]) continue;
+                float ground = TerrainWorld.surfaceHeightAt(x, z);
+                if (ground < 3f || ground > 260f || TerrainWorld.isHydraulicMiningZone(x, z)) continue;
+                float slopeX = TerrainWorld.surfaceHeightAt(x + 18f, z)
+                    - TerrainWorld.surfaceHeightAt(x - 18f, z);
+                float slopeZ = TerrainWorld.surfaceHeightAt(x, z + 18f)
+                    - TerrainWorld.surfaceHeightAt(x, z - 18f);
+                if ((float)Math.sqrt(slopeX * slopeX + slopeZ * slopeZ) > 34f) continue;
+                animals.add(new Animal(species[habitat], x, z));
+                spawned++;
+            }
+        }
+    }
+
+    private void seedLocalWildlife(Vector3 center) {
+        if (Vector3.dst(center.x, 0f, center.z, CITY_X, 0f, CITY_Z) < 1900f) return;
+        int nearby = 0;
+        for (Animal animal : animals) if (animal.position.dst2(center) < 220f * 220f) nearby++;
+        if (nearby >= 3) return;
+        int biome = TerrainWorld.biomeAt(center.x, center.z);
+        int type = biome == TerrainWorld.BIOME_HIGHLANDS ? 3
+            : (biome == TerrainWorld.BIOME_COAST ? 2
+            : (biome == TerrainWorld.BIOME_FOREST ? 0 : 1));
+        for (int i = nearby; i < 5; i++) {
+            float angle = random.nextFloat() * MathUtils.PI2;
+            float radius = 55f + random.nextFloat() * 165f;
+            float x = center.x + MathUtils.cos(angle) * radius;
+            float z = center.z + MathUtils.sin(angle) * radius;
+            if (TerrainWorld.surfaceHeightAt(x, z) > 3f) animals.add(new Animal(type, x, z));
         }
     }
 
@@ -988,6 +1076,144 @@ public final class OpenWorldSystem implements Disposable {
                     .scale(width, height, depth);
                 buildings.add(new Building(instance, x, z, width * 0.5f, depth * 0.5f, height));
             }
+        }
+    }
+
+    private void buildRuralModels() {
+        ruralModels = new Model[5];
+        Color[] walls = {
+            new Color(0.48f, 0.34f, 0.23f, 1f),
+            new Color(0.72f, 0.66f, 0.52f, 1f),
+            new Color(0.29f, 0.24f, 0.19f, 1f),
+            new Color(0.45f, 0.48f, 0.47f, 1f),
+            new Color(0.40f, 0.30f, 0.25f, 1f)
+        };
+        Color[] roofs = {
+            new Color(0.34f, 0.12f, 0.085f, 1f),
+            new Color(0.20f, 0.33f, 0.39f, 1f),
+            new Color(0.16f, 0.14f, 0.12f, 1f),
+            new Color(0.34f, 0.37f, 0.39f, 1f),
+            new Color(0.21f, 0.20f, 0.18f, 1f)
+        };
+        for (int i = 0; i < ruralModels.length; i++) {
+            ModelBuilder builder = new ModelBuilder();
+            long attributes = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal;
+            builder.begin();
+            MeshPartBuilder wall = builder.part("house-walls", GL20.GL_TRIANGLES, attributes, diffuse(walls[i]));
+            MeshPartBuilder roof = builder.part("pitched-roof", GL20.GL_TRIANGLES, attributes, diffuse(roofs[i]));
+            MeshPartBuilder trim = builder.part("doors-windows-trim", GL20.GL_TRIANGLES, attributes,
+                diffuse(new Color(0.10f, 0.13f, 0.14f, 1f)));
+            MeshPartBuilder glass = builder.part("window-glass", GL20.GL_TRIANGLES, attributes,
+                diffuse(new Color(0.10f, 0.22f, 0.25f, 1f)));
+            addBox(wall, 0f, 2.6f, 0f, 12f, 5.2f, 9.5f);
+            transform.idt().setToTranslation(0f, 5.8f, 0f).rotate(Vector3.Z, 35f);
+            roof.setVertexTransform(transform);
+            roof.box(7.3f, 0.42f, 10.5f);
+            transform.idt().setToTranslation(0f, 5.8f, 0f).rotate(Vector3.Z, -35f);
+            roof.setVertexTransform(transform);
+            roof.box(7.3f, 0.42f, 10.5f);
+            addBox(trim, 0f, 1.25f, -4.84f, 1.45f, 2.5f, 0.12f);
+            addBox(glass, -3.55f, 3.2f, -4.86f, 1.8f, 1.55f, 0.10f);
+            addBox(glass, 3.55f, 3.2f, -4.86f, 1.8f, 1.55f, 0.10f);
+            addBox(trim, 0f, 2.55f, 4.84f, 4.0f, 0.18f, 0.12f);
+            ruralModels[i] = builder.end();
+            ownedModels.add(ruralModels[i]);
+        }
+
+        ModelBuilder roadBuilder = new ModelBuilder();
+        long attributes = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal;
+        dirtRoadModel = roadBuilder.createBox(10f, 0.16f, 230f,
+            diffuse(new Color(0.31f, 0.27f, 0.20f, 1f)), attributes);
+        ownedModels.add(dirtRoadModel);
+
+        ModelBuilder towerBuilder = new ModelBuilder();
+        towerBuilder.begin();
+        MeshPartBuilder timber = towerBuilder.part("water-tower-legs", GL20.GL_TRIANGLES, attributes,
+            diffuse(new Color(0.24f, 0.18f, 0.12f, 1f)));
+        MeshPartBuilder tank = towerBuilder.part("water-tank", GL20.GL_TRIANGLES, attributes,
+            diffuse(new Color(0.40f, 0.47f, 0.48f, 1f)));
+        for (int sx : new int[] {-1, 1}) for (int sz : new int[] {-1, 1}) {
+            addBox(timber, sx * 3.5f, 6f, sz * 3.5f, 0.45f, 12f, 0.45f);
+        }
+        transform.idt().setToTranslation(0f, 13.4f, 0f);
+        tank.setVertexTransform(transform);
+        tank.cylinder(6.4f, 4.5f, 6.4f, 9);
+        waterTowerModel = towerBuilder.end();
+        ownedModels.add(waterTowerModel);
+    }
+
+    private void placeRegionalSettlements() {
+        int[] biomes = {TerrainWorld.BIOME_COAST, TerrainWorld.BIOME_FOREST,
+            TerrainWorld.BIOME_PLAINS, TerrainWorld.BIOME_HIGHLANDS,
+            TerrainWorld.BIOME_VOLCANIC, TerrainWorld.BIOME_RIVERLAND};
+        String[] names = {"BREAKWATER", "PINEWATCH", "DRY CREEK", "EAGLE PASS",
+            "ASHFORD CAMP", "RIVERBEND"};
+        float[] targetRadii = {7400f, 5200f, 8800f, 6800f, 9400f, 6100f};
+        for (int index = 0; index < biomes.length; index++) {
+            Vector3 chosen = null;
+            float bestScore = Float.MAX_VALUE;
+            // Search a deterministic grid for buildable land in the requested
+            // terrain biome. This keeps towns attached to the actual landscape.
+            for (int gx = -12; gx <= 12; gx++) {
+                for (int gz = -12; gz <= 12; gz++) {
+                    float x = CITY_X + gx * 760f + 137f;
+                    float z = CITY_Z + gz * 760f - 91f;
+                    float distance = Vector3.dst(x, 0f, z, CITY_X, 0f, CITY_Z);
+                    if (distance < 2850f || distance > 11800f) continue;
+                    if (TerrainWorld.biomeAt(x, z) != biomes[index]) continue;
+                    float ground = TerrainWorld.surfaceHeightAt(x, z);
+                    if (ground < 2.6f || ground > 245f) continue;
+                    float slopeX = TerrainWorld.surfaceHeightAt(x + 24f, z)
+                        - TerrainWorld.surfaceHeightAt(x - 24f, z);
+                    float slopeZ = TerrainWorld.surfaceHeightAt(x, z + 24f)
+                        - TerrainWorld.surfaceHeightAt(x, z - 24f);
+                    float slope = (float)Math.sqrt(slopeX * slopeX + slopeZ * slopeZ);
+                    if (slope > 28f) continue;
+                    float score = Math.abs(distance - targetRadii[index]) + slope * 3f
+                        + Math.abs(TerrainWorld.heightAt(x, z) - 34f) * 0.12f;
+                    if (score < bestScore) {
+                        bestScore = score;
+                        chosen = new Vector3(x, ground, z);
+                    }
+                }
+            }
+            if (chosen == null) continue;
+            Settlement settlement = new Settlement(names[index], biomes[index], chosen);
+            settlements.add(settlement);
+
+            ModelInstance mainRoad = new ModelInstance(dirtRoadModel);
+            mainRoad.transform.idt().translate(chosen.x, chosen.y + 0.05f, chosen.z);
+            settlementRoads.add(mainRoad);
+            ModelInstance crossRoad = new ModelInstance(dirtRoadModel);
+            crossRoad.transform.idt().translate(chosen.x, chosen.y + 0.06f, chosen.z)
+                .rotate(Vector3.Y, 90f);
+            settlementRoads.add(crossRoad);
+
+            Random townRandom = new Random(CITY_SEED + 0x9E3779B9L * (index + 1));
+            for (int house = 0; house < 13; house++) {
+                float angle = house * 2.3999632f + townRandom.nextFloat() * 0.22f;
+                float radius = 45f + (house % 4) * 27f + townRandom.nextFloat() * 13f;
+                float x = chosen.x + MathUtils.cos(angle) * radius;
+                float z = chosen.z + MathUtils.sin(angle) * radius;
+                float ground = TerrainWorld.surfaceHeightAt(x, z);
+                int modelStyle = biomes[index] == TerrainWorld.BIOME_COAST ? 1
+                    : (biomes[index] == TerrainWorld.BIOME_HIGHLANDS ? 3
+                    : (biomes[index] == TerrainWorld.BIOME_VOLCANIC ? 4
+                    : (biomes[index] == TerrainWorld.BIOME_FOREST ? 2 : 0)));
+                ModelInstance houseInstance = new ModelInstance(ruralModels[modelStyle]);
+                float yaw = MathUtils.atan2(chosen.x - x, chosen.z - z)
+                    * MathUtils.radiansToDegrees + (townRandom.nextBoolean() ? 90f : -90f);
+                houseInstance.transform.idt().translate(x, ground + 0.1f, z).rotate(Vector3.Y, yaw);
+                settlementProps.add(houseInstance);
+                buildings.add(new Building(houseInstance, x, z, 7.2f, 6.0f, 8.5f));
+            }
+            ModelInstance tower = new ModelInstance(waterTowerModel);
+            tower.transform.idt().translate(chosen.x + 26f,
+                TerrainWorld.surfaceHeightAt(chosen.x + 26f, chosen.z) + 0.1f, chosen.z - 35f);
+            settlementProps.add(tower);
+            settlementProps.add(new ModelInstance(ruralModels[biomes[index] == TerrainWorld.BIOME_COAST ? 1 : 0]));
+            settlementProps.get(settlementProps.size() - 1).transform.idt()
+                .translate(chosen.x - 26f, chosen.y + 0.1f, chosen.z + 38f);
         }
     }
 
