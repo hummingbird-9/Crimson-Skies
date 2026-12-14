@@ -63,6 +63,9 @@ public final class OpenWorldSystem implements Disposable {
     private boolean onFoot;
     private float footYaw;
     private float footHealth = 100f;
+    private int pistolAmmo = 12;
+    private int pistolReserve = 48;
+    private float pistolCooldown;
     private float wantedLevel;
     private float wantedDecay;
     private float attackCooldown;
@@ -87,6 +90,7 @@ public final class OpenWorldSystem implements Disposable {
     public int getCash() { return cash; }
     public float getHealth() { return footHealth; }
     public float getSpeedKph() { return occupiedCar == null ? 0f : Math.abs(occupiedCar.speed) * 3.6f; }
+    public String getAmmoDisplay() { return pistolAmmo + "/" + pistolReserve; }
     public String getStatusName() {
         if (occupiedCar != null) return occupiedCar.police ? "POLICE CRUISER" : occupiedCar.displayName;
         return "ON FOOT";
@@ -97,6 +101,9 @@ public final class OpenWorldSystem implements Disposable {
         onFoot = false;
         occupiedCar = null;
         footHealth = 100f;
+        pistolAmmo = 12;
+        pistolReserve = 48;
+        pistolCooldown = 0f;
         wantedLevel = 0f;
         wantedDecay = 0f;
         attackCooldown = 0f;
@@ -133,7 +140,9 @@ public final class OpenWorldSystem implements Disposable {
         if (!onFoot) return false;
         messageTimer = Math.max(0f, messageTimer - delta);
         attackCooldown = Math.max(0f, attackCooldown - delta);
+        pistolCooldown = Math.max(0f, pistolCooldown - delta);
         wantedDecay = Math.max(0f, wantedDecay - delta);
+        if (Gdx.input.isKeyJustPressed(Input.Keys.R)) reloadPistol();
 
         if (Gdx.input.isKeyJustPressed(Input.Keys.F)) {
             if (occupiedCar != null) {
@@ -205,6 +214,83 @@ public final class OpenWorldSystem implements Disposable {
                 showMessage("CIVILIAN ASSAULT  /  WANTED LEVEL INCREASED");
             }
         }
+    }
+
+
+        if (Gdx.input.isKeyJustPressed(Input.Keys.Z) && pistolCooldown <= 0f) {
+            firePistol();
+        }
+    }
+
+    private void firePistol() {
+        pistolCooldown = 0.28f;
+        if (pistolAmmo <= 0) {
+            showMessage("PISTOL EMPTY  /  PRESS R TO RELOAD");
+            return;
+        }
+        pistolAmmo--;
+        float yaw = footYaw * MathUtils.degreesToRadians;
+        forward.set(MathUtils.sin(yaw), 0f, -MathUtils.cos(yaw));
+        Vector3 origin = new Vector3(footPosition).add(0f, 1.55f, 0f);
+        Pedestrian hitPedestrian = null;
+        float nearestAlong = 76f;
+        for (Pedestrian pedestrian : pedestrians) {
+            if (pedestrian.knockdownTimer > 0f) continue;
+            temporary.set(pedestrian.position).add(0f, 1.15f, 0f).sub(origin);
+            float along = temporary.dot(forward);
+            if (along < 2f || along > nearestAlong) continue;
+            float lateral = temporary.mulAdd(forward, -along).len();
+            if (lateral < 1.45f) {
+                nearestAlong = along;
+                hitPedestrian = pedestrian;
+            }
+        }
+        if (hitPedestrian != null) {
+            hitPedestrian.health = 0f;
+            hitPedestrian.knockdownTimer = 14f;
+            hitPedestrian.panicTimer = 20f;
+            raiseWanted(1.15f);
+            showMessage("CIVILIAN SHOT  /  POLICE RESPONSE");
+            return;
+        }
+
+        Car hitCar = null;
+        nearestAlong = 76f;
+        for (Car car : cars) {
+            if (car.health <= 0f || car == occupiedCar) continue;
+            temporary.set(car.position).add(0f, 1.25f, 0f).sub(origin);
+            float along = temporary.dot(forward);
+            if (along < 2f || along > nearestAlong) continue;
+            float lateral = temporary.mulAdd(forward, -along).len();
+            if (lateral < 1.75f) {
+                nearestAlong = along;
+                hitCar = car;
+            }
+        }
+        if (hitCar != null) {
+            hitCar.health -= 38f;
+            raiseWanted(0.85f);
+            showMessage(hitCar.health <= 0f
+                ? "VEHICLE DISABLED  /  POLICE ALERTED"
+                : "VEHICLE HIT  /  POLICE ALERTED");
+            return;
+        }
+        showMessage("PISTOL FIRED  /  " + pistolAmmo + " ROUNDS LEFT");
+    }
+
+    private void reloadPistol() {
+        if (pistolAmmo >= 12) {
+            showMessage("PISTOL ALREADY LOADED");
+            return;
+        }
+        if (pistolReserve <= 0) {
+            showMessage("NO RESERVE AMMUNITION");
+            return;
+        }
+        int load = Math.min(12 - pistolAmmo, pistolReserve);
+        pistolAmmo += load;
+        pistolReserve -= load;
+        showMessage("PISTOL RELOADED  /  " + pistolAmmo + " + " + pistolReserve);
     }
 
     private void updatePlayerVehicle(float delta) {
