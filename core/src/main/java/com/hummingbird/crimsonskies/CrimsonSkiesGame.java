@@ -2744,6 +2744,12 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private void updateCamera(float delta) {
         if (openWorld != null && openWorld.isOnFoot()) {
             openWorld.updateCamera(camera, delta);
+            // Rebuild the view/projection matrices after replacing the rolled
+            // aircraft camera with the level ground camera. Without this,
+            // LibGDX keeps using the previous aircraft attitude matrix.
+            camera.viewportWidth = Gdx.graphics.getWidth();
+            camera.viewportHeight = Gdx.graphics.getHeight();
+            camera.update();
             return;
         }
         player.getForward(cameraForward);
