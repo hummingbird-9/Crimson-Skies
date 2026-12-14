@@ -368,8 +368,8 @@ public final class OpenWorldSystem implements Disposable {
         float yaw = footYaw * MathUtils.degreesToRadians;
         forward.set(MathUtils.sin(yaw), 0f, -MathUtils.cos(yaw)).nor();
         right.set(MathUtils.cos(yaw), 0f, MathUtils.sin(yaw)).nor();
-        Vector3 origin = new Vector3(footPosition).mulAdd(right, 0.48f)
-            .add(0f, 1.46f, 0f).mulAdd(forward, 0.16f);
+        Vector3 origin = new Vector3(footPosition).mulAdd(right, 0.47f)
+            .add(0f, 1.18f, 0f).mulAdd(forward, 0.65f);
         Vector3 velocity = new Vector3(forward).scl(145f)
             .add(MathUtils.random(-0.45f, 0.45f), MathUtils.random(-0.32f, 0.32f),
                 MathUtils.random(-0.45f, 0.45f));
@@ -1693,9 +1693,9 @@ public final class OpenWorldSystem implements Disposable {
         for (ModelInstance prop : settlementProps) {
             // Houses are also present in the collision/building collection; use
             // their translation to keep draw distance local and avoid far-town overdraw.
-            Vector3 propPosition = prop.transform.getTranslation(new Vector3());
+            prop.transform.getTranslation(temporary2);
             if (Vector3.dst2(renderX, 0f, renderZ,
-                propPosition.x, 0f, propPosition.z) < 2200f * 2200f) batch.render(prop, environment);
+                temporary2.x, 0f, temporary2.z) < 2200f * 2200f) batch.render(prop, environment);
         }
         for (Car car : cars) {
             if (Vector3.dst2(renderX, 0f, renderZ, car.position.x, 0f, car.position.z) < 2200f * 2200f) {
@@ -1735,8 +1735,10 @@ public final class OpenWorldSystem implements Disposable {
                 .translate(0.19f, 0.57f, 0f).rotate(Vector3.X, -stride);
             playerLeftArm.transform.idt().translate(footPosition).rotate(Vector3.Y, footYaw)
                 .translate(-0.50f, 1.40f, 0f).rotate(Vector3.X, armSwing);
+            // The right arm stays forward around the weapon; the left arm
+            // counter-swings with the legs while running.
             playerRightArm.transform.idt().translate(footPosition).rotate(Vector3.Y, footYaw)
-                .translate(0.50f, 1.40f, 0f).rotate(Vector3.X, -armSwing);
+                .translate(0.50f, 1.40f, 0f).rotate(Vector3.X, -48f);
             batch.render(playerLeftLeg, environment);
             batch.render(playerRightLeg, environment);
             batch.render(playerLeftArm, environment);
@@ -1744,12 +1746,12 @@ public final class OpenWorldSystem implements Disposable {
 
             float recoil = (pistolRecoilTimer / 0.14f);
             playerPistol.transform.idt().translate(footPosition).rotate(Vector3.Y, footYaw)
-                .translate(0.47f, 1.39f + bob + recoil * 0.08f, -0.22f + recoil * 0.18f)
+                .translate(0.47f, 1.15f + bob + recoil * 0.08f, -0.40f + recoil * 0.18f)
                 .rotate(Vector3.X, -10f - recoil * 18f).scale(1.18f, 1.18f, 1.18f);
             batch.render(playerPistol, environment);
             if (muzzleFlashTimer > 0f) {
                 pistolFlash.transform.idt().translate(footPosition).rotate(Vector3.Y, footYaw)
-                    .translate(0.47f, 1.48f + bob, -0.68f)
+                    .translate(0.47f, 1.17f + bob, -0.86f)
                     .rotate(Vector3.X, -90f)
                     .scale(0.7f + muzzleFlashTimer * 4f, 0.85f, 0.7f + muzzleFlashTimer * 4f);
                 batch.render(pistolFlash, environment);
