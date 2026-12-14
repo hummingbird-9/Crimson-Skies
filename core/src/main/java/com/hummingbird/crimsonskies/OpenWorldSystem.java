@@ -1038,28 +1038,31 @@ public final class OpenWorldSystem implements Disposable {
     private Environment currentEnvironment;
 
     public void render(ModelBatch batch, Environment environment, float focusX, float focusZ) {
-        float distanceToCity = Vector3.dst(focusX, 0f, focusZ, CITY_X, 0f, CITY_Z);
+        float renderX = onFoot ? actorPosition.x : focusX;
+        float renderZ = onFoot ? actorPosition.z : focusZ;
+        float distanceToCity = Vector3.dst(renderX, 0f, renderZ, CITY_X, 0f, CITY_Z);
         if (distanceToCity > 6200f) return;
         currentEnvironment = environment;
         batch.render(citySurfaceInstance, environment);
         for (int i = 0; i < gasStationInstances.size(); i++) {
             Vector3 station = gasStationPositions.get(i);
-            if (Vector3.dst2(focusX, 0f, focusZ, station.x, 0f, station.z) < 2200f * 2200f) {
+            if (Vector3.dst2(renderX, 0f, renderZ, station.x, 0f, station.z) < 2200f * 2200f) {
                 batch.render(gasStationInstances.get(i), environment);
             }
         }
         for (Building building : buildings) {
-            if (Vector3.dst2(focusX, 0f, focusZ, building.x, 0f, building.z) < 4600f * 4600f) {
+            if (Vector3.dst2(renderX, 0f, renderZ, building.x, 0f, building.z) < 4600f * 4600f) {
                 batch.render(building.instance, environment);
             }
         }
         for (Car car : cars) {
-            if (Vector3.dst2(focusX, 0f, focusZ, car.position.x, 0f, car.position.z) < 1900f * 1900f) {
+            if (Vector3.dst2(renderX, 0f, renderZ, car.position.x, 0f, car.position.z) < 1900f * 1900f) {
                 renderCar(batch, car);
             }
         }
         for (Pedestrian pedestrian : pedestrians) {
-            if (pedestrian.position.dst2(new Vector3(focusX, pedestrian.position.y, focusZ))
+            if (Vector3.dst2(renderX, pedestrian.position.y, renderZ,
+                pedestrian.position.x, pedestrian.position.y, pedestrian.position.z)
                 > 1500f * 1500f) continue;
             pedestrian.render(batch, environment);
         }
@@ -1068,7 +1071,7 @@ public final class OpenWorldSystem implements Disposable {
             batch.render(playerAvatar, environment);
         }
         for (CashPickup pickup : cashPickups) {
-            if (pickup.collected || Vector3.dst2(focusX, pickup.position.y, focusZ,
+            if (pickup.collected || Vector3.dst2(renderX, pickup.position.y, renderZ,
                 pickup.position.x, pickup.position.y, pickup.position.z) > 1450f * 1450f) continue;
             pickup.instance.transform.idt().translate(pickup.position)
                 .translate(0f, MathUtils.sin(worldClock * 2.4f + pickup.position.x) * 0.13f, 0f)
