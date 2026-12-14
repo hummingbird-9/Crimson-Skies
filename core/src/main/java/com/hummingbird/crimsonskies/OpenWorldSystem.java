@@ -532,6 +532,16 @@ public final class OpenWorldSystem implements Disposable {
         return nearest;
     }
 
+    public boolean collidesWithBuilding(float x, float y, float z, float radius) {
+        for (Building building : buildings) {
+            if (Math.abs(x - building.x) > building.halfWidth + radius
+                || Math.abs(z - building.z) > building.halfDepth + radius) continue;
+            float ground = TerrainWorld.surfaceHeightAt(building.x, building.z);
+            if (y >= ground - radius && y <= ground + building.height + radius) return true;
+        }
+        return false;
+    }
+
     private boolean blockedByBuilding(float x, float z, float radius) {
         for (Building building : buildings) {
             if (Math.abs(x - building.x) < building.halfWidth + radius
@@ -807,7 +817,7 @@ public final class OpenWorldSystem implements Disposable {
                 float rotation = random.nextBoolean() ? 0f : 90f;
                 instance.transform.idt().translate(x, baseY, z).rotate(Vector3.Y, rotation)
                     .scale(width, height, depth);
-                buildings.add(new Building(instance, x, z, width * 0.5f, depth * 0.5f));
+                buildings.add(new Building(instance, x, z, width * 0.5f, depth * 0.5f, height));
             }
         }
     }
@@ -1083,13 +1093,14 @@ public final class OpenWorldSystem implements Disposable {
 
     private final class Building {
         final ModelInstance instance;
-        final float x, z, halfWidth, halfDepth;
-        Building(ModelInstance instance, float x, float z, float halfWidth, float halfDepth) {
+        final float x, z, halfWidth, halfDepth, height;
+        Building(ModelInstance instance, float x, float z, float halfWidth, float halfDepth, float height) {
             this.instance = instance;
             this.x = x;
             this.z = z;
             this.halfWidth = halfWidth;
             this.halfDepth = halfDepth;
+            this.height = height;
         }
     }
 
