@@ -69,6 +69,8 @@ public final class OpenWorldSystem implements Disposable {
     private Model[] vehicleModels;
     private Model wheelModel;
     private Model[] pedestrianModels;
+    private Model[] pedestrianLegModels;
+    private Model[] pedestrianArmModels;
     private Model[] ruralModels;
     private Model[] animalModels;
     private Model cashPickupModel;
@@ -79,6 +81,10 @@ public final class OpenWorldSystem implements Disposable {
     private Model dirtRoadModel;
     private Model waterTowerModel;
     private ModelInstance playerAvatar;
+    private ModelInstance playerLeftLeg;
+    private ModelInstance playerRightLeg;
+    private ModelInstance playerLeftArm;
+    private ModelInstance playerRightArm;
     private ModelInstance playerPistol;
     private ModelInstance pistolFlash;
     private ModelInstance citySurfaceInstance;
@@ -116,6 +122,10 @@ public final class OpenWorldSystem implements Disposable {
         buildAnimalModels();
         buildSidearmModels();
         playerAvatar = new ModelInstance(pedestrianModels[6]);
+        playerLeftLeg = new ModelInstance(pedestrianLegModels[6]);
+        playerRightLeg = new ModelInstance(pedestrianLegModels[6]);
+        playerLeftArm = new ModelInstance(pedestrianArmModels[6]);
+        playerRightArm = new ModelInstance(pedestrianArmModels[6]);
         playerPistol = new ModelInstance(pistolModel);
         pistolFlash = new ModelInstance(pistolFlashModel);
         buildCashPickupModel();
@@ -1383,6 +1393,8 @@ public final class OpenWorldSystem implements Disposable {
 
     private void buildPedestrianModels() {
         pedestrianModels = new Model[8];
+        pedestrianLegModels = new Model[8];
+        pedestrianArmModels = new Model[8];
         Color[] clothes = {
             new Color(0.16f,0.28f,0.42f,1f), new Color(0.56f,0.22f,0.12f,1f),
             new Color(0.28f,0.38f,0.24f,1f), new Color(0.44f,0.36f,0.27f,1f),
@@ -1393,22 +1405,29 @@ public final class OpenWorldSystem implements Disposable {
             ModelBuilder builder = new ModelBuilder();
             long attributes = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal;
             builder.begin();
-            MeshPartBuilder outfit = builder.part("clothing", GL20.GL_TRIANGLES, attributes, diffuse(clothes[i]));
-            MeshPartBuilder skin = builder.part("skin", GL20.GL_TRIANGLES, attributes,
-                diffuse(new Color(0.62f,0.43f,0.32f,1f)));
-            MeshPartBuilder trousers = builder.part("trousers", GL20.GL_TRIANGLES, attributes,
-                diffuse(i % 2 == 0 ? new Color(0.10f,0.12f,0.15f,1f) : new Color(0.24f,0.22f,0.18f,1f)));
+            MeshPartBuilder outfit = builder.part("clothing-and-torso", GL20.GL_TRIANGLES,
+                attributes, diffuse(clothes[i]));
+            MeshPartBuilder skin = builder.part("head-and-neck", GL20.GL_TRIANGLES,
+                attributes, diffuse(new Color(0.62f,0.43f,0.32f,1f)));
             MeshPartBuilder hair = builder.part("hair", GL20.GL_TRIANGLES, attributes,
                 diffuse(new Color(0.09f,0.075f,0.06f,1f)));
             addBox(outfit, 0f, 1.38f, 0f, 0.72f, 0.92f, 0.36f);
             addBox(skin, 0f, 2.08f, 0f, 0.47f, 0.48f, 0.43f);
             addBox(hair, 0f, 2.31f, 0f, 0.48f, 0.16f, 0.44f);
-            addBox(trousers, -0.19f, 0.58f, 0f, 0.25f, 0.86f, 0.30f);
-            addBox(trousers,  0.19f, 0.58f, 0f, 0.25f, 0.86f, 0.30f);
-            addBox(outfit, -0.50f, 1.40f, 0f, 0.22f, 0.78f, 0.25f);
-            addBox(outfit,  0.50f, 1.40f, 0f, 0.22f, 0.78f, 0.25f);
             pedestrianModels[i] = builder.end();
             ownedModels.add(pedestrianModels[i]);
+
+            Color trousers = i % 2 == 0
+                ? new Color(0.10f,0.12f,0.15f,1f) : new Color(0.24f,0.22f,0.18f,1f);
+            ModelBuilder legBuilder = new ModelBuilder();
+            pedestrianLegModels[i] = legBuilder.createBox(0.25f, 0.86f, 0.30f,
+                diffuse(trousers), attributes);
+            ownedModels.add(pedestrianLegModels[i]);
+
+            ModelBuilder armBuilder = new ModelBuilder();
+            pedestrianArmModels[i] = armBuilder.createBox(0.22f, 0.78f, 0.25f,
+                diffuse(clothes[i]), attributes);
+            ownedModels.add(pedestrianArmModels[i]);
         }
     }
 
@@ -1631,6 +1650,20 @@ public final class OpenWorldSystem implements Disposable {
                 .rotate(Vector3.Y, footYaw)
                 .rotate(Vector3.Z, MathUtils.sin(footStepPhase) * 1.8f);
             batch.render(playerAvatar, environment);
+            float stride = MathUtils.sin(footStepPhase) * 30f;
+            float armSwing = -stride * 0.72f;
+            playerLeftLeg.transform.idt().translate(footPosition).rotate(Vector3.Y, footYaw)
+                .translate(-0.19f, 0.57f, 0f).rotate(Vector3.X, stride);
+            playerRightLeg.transform.idt().translate(footPosition).rotate(Vector3.Y, footYaw)
+                .translate(0.19f, 0.57f, 0f).rotate(Vector3.X, -stride);
+            playerLeftArm.transform.idt().translate(footPosition).rotate(Vector3.Y, footYaw)
+                .translate(-0.50f, 1.40f, 0f).rotate(Vector3.X, armSwing);
+            playerRightArm.transform.idt().translate(footPosition).rotate(Vector3.Y, footYaw)
+                .translate(0.50f, 1.40f, 0f).rotate(Vector3.X, -armSwing);
+            batch.render(playerLeftLeg, environment);
+            batch.render(playerRightLeg, environment);
+            batch.render(playerLeftArm, environment);
+            batch.render(playerRightArm, environment);
 
             float recoil = (pistolRecoilTimer / 0.14f);
             playerPistol.transform.idt().translate(footPosition).rotate(Vector3.Y, footYaw)
@@ -1804,6 +1837,10 @@ public final class OpenWorldSystem implements Disposable {
         final Vector3 position = new Vector3();
         final Vector3 target = new Vector3();
         final ModelInstance visual;
+        final ModelInstance leftLeg;
+        final ModelInstance rightLeg;
+        final ModelInstance leftArm;
+        final ModelInstance rightArm;
         float yaw;
         float walkPhase;
         float panicTimer;
@@ -1910,13 +1947,31 @@ public final class OpenWorldSystem implements Disposable {
             spawnPosition.set(position);
             target.set(position);
             visual = new ModelInstance(pedestrianModels[style]);
+            leftLeg = new ModelInstance(pedestrianLegModels[style]);
+            rightLeg = new ModelInstance(pedestrianLegModels[style]);
+            leftArm = new ModelInstance(pedestrianArmModels[style]);
+            rightArm = new ModelInstance(pedestrianArmModels[style]);
         }
 
         void render(ModelBatch batch, Environment environment) {
+            boolean down = knockdownTimer > 0f;
+            float stride = down ? 0f : MathUtils.sin(walkPhase) * 30f;
+            float armSwing = -stride * 0.72f;
             visual.transform.idt().translate(position).rotate(Vector3.Y, yaw)
-                .rotate(Vector3.Z, knockdownTimer > 0f ? 86f : MathUtils.sin(walkPhase) * 2.5f)
-                .scale(1f, 1f, 1f);
+                .rotate(Vector3.Z, down ? 86f : MathUtils.sin(walkPhase) * 2.5f);
             batch.render(visual, environment);
+            leftLeg.transform.idt().translate(position).rotate(Vector3.Y, yaw)
+                .translate(-0.19f, 0.57f, 0f).rotate(Vector3.X, down ? 78f : stride);
+            rightLeg.transform.idt().translate(position).rotate(Vector3.Y, yaw)
+                .translate(0.19f, 0.57f, 0f).rotate(Vector3.X, down ? 78f : -stride);
+            leftArm.transform.idt().translate(position).rotate(Vector3.Y, yaw)
+                .translate(-0.50f, 1.40f, 0f).rotate(Vector3.X, down ? -20f : armSwing);
+            rightArm.transform.idt().translate(position).rotate(Vector3.Y, yaw)
+                .translate(0.50f, 1.40f, 0f).rotate(Vector3.X, down ? -20f : -armSwing);
+            batch.render(leftLeg, environment);
+            batch.render(rightLeg, environment);
+            batch.render(leftArm, environment);
+            batch.render(rightArm, environment);
         }
     }
 
