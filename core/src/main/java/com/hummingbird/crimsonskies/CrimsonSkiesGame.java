@@ -1462,6 +1462,28 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         }
     }
 
+    private void addCramBatteries() {
+        float cityX = TerrainWorld.cityCenterX();
+        float cityZ = TerrainWorld.cityCenterZ();
+        float[][] sites = missionOneActive
+            ? new float[][] {
+                {-1120f, -820f}, {1080f, -1680f}, {-1180f, -2840f},
+                {1120f, -3580f}, {220f, -4460f}
+            }
+            : new float[][] {
+                {cityX - 1420f, cityZ - 360f}, {cityX + 1430f, cityZ - 420f},
+                {cityX - 360f, cityZ + 1480f}, {cityX + 380f, cityZ - 1510f},
+                {-1450f, 1350f}, {1450f, 1350f}, {-1600f, -1200f}, {1800f, -2600f}
+            };
+        for (float[] site : sites) {
+            float x = site[0], z = site[1];
+            float ground = TerrainWorld.surfaceHeightAt(x, z);
+            if (ground < 2.5f) continue;
+            cramBatteries.add(new CramBattery(new Vector3(x, ground, z), cramBatteries.size()));
+        }
+    }
+
+
     private void addEnemy(float x, float y, float z) {
         int slot = enemySerial % enemyAircraftModels.length;
         float spawnY = Math.min(WORLD_CEILING - 25f, Math.max(y, TerrainWorld.heightAt(x, z) + 52f));
@@ -1490,15 +1512,20 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
         drawSunsetSkyBackdrop();
 
-        terrainWorld.prepare(player.position.x, player.position.z);
-        prepareClouds(player.position.x, player.position.z);
+        float sceneX = openWorld != null && openWorld.isOnFoot()
+            ? openWorld.getFocusX() : player.position.x;
+        float sceneZ = openWorld != null && openWorld.isOnFoot()
+            ? openWorld.getFocusZ() : player.position.z;
+        terrainWorld.prepare(sceneX, sceneZ);
+        prepareClouds(sceneX, sceneZ);
         modelBatch.begin(camera);
-        terrainWorld.render(modelBatch, environment, player.position.x, player.position.z);
-        openWorld.render(modelBatch, environment, player.position.x, player.position.z);
+        terrainWorld.render(modelBatch, environment, sceneX, sceneZ);
+        openWorld.render(modelBatch, environment, sceneX, sceneZ);
         for (ModelInstance cloud : cloudInstances.values()) modelBatch.render(cloud, environment);
         if (cameraMode == 0) player.render(modelBatch);
         for (Enemy enemy : enemies) if (enemy.active) enemy.aircraft.render(modelBatch);
         for (GroundGun gun : missionGroundGuns) if (gun.active) gun.render(modelBatch);
+        for (CramBattery battery : cramBatteries) if (battery.active) battery.render(modelBatch);
         if (!playerCrashed && vaporConeStrength > 0.04f && playerVelocity.len2() > 0.001f) {
             // The shock sheath opens behind the nose, aligned with local airflow.
             vaporDirection.set(playerVelocity).nor().scl(-1f);
@@ -1683,6 +1710,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             updateLandingRoll(delta);
             updateEnemies(delta);
             updateMissionGuns(delta);
+            updateCramBatteries(delta);
             updateProjectiles(delta);
             updateMissileLock(delta);
             updateVaporEffects(delta);
@@ -1887,6 +1915,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         updateExplosions(delta);
         updateEnemies(delta);
         updateMissionGuns(delta);
+        updateCramBatteries(delta);
         updateMissileLock(delta);
         updateProjectiles(delta);
     }
@@ -2621,6 +2650,72 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         }
     }
 
+    private void updateCramBatteries(float delta) {
+        if (playerCrashed || playerLanded || playerAboveClouds()) return;
+        for (CramBattery battery : cramBatteries) {
+            if (!battery.active) continue;
+            battery.spinAngle += delta * (battery.burstShots > 0 ? 1760f : 320f);
+            battery.cooldown = Math.max(0f, battery.cooldown - delta);
+            battery.burstTimer = Math.max(0f, battery.burstTimer - delta);
+            battery.flashTimer = Math.max(0f, battery.flashTimer - delta);
+
+            Vector3 muzzle = battery.muzzle.set(battery.position).add(0f, 5.6f, 0f);
+            battery.predicted.set(player.position).mulAdd(playerVelocity, 0.16f);
+            battery.aimDirection.set(battery.predicted).sub(muzzle);
+            float range = battery.aimDirection.len();
+            if (range < 90f || range > 3600f) {
+                battery.burstShots = 0;
+                continue;
+            }
+            battery.aimDirection.scl(1f / range);
+
+            boolean blocked = false;
+            for (int sample = 1; sample <= 10; sample++) {
+                float t = sample / 11f;
+                radarContact.set(muzzle).lerp(battery.predicted, t);
+                if (radarContact.y < TerrainWorld.surfaceHeightAt(
+                    radarContact.x, radarContact.z) + 12f) {
+                    blocked = true;
+                    break;
+                }
+            }
+            if (blocked) {
+                battery.burstShots = 0;
+                continue;
+            }
+
+            if (battery.burstShots <= 0) {
+                if (battery.cooldown > 0f) continue;
+                float targetBearing = MathUtils.atan2(battery.aimDirection.x, -battery.aimDirection.z);
+                float currentBearing = MathUtils.atan2(battery.barrelForward.x, -battery.barrelForward.z);
+                float bearingError = Math.abs(MathUtils.atan2(
+                    MathUtils.sin(targetBearing - currentBearing),
+                    MathUtils.cos(targetBearing - currentBearing)));
+                battery.barrelForward.set(battery.aimDirection);
+                if (bearingError > 0.95f) {
+                    battery.cooldown = 0.22f;
+                    continue;
+                }
+                battery.burstShots = 18;
+                battery.burstTimer = 0f;
+                battery.cooldown = 1.05f + MathUtils.random(0.25f);
+            }
+
+            if (battery.burstTimer <= 0f && battery.burstShots > 0) {
+                float spread = 0.0105f + range * 0.0000012f;
+                Vector3 shotDirection = new Vector3(battery.aimDirection)
+                    .add(MathUtils.random(-spread, spread),
+                        MathUtils.random(-spread * 0.65f, spread * 0.65f),
+                        MathUtils.random(-spread, spread)).nor();
+                projectiles.add(new Projectile(new Vector3(muzzle),
+                    shotDirection.scl(520f), false, 3.1f, null, false));
+                battery.burstShots--;
+                battery.burstTimer = 0.055f;
+                battery.flashTimer = 0.065f;
+            }
+        }
+    }
+
     private void updateMissionGuns(float delta) {
         if (!missionOneActive || missionOneComplete || playerCrashed) return;
         for (GroundGun gun : missionGroundGuns) {
@@ -2744,6 +2839,23 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                                 break;
                             }
                         }
+                    }
+                }
+                if (!remove) {
+                    for (CramBattery battery : cramBatteries) {
+                        if (!battery.active || distanceSquaredToSegment(
+                            battery.position, projectile.previousPosition, projectile.position) > 8.5f * 8.5f) continue;
+                        battery.health -= projectile.damage * (projectile.missile ? 2.0f : 1f);
+                        remove = true;
+                        if (battery.health <= 0f) {
+                            battery.active = false;
+                            spawnExplosion(battery.position, 1.55f);
+                            score += 450;
+                            showWeaponMessage("CRAM BATTERY DESTROYED  /  AIR DEFENSE SILENCED");
+                        } else {
+                            showWeaponMessage("CRAM BATTERY DAMAGED");
+                        }
+                        break;
                     }
                 }
             } else if (projectile.position.dst2(player.position) < 12f) {
@@ -3441,6 +3553,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         if (damageMarkModel != null) damageMarkModel.dispose();
         if (missionGunBaseModel != null) missionGunBaseModel.dispose();
         if (missionGunBarrelModel != null) missionGunBarrelModel.dispose();
+        if (cramBaseModel != null) cramBaseModel.dispose();
+        if (cramBarrelModel != null) cramBarrelModel.dispose();
     }
 
     private static final class AirframeShape {
