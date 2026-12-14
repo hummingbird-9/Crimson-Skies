@@ -1311,6 +1311,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         float startingAltitude = Math.max(selectedStats.initialAltitude, groundAtStart + 330f);
         player = new Aircraft(false, new Vector3(0f, startingAltitude, startZ),
             playerAircraftModels[playerAircraftIndex], selectedStats.modelScale, selectedStats);
+        // The first playable frame must never inherit an inverted/banked attitude.
+        player.orientation.idt();
         playerMaxHealth = PLAYER_MAX_HEALTH;
         playerHealth = playerMaxHealth;
         speed = selectedStats.initialSpeed;
@@ -2772,33 +2774,27 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             camera.direction.set(cameraForward);
             camera.up.set(Vector3.Y).rot(aircraftRotation).nor();
         } else {
-            // Track a damped copy of the aircraft attitude. Camera up is
-            // transformed by the quaternion, never rebuilt from world-up.
-            float orientationFollow = 1f - (float)Math.exp(-10.5f * delta);
+            // Keep the chase camera behind the nose, but do not inherit aircraft
+            // roll into the camera's up vector. A fully banked aircraft must not
+            // turn the entire world upside down in the default follow view.
+            float follow = 1f - (float)Math.exp(-10.5f * delta);
+            cameraDesiredPosition.set(player.position)
+                .mulAdd(cameraForward, -7.1f)
+                .add(0f, 2.15f, 0f);
             if (!cameraInitialized) {
-                cameraOrientation.set(player.orientation);
-                cameraOrientationMatrix.idt().rotate(cameraOrientation);
-                cameraDesiredPosition.set(0f, 2.15f, 7.1f)
-                    .rot(cameraOrientationMatrix).add(player.position);
                 camera.position.set(cameraDesiredPosition);
                 cameraPositionVelocity.setZero();
                 cameraInitialized = true;
             } else {
-                cameraOrientation.slerp(player.orientation, orientationFollow);
-                cameraOrientationMatrix.idt().rotate(cameraOrientation);
-                cameraDesiredPosition.set(0f, 2.15f, 7.1f)
-                    .rot(cameraOrientationMatrix).add(player.position);
                 cameraFollowError.set(cameraDesiredPosition).sub(camera.position);
                 cameraPositionVelocity.mulAdd(cameraFollowError, 48f * delta);
                 cameraPositionVelocity.scl((float)Math.exp(-14f * delta));
                 camera.position.mulAdd(cameraPositionVelocity, delta);
             }
 
-            // Aim toward the fighter so the camera remains framed through
-            // aggressive banks while its position and roll smoothly catch up.
             cameraTarget.set(player.position).mulAdd(cameraForward, 1.8f);
             camera.direction.set(cameraTarget).sub(camera.position).nor();
-            camera.up.set(Vector3.Y).rot(cameraOrientationMatrix).nor();
+            camera.up.set(Vector3.Y);
         }
 
         applyCameraShudder();
