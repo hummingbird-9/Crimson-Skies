@@ -3242,7 +3242,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         font.draw(spriteBatch, wanted, 22f, height - 84f);
         font.setColor(new Color(0.88f, 0.89f, 0.84f, 0.96f));
         font.draw(spriteBatch, openWorld.isDriving()
-            ? "W / S  DRIVE     A / D  STEER     SPACE  BRAKE     F  EXIT VEHICLE"
+            ? "W / S  DRIVE     A / D  STEER     SPACE  BRAKE     B  REFUEL $50     F  EXIT VEHICLE"
             : "W / S  WALK     A / D  TURN     Q / E  STRAFE     SHIFT  RUN     X  PUNCH     Z  FIRE     R  RELOAD     B  FIRST AID $100     F  VEHICLE",
             22f, 28f);
         if (!openWorld.getMessage().isEmpty()) {
@@ -3251,8 +3251,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         }
         if (openWorld.isDriving()) {
             font.setColor(new Color(0.94f, 0.94f, 0.86f, 1f));
-            font.draw(spriteBatch, "SPEED  " + (int)openWorld.getSpeedKph() + " KM/H",
-                width - 270f, 28f);
+            font.draw(spriteBatch, "SPEED  " + (int)openWorld.getSpeedKph() + " KM/H"
+                + "    FUEL  " + openWorld.getFuelPercent() + "%",
+                width - 360f, 28f);
         }
         font.setColor(Color.WHITE);
         font.getData().setScale(1.05f);
