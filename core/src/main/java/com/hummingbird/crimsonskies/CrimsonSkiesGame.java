@@ -3771,7 +3771,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             float plumeLength = (2.0f + power * 2.1f + afterburner * 3.6f) * flicker;
             float plumeWidth = (blackbird ? 1.65f : 1.12f) * (0.92f + afterburner * 0.16f);
             float nozzleY = blackbird ? -0.02f : shape.wingY - 0.05f;
-            float nozzleZ = shape.length * (blackbird ? 0.31f : 0.24f);
+            // Exhaust exits at the aft end of the fuselage, not halfway
+            // down the engine nacelle.
+            float nozzleZ = shape.length * 0.50f;
             float outerOpacity = MathUtils.clamp(0.30f + power * 0.28f + afterburner * 0.30f, 0.25f, 0.90f);
             float coreOpacity = MathUtils.clamp(0.42f + power * 0.30f + afterburner * 0.24f, 0.35f, 0.96f);
 
