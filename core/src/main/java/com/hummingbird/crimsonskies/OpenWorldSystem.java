@@ -1,0 +1,965 @@
+package com.hummingbird.crimsonskies;
+
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.Input;
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.PerspectiveCamera;
+import com.badlogic.gdx.graphics.VertexAttributes;
+import com.badlogic.gdx.graphics.g3d.Environment;
+import com.badlogic.gdx.graphics.g3d.Material;
+import com.badlogic.gdx.graphics.g3d.Model;
+import com.badlogic.gdx.graphics.g3d.ModelBatch;
+import com.badlogic.gdx.graphics.g3d.ModelInstance;
+import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
+import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
+import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
+import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.MathUtils;
+import com.badlogic.gdx.math.Quaternion;
+import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.utils.Disposable;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+
+/**
+ * Compact streamed-adjacent urban sandbox: a handcrafted procedural downtown,
+ * civilian traffic, pedestrians, stealable cars and a lightweight wanted system.
+ * Geometry is shared between instances to keep the draw and memory costs modest.
+ */
+public final class OpenWorldSystem implements Disposable {
+    private static final float CITY_X = TerrainWorld.cityCenterX();
+    private static final float CITY_Z = TerrainWorld.cityCenterZ();
+    private static final float STREET_SPACING = 210f;
+    private static final float CITY_EDGE = 980f;
+    private static final float MAP_RADIUS_METRES = 780f;
+    private static final long CITY_SEED = 0x4352494D534F4EL;
+
+    private final Random random = new Random(CITY_SEED);
+    private final List<Building> buildings = new ArrayList<>();
+    private final List<Car> cars = new ArrayList<>();
+    private final List<Pedestrian> pedestrians = new ArrayList<>();
+    private final List<Model> ownedModels = new ArrayList<>();
+    private final Vector3 actorPosition = new Vector3();
+    private final Vector3 footPosition = new Vector3();
+    private final Vector3 forward = new Vector3();
+    private final Vector3 right = new Vector3();
+    private final Vector3 desiredCameraPosition = new Vector3();
+    private final Vector3 cameraTarget = new Vector3();
+    private final Vector3 movement = new Vector3();
+    private final Vector3 temporary = new Vector3();
+    private final Vector3 temporary2 = new Vector3();
+    private final Matrix4 transform = new Matrix4();
+
+    private Model citySurfaceModel;
+    private Model[] buildingModels;
+    private Model[] vehicleModels;
+    private Model wheelModel;
+    private Model[] pedestrianModels;
+    private ModelInstance citySurfaceInstance;
+    private Car occupiedCar;
+    private boolean onFoot;
+    private float footYaw;
+    private float footHealth = 100f;
+    private float wantedLevel;
+    private float wantedDecay;
+    private float attackCooldown;
+    private float cameraSmoothing = 1f;
+    private float messageTimer;
+    private String message = "DOWNTOWN  /  CIVILIAN DISTRICT";
+    private int cash = 500;
+
+    public OpenWorldSystem() {
+        buildCitySurface();
+        buildBuildingModels();
+        placeBuildings();
+        buildVehicleModels();
+        buildPedestrianModels();
+        populateTraffic();
+        populatePedestrians();
+    }
+
+    public boolean isOnFoot() { return onFoot; }
+    public boolean isDriving() { return occupiedCar != null; }
+    public int getWantedStars() { return MathUtils.clamp((int)Math.ceil(wantedLevel), 0, 5); }
+    public int getCash() { return cash; }
+    public float getHealth() { return footHealth; }
+    public float getSpeedKph() { return occupiedCar == null ? 0f : Math.abs(occupiedCar.speed) * 3.6f; }
+    public String getStatusName() {
+        if (occupiedCar != null) return occupiedCar.police ? "POLICE CRUISER" : occupiedCar.displayName;
+        return "ON FOOT";
+    }
+    public String getMessage() { return messageTimer > 0f ? message : ""; }
+
+    public void reset() {
+        onFoot = false;
+        occupiedCar = null;
+        footHealth = 100f;
+        wantedLevel = 0f;
+        wantedDecay = 0f;
+        attackCooldown = 0f;
+        messageTimer = 0f;
+        cash = Math.max(cash, 500);
+        random.setSeed(CITY_SEED);
+        cars.clear();
+        pedestrians.clear();
+        populateTraffic();
+        populatePedestrians();
+    }
+
+    public void enterOnFoot(Vector3 aircraftPosition, Quaternion aircraftOrientation) {
+        Matrix4 orientation = new Matrix4().idt().rotate(aircraftOrientation);
+        forward.set(0f, 0f, -1f).rot(orientation).nor();
+        right.set(1f, 0f, 0f).rot(orientation).nor();
+        footPosition.set(aircraftPosition).mulAdd(right, 9.5f);
+        footPosition.y = TerrainWorld.surfaceHeightAt(footPosition.x, footPosition.z) + 0.08f;
+        footYaw = MathUtils.atan2(forward.x, -forward.z) * MathUtils.radiansToDegrees;
+        occupiedCar = null;
+        onFoot = true;
+        cameraSmoothing = 1f;
+        showMessage("ON FOOT  /  W A S D MOVE  /  F ENTER VEHICLE");
+    }
+
+    /**
+     * Called only while the player is outside the aircraft. F enters or leaves
+     * cars, or returns to the parked aircraft when close enough.
+     *
+     * @return true while ground mode remains active.
+     */
+    public boolean update(float delta, Vector3 parkedAircraftPosition) {
+        if (!onFoot) return false;
+        messageTimer = Math.max(0f, messageTimer - delta);
+        attackCooldown = Math.max(0f, attackCooldown - delta);
+        wantedDecay = Math.max(0f, wantedDecay - delta);
+
+        if (Gdx.input.isKeyJustPressed(Input.Keys.F)) {
+            if (occupiedCar != null) {
+                exitVehicle();
+            } else {
+                Car nearest = nearestVehicle(footPosition, 13f);
+                float planeDistance = footPosition.dst(parkedAircraftPosition);
+                if (nearest != null && nearest.position.dst(footPosition) < planeDistance + 1.5f) {
+                    occupiedCar = nearest;
+                    occupiedCar.traffic = false;
+                    occupiedCar.speed = 0f;
+                    occupiedCar.playerOwned = true;
+                    footPosition.set(occupiedCar.position);
+                    raiseWanted(0.85f);
+                    showMessage("VEHICLE TAKEN  /  POLICE ARE WATCHING");
+                } else if (planeDistance < 18f) {
+                    onFoot = false;
+                    occupiedCar = null;
+                    showMessage("BACK IN AIRCRAFT  /  TAXI OR TAKE OFF");
+                    cameraSmoothing = 1f;
+                    return false;
+                } else {
+                    showMessage("NO VEHICLE NEARBY  /  MOVE CLOSER");
+                }
+            }
+        }
+
+        if (occupiedCar != null) updatePlayerVehicle(delta);
+        else updatePlayerOnFoot(delta);
+
+        actorPosition.set(occupiedCar == null ? footPosition : occupiedCar.position);
+        updateTraffic(delta);
+        updatePedestrians(delta);
+        updatePolice(delta);
+        updateWanted(delta);
+        if (footHealth <= 0f) respawnAtHospital();
+        return onFoot;
+    }
+
+    private void updatePlayerOnFoot(float delta) {
+        float turn = axis(Input.Keys.D, Input.Keys.A);
+        footYaw -= turn * 142f * delta;
+        float walk = axis(Input.Keys.W, Input.Keys.S);
+        float strafe = axis(Input.Keys.E, Input.Keys.Q);
+        float speed = Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT)
+            || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT) ? 7.2f : 3.9f;
+        float radians = footYaw * MathUtils.degreesToRadians;
+        forward.set(MathUtils.sin(radians), 0f, -MathUtils.cos(radians));
+        right.set(MathUtils.cos(radians), 0f, MathUtils.sin(radians));
+        movement.set(forward).scl(walk).mulAdd(right, strafe);
+        if (movement.len2() > 1f) movement.nor();
+        temporary.set(footPosition).mulAdd(movement, speed * delta);
+        if (!blockedByBuilding(temporary.x, temporary.z, 0.75f)
+            && !blockedByVehicle(temporary, null, 2.0f)) {
+            footPosition.set(temporary);
+        }
+        footPosition.y = TerrainWorld.surfaceHeightAt(footPosition.x, footPosition.z) + 0.08f;
+
+        if (Gdx.input.isKeyJustPressed(Input.Keys.X) && attackCooldown <= 0f) {
+            attackCooldown = 0.58f;
+            Pedestrian victim = nearestPedestrian(footPosition, 3.35f);
+            if (victim == null) {
+                showMessage("PUNCH  /  NO ONE IN REACH");
+            } else {
+                victim.knockdownTimer = 10f;
+                victim.panicTimer = 18f;
+                victim.health = 0f;
+                raiseWanted(0.58f);
+                showMessage("CIVILIAN ASSAULT  /  WANTED LEVEL INCREASED");
+            }
+        }
+    }
+
+    private void updatePlayerVehicle(float delta) {
+        Car car = occupiedCar;
+        float input = axis(Input.Keys.W, Input.Keys.S);
+        if (Gdx.input.isKeyPressed(Input.Keys.SPACE)) {
+            car.speed = MathUtils.lerp(car.speed, 0f, Math.min(1f, delta * 5.8f));
+        } else if (input > 0f) {
+            car.speed = Math.min(48f, car.speed + 24f * delta);
+        } else if (input < 0f) {
+            car.speed = Math.max(-15f, car.speed - 15f * delta);
+        } else {
+            car.speed = MathUtils.lerp(car.speed, 0f, Math.min(1f, delta * 0.38f));
+        }
+
+        float steering = axis(Input.Keys.D, Input.Keys.A);
+        float steeringAuthority = 0.34f + Math.min(1.15f, Math.abs(car.speed) * 0.038f);
+        car.yaw -= steering * steeringAuthority * delta * (car.speed < -0.5f ? -1f : 1f) * 78f;
+        float radians = car.yaw * MathUtils.degreesToRadians;
+        forward.set(MathUtils.sin(radians), 0f, -MathUtils.cos(radians));
+        temporary.set(car.position).mulAdd(forward, car.speed * delta);
+
+        boolean collision = blockedByBuilding(temporary.x, temporary.z, 2.1f)
+            || blockedByVehicle(temporary, car, 3.3f);
+        if (collision) {
+            car.speed *= -0.16f;
+            car.health -= Math.abs(car.speed) * 0.30f + 2f;
+            showMessage("VEHICLE IMPACT  /  BODY DAMAGE");
+        } else {
+            car.position.set(temporary);
+        }
+        car.position.x = MathUtils.clamp(car.position.x, CITY_X - 1180f, CITY_X + 1180f);
+        car.position.z = MathUtils.clamp(car.position.z, CITY_Z - 1180f, CITY_Z + 1180f);
+        car.position.y = TerrainWorld.surfaceHeightAt(car.position.x, car.position.z) + 0.08f;
+        car.wheelRotation += car.speed * delta * 52f;
+        footPosition.set(car.position);
+
+        for (Pedestrian pedestrian : pedestrians) {
+            if (pedestrian.knockdownTimer > 0f) continue;
+            if (pedestrian.position.dst2(car.position) < 7.0f) {
+                pedestrian.knockdownTimer = 12f;
+                pedestrian.health = 0f;
+                pedestrian.panicTimer = 20f;
+                raiseWanted(1.15f);
+                car.speed *= 0.72f;
+                showMessage("PEDESTRIAN STRUCK  /  POLICE RESPONSE");
+            }
+        }
+        if (car.health <= 0f) {
+            showMessage("VEHICLE DISABLED  /  EXIT WITH F");
+            car.speed = 0f;
+            exitVehicle();
+        }
+    }
+
+    private void exitVehicle() {
+        Car car = occupiedCar;
+        if (car == null) return;
+        float radians = car.yaw * MathUtils.degreesToRadians;
+        float sideX = MathUtils.cos(radians);
+        float sideZ = MathUtils.sin(radians);
+        footPosition.set(car.position.x + sideX * 3.4f, car.position.y,
+            car.position.z + sideZ * 3.4f);
+        footPosition.y = TerrainWorld.surfaceHeightAt(footPosition.x, footPosition.z) + 0.08f;
+        footYaw = car.yaw;
+        car.speed *= 0.45f;
+        occupiedCar = null;
+        showMessage("VEHICLE EXITED  /  F TO ENTER ANOTHER");
+    }
+
+    private void updateTraffic(float delta) {
+        for (Car car : cars) {
+            if (!car.traffic || car.police || car == occupiedCar) continue;
+            car.position.mulAdd(car.direction, car.speed * delta);
+            if (car.direction.z != 0f) {
+                if (car.position.z < CITY_Z - 890f) car.position.z = CITY_Z + 890f;
+                if (car.position.z > CITY_Z + 890f) car.position.z = CITY_Z - 890f;
+            } else {
+                if (car.position.x < CITY_X - 890f) car.position.x = CITY_X + 890f;
+                if (car.position.x > CITY_X + 890f) car.position.x = CITY_X - 890f;
+            }
+            car.position.y = TerrainWorld.surfaceHeightAt(car.position.x, car.position.z) + 0.08f;
+            car.wheelRotation += car.speed * delta * 52f;
+        }
+    }
+
+    private void updatePedestrians(float delta) {
+        for (Pedestrian pedestrian : pedestrians) {
+            if (pedestrian.knockdownTimer > 0f) {
+                pedestrian.knockdownTimer -= delta;
+                if (pedestrian.knockdownTimer <= 0f) {
+                    pedestrian.health = 100f;
+                    pedestrian.position.set(pedestrian.spawnPosition);
+                    pedestrian.target.set(pedestrian.spawnPosition);
+                    pedestrian.panicTimer = 0f;
+                }
+                continue;
+            }
+
+            float distance = pedestrian.position.dst(actorPosition);
+            if (distance < 24f || wantedLevel > 0.2f) pedestrian.panicTimer = Math.max(
+                pedestrian.panicTimer, distance < 12f ? 8f : 2.8f);
+            pedestrian.panicTimer = Math.max(0f, pedestrian.panicTimer - delta);
+            if (pedestrian.panicTimer > 0f) {
+                temporary.set(pedestrian.position).sub(actorPosition);
+                if (temporary.len2() < 0.1f) temporary.set(1f, 0f, 0f);
+                temporary.nor();
+                pedestrian.target.set(pedestrian.position).mulAdd(temporary, 80f);
+            } else if (pedestrian.position.dst2(pedestrian.target) < 4f
+                || random.nextFloat() < delta * 0.018f) {
+                pedestrian.target.set(CITY_X + random.nextFloat() * 1480f - 740f,
+                    0f, CITY_Z + random.nextFloat() * 1480f - 740f);
+            }
+
+            temporary.set(pedestrian.target).sub(pedestrian.position);
+            temporary.y = 0f;
+            float distanceToTarget = temporary.len();
+            if (distanceToTarget > 0.5f) {
+                temporary.scl(1f / distanceToTarget);
+                float speed = pedestrian.panicTimer > 0f ? 5.0f : 1.25f;
+                temporary.scl(speed * delta);
+                pedestrian.position.add(temporary);
+                pedestrian.yaw = MathUtils.atan2(temporary.x, -temporary.z) * MathUtils.radiansToDegrees;
+            }
+            pedestrian.position.y = TerrainWorld.surfaceHeightAt(
+                pedestrian.position.x, pedestrian.position.z) + 0.08f;
+            pedestrian.walkPhase += delta * (pedestrian.panicTimer > 0f ? 15f : 5f);
+        }
+    }
+
+    private void updatePolice(float delta) {
+        if (wantedLevel < 0.75f) return;
+        int required = MathUtils.clamp((int)Math.ceil(wantedLevel), 1, 5);
+        int activePolice = 0;
+        for (Car car : cars) if (car.police && car.health > 0f) activePolice++;
+        while (activePolice < required) {
+            float angle = random.nextFloat() * MathUtils.PI2;
+            float spawnX = CITY_X + MathUtils.cos(angle) * 1050f;
+            float spawnZ = CITY_Z + MathUtils.sin(angle) * 1050f;
+            Car patrol = new Car(3, spawnX, spawnZ, 0f, false);
+            patrol.police = true;
+            patrol.traffic = false;
+            patrol.speed = 0f;
+            cars.add(patrol);
+            activePolice++;
+        }
+
+        actorPosition.set(occupiedCar == null ? footPosition : occupiedCar.position);
+        for (Car car : cars) {
+            if (!car.police || car.health <= 0f) continue;
+            temporary.set(actorPosition).sub(car.position);
+            temporary.y = 0f;
+            float distance = temporary.len();
+            if (distance > 6f) {
+                temporary.nor();
+                float targetYaw = MathUtils.atan2(temporary.x, -temporary.z) * MathUtils.radiansToDegrees;
+                car.yaw = lerpAngle(car.yaw, targetYaw, Math.min(1f, delta * 1.8f));
+                float chaseSpeed = MathUtils.clamp(distance * 0.72f, 12f, 34f);
+                forward.set(MathUtils.sin(car.yaw * MathUtils.degreesToRadians), 0f,
+                    -MathUtils.cos(car.yaw * MathUtils.degreesToRadians));
+                car.position.mulAdd(forward, chaseSpeed * delta);
+                car.speed = chaseSpeed;
+                car.wheelRotation += chaseSpeed * delta * 52f;
+            } else {
+                car.speed = 0f;
+                if (occupiedCar == null) {
+                    footHealth = Math.max(0f, footHealth - 5.5f * delta);
+                    footPosition.mulAdd(temporary.nor(), -1.8f * delta);
+                } else {
+                    occupiedCar.health -= 4.5f * delta;
+                }
+            }
+            car.position.y = TerrainWorld.surfaceHeightAt(car.position.x, car.position.z) + 0.08f;
+        }
+    }
+
+    private void updateWanted(float delta) {
+        if (wantedLevel <= 0f) return;
+        boolean policeNearby = false;
+        for (Car car : cars) {
+            if (car.police && car.position.dst2(actorPosition) < 560f * 560f) {
+                policeNearby = true;
+                break;
+            }
+        }
+        if (policeNearby) wantedDecay = 14f;
+        else if (wantedDecay <= 0f) wantedLevel = Math.max(0f, wantedLevel - 0.025f * delta);
+    }
+
+    private void raiseWanted(float amount) {
+        wantedLevel = Math.min(5f, wantedLevel + amount);
+        wantedDecay = 24f;
+    }
+
+    private void respawnAtHospital() {
+        footHealth = 100f;
+        cash = Math.max(0, cash - 100);
+        wantedLevel = 0f;
+        occupiedCar = null;
+        footPosition.set(CITY_X + 170f, TerrainWorld.cityGroundLevel(), CITY_Z + 150f);
+        showMessage("HOSPITAL RELEASE  /  $100 MEDICAL FEE");
+    }
+
+    private Car nearestVehicle(Vector3 point, float range) {
+        Car nearest = null;
+        float best = range * range;
+        for (Car car : cars) {
+            if (car.police || car.health <= 0f) continue;
+            float distance = point.dst2(car.position);
+            if (distance < best) {
+                best = distance;
+                nearest = car;
+            }
+        }
+        return nearest;
+    }
+
+    private Pedestrian nearestPedestrian(Vector3 point, float range) {
+        Pedestrian nearest = null;
+        float best = range * range;
+        for (Pedestrian pedestrian : pedestrians) {
+            if (pedestrian.knockdownTimer > 0f) continue;
+            float distance = point.dst2(pedestrian.position);
+            if (distance < best) {
+                best = distance;
+                nearest = pedestrian;
+            }
+        }
+        return nearest;
+    }
+
+    private boolean blockedByBuilding(float x, float z, float radius) {
+        for (Building building : buildings) {
+            if (Math.abs(x - building.x) < building.halfWidth + radius
+                && Math.abs(z - building.z) < building.halfDepth + radius) return true;
+        }
+        return false;
+    }
+
+    private boolean blockedByVehicle(Vector3 point, Car ignored, float radius) {
+        for (Car car : cars) {
+            if (car == ignored || car.health <= 0f) continue;
+            if (point.dst2(car.position) < radius * radius) return true;
+        }
+        return false;
+    }
+
+    private void populateTraffic() {
+        for (int i = 0; i < 22; i++) {
+            boolean vertical = random.nextBoolean();
+            int street = random.nextInt(9) - 4;
+            float direction = random.nextBoolean() ? -1f : 1f;
+            float x, z, dx, dz;
+            if (vertical) {
+                x = CITY_X + street * STREET_SPACING + direction * 4.7f;
+                z = CITY_Z + random.nextFloat() * 1640f - 820f;
+                dx = 0f;
+                dz = direction;
+            } else {
+                z = CITY_Z + street * STREET_SPACING + direction * 4.7f;
+                x = CITY_X + random.nextFloat() * 1640f - 820f;
+                dx = direction;
+                dz = 0f;
+            }
+            Car car = new Car(random.nextInt(4), x, z, MathUtils.atan2(dx, -dz)
+                * MathUtils.radiansToDegrees, true);
+            car.direction.set(dx, 0f, dz);
+            car.speed = 8.5f + random.nextFloat() * 8.0f;
+            cars.add(car);
+        }
+    }
+
+    private void populatePedestrians() {
+        for (int i = 0; i < 42; i++) {
+            boolean vertical = random.nextBoolean();
+            int street = random.nextInt(9) - 4;
+            float side = random.nextBoolean() ? -1f : 1f;
+            float x, z;
+            if (vertical) {
+                x = CITY_X + street * STREET_SPACING + side * 12.7f;
+                z = CITY_Z + random.nextFloat() * 1520f - 760f;
+            } else {
+                z = CITY_Z + street * STREET_SPACING + side * 12.7f;
+                x = CITY_X + random.nextFloat() * 1520f - 760f;
+            }
+            pedestrians.add(new Pedestrian(random.nextInt(pedestrianModels.length), x, z));
+        }
+    }
+
+    private void buildCitySurface() {
+        ModelBuilder builder = new ModelBuilder();
+        long attributes = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal;
+        builder.begin();
+        MeshPartBuilder asphalt = builder.part("asphalt", GL20.GL_TRIANGLES, attributes,
+            diffuse(new Color(0.105f, 0.115f, 0.13f, 1f)));
+        MeshPartBuilder sidewalk = builder.part("concrete-sidewalk", GL20.GL_TRIANGLES, attributes,
+            diffuse(new Color(0.50f, 0.48f, 0.43f, 1f)));
+        MeshPartBuilder lanePaint = builder.part("road-markings", GL20.GL_TRIANGLES, attributes,
+            diffuse(new Color(0.91f, 0.78f, 0.43f, 1f)));
+        MeshPartBuilder crosswalk = builder.part("crosswalks", GL20.GL_TRIANGLES, attributes,
+            diffuse(new Color(0.80f, 0.81f, 0.78f, 1f)));
+        MeshPartBuilder greenery = builder.part("park-grass", GL20.GL_TRIANGLES, attributes,
+            diffuse(new Color(0.12f, 0.28f, 0.19f, 1f)));
+        MeshPartBuilder trunk = builder.part("park-tree-trunks", GL20.GL_TRIANGLES, attributes,
+            diffuse(new Color(0.25f, 0.16f, 0.09f, 1f)));
+        MeshPartBuilder foliage = builder.part("park-tree-crowns", GL20.GL_TRIANGLES, attributes,
+            diffuse(new Color(0.10f, 0.29f, 0.18f, 1f)));
+        MeshPartBuilder streetMetal = builder.part("street-furniture", GL20.GL_TRIANGLES, attributes,
+            diffuse(new Color(0.13f, 0.16f, 0.18f, 1f)));
+        MeshPartBuilder lampGlass = builder.part("street-lamp-glass", GL20.GL_TRIANGLES, attributes,
+            new Material(ColorAttribute.createDiffuse(new Color(0.96f, 0.68f, 0.37f, 1f)),
+                ColorAttribute.createEmissive(new Color(0.55f, 0.25f, 0.07f, 1f))));
+
+        float ground = TerrainWorld.cityGroundLevel();
+        for (int i = -4; i <= 4; i++) {
+            float offset = i * STREET_SPACING;
+            addBox(asphalt, CITY_X + offset, ground + 0.18f, CITY_Z, 20f, 0.32f, 1900f);
+            addBox(asphalt, CITY_X, ground + 0.18f, CITY_Z + offset, 1900f, 0.32f, 20f);
+            for (int d = -880; d <= 880; d += 44) {
+                addBox(lanePaint, CITY_X + offset, ground + 0.37f, CITY_Z + d, 0.42f, 0.035f, 15f);
+                addBox(lanePaint, CITY_X + d, ground + 0.37f, CITY_Z + offset, 15f, 0.035f, 0.42f);
+            }
+            addBox(sidewalk, CITY_X + offset - 14f, ground + 0.42f, CITY_Z, 5.5f, 0.55f, 1900f);
+            addBox(sidewalk, CITY_X + offset + 14f, ground + 0.42f, CITY_Z, 5.5f, 0.55f, 1900f);
+            addBox(sidewalk, CITY_X, ground + 0.42f, CITY_Z + offset - 14f, 1900f, 0.55f, 5.5f);
+            addBox(sidewalk, CITY_X, ground + 0.42f, CITY_Z + offset + 14f, 1900f, 0.55f, 5.5f);
+        }
+
+        for (int ix = -4; ix <= 4; ix += 2) {
+            for (int iz = -4; iz <= 4; iz += 2) {
+                float x = CITY_X + ix * STREET_SPACING;
+                float z = CITY_Z + iz * STREET_SPACING;
+                for (int stripe = -4; stripe <= 4; stripe++) {
+                    addBox(crosswalk, x + stripe * 1.8f, ground + 0.38f, z - 15f, 0.95f, 0.04f, 7f);
+                    addBox(crosswalk, x + stripe * 1.8f, ground + 0.38f, z + 15f, 0.95f, 0.04f, 7f);
+                    addBox(crosswalk, x - 15f, ground + 0.38f, z + stripe * 1.8f, 7f, 0.04f, 0.95f);
+                    addBox(crosswalk, x + 15f, ground + 0.38f, z + stripe * 1.8f, 7f, 0.04f, 0.95f);
+                }
+            }
+        }
+
+        // A four-block civic park breaks up the dense street canyon.
+        float parkX = CITY_X + 105f;
+        float parkZ = CITY_Z + 105f;
+        addBox(greenery, parkX, ground + 0.48f, parkZ, 175f, 0.42f, 175f);
+        for (int i = 0; i < 25; i++) {
+            float x = parkX + (random.nextFloat() - 0.5f) * 148f;
+            float z = parkZ + (random.nextFloat() - 0.5f) * 148f;
+            transform.idt().setToTranslation(x, ground + 0.9f, z);
+            trunk.setVertexTransform(transform);
+            trunk.cylinder(0.75f, 6.5f, 0.75f, 7);
+            transform.idt().setToTranslation(x, ground + 5.3f, z);
+            foliage.setVertexTransform(transform);
+            foliage.cone(8f, 10f, 8f, 7);
+        }
+
+        // Repeated street lamps and utility poles give the avenues a human scale.
+        for (int street = -4; street <= 4; street++) {
+            for (int along = -3; along <= 3; along++) {
+                float x = CITY_X + street * STREET_SPACING + 19f;
+                float z = CITY_Z + along * 245f;
+                transform.idt().setToTranslation(x, ground + 4.9f, z);
+                streetMetal.setVertexTransform(transform);
+                streetMetal.cylinder(0.22f, 9.4f, 0.22f, 7);
+                addBox(streetMetal, x + 1.2f, ground + 9.4f, z, 2.6f, 0.20f, 0.22f);
+                addBox(lampGlass, x + 2.2f, ground + 9.25f, z, 1.2f, 0.38f, 0.62f);
+            }
+        }
+
+        citySurfaceModel = builder.end();
+        ownedModels.add(citySurfaceModel);
+        citySurfaceInstance = new ModelInstance(citySurfaceModel);
+    }
+
+    private void buildBuildingModels() {
+        buildingModels = new Model[8];
+        Color[] facades = {
+            new Color(0.47f,0.46f,0.43f,1f), new Color(0.30f,0.35f,0.38f,1f),
+            new Color(0.61f,0.53f,0.40f,1f), new Color(0.34f,0.39f,0.34f,1f),
+            new Color(0.57f,0.57f,0.54f,1f), new Color(0.38f,0.31f,0.28f,1f),
+            new Color(0.28f,0.34f,0.43f,1f), new Color(0.68f,0.63f,0.52f,1f)
+        };
+        for (int style = 0; style < buildingModels.length; style++) {
+            ModelBuilder builder = new ModelBuilder();
+            long attributes = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal;
+            builder.begin();
+            MeshPartBuilder wall = builder.part("facade", GL20.GL_TRIANGLES, attributes,
+                new Material(ColorAttribute.createDiffuse(facades[style]),
+                    ColorAttribute.createSpecular(new Color(0.18f,0.19f,0.20f,1f))));
+            MeshPartBuilder glass = builder.part("window-glass", GL20.GL_TRIANGLES, attributes,
+                diffuse(new Color(0.055f, 0.13f, 0.18f, 1f)));
+            MeshPartBuilder trim = builder.part("facade-trim", GL20.GL_TRIANGLES, attributes,
+                diffuse(new Color(0.70f, 0.69f, 0.61f, 1f)));
+            MeshPartBuilder roof = builder.part("roof-equipment", GL20.GL_TRIANGLES, attributes,
+                diffuse(new Color(0.22f, 0.24f, 0.25f, 1f)));
+
+            addBox(wall, 0f, 0.5f, 0f, 1f, 1f, 1f);
+            for (int row = 0; row < 7; row++) {
+                float y = 0.13f + row * 0.112f;
+                for (int col = 0; col < 7; col++) {
+                    float x = -0.40f + col * 0.133f;
+                    addBox(glass, x, y, -0.506f, 0.061f, 0.066f, 0.012f);
+                    addBox(glass, x, y,  0.506f, 0.061f, 0.066f, 0.012f);
+                }
+                for (int col = 0; col < 5; col++) {
+                    float z = -0.36f + col * 0.18f;
+                    addBox(glass, -0.506f, y, z, 0.012f, 0.066f, 0.075f);
+                    addBox(glass,  0.506f, y, z, 0.012f, 0.066f, 0.075f);
+                }
+            }
+            addBox(trim, 0f, 0.035f, 0f, 1.03f, 0.055f, 1.03f);
+            addBox(trim, 0f, 0.985f, 0f, 1.05f, 0.035f, 1.05f);
+            addBox(roof, -0.23f, 1.035f, 0.15f, 0.20f, 0.07f, 0.24f);
+            addBox(roof, 0.22f, 1.025f, -0.18f, 0.26f, 0.09f, 0.22f);
+            if (style == 2 || style == 7) {
+                for (int col = 0; col < 5; col++) {
+                    float x = -0.40f + col * 0.20f;
+                    addBox(trim, x, 0.055f, -0.516f, 0.10f, 0.15f, 0.025f);
+                }
+            }
+            if (style == 6) {
+                addBox(roof, 0f, 1.12f, 0f, 0.72f, 0.10f, 0.16f);
+            }
+            buildingModels[style] = builder.end();
+            ownedModels.add(buildingModels[style]);
+        }
+    }
+
+    private void placeBuildings() {
+        for (int ix = -4; ix <= 3; ix++) {
+            for (int iz = -4; iz <= 3; iz++) {
+                if (ix == 0 && iz == 0) continue;
+                float x = CITY_X + (ix + 0.5f) * STREET_SPACING;
+                float z = CITY_Z + (iz + 0.5f) * STREET_SPACING;
+                float distance = Vector3.dst(x, 0f, z, CITY_X, 0f, CITY_Z);
+                float downtown = 1f - MathUtils.clamp(distance / 920f, 0f, 1f);
+                int style = random.nextInt(buildingModels.length);
+                if (downtown > 0.58f) style = 1 + random.nextInt(3);
+                if (Math.abs(ix) == 3 || Math.abs(iz) == 3) style = random.nextInt(4);
+                float width = 126f + random.nextFloat() * 38f;
+                float depth = 126f + random.nextFloat() * 38f;
+                float height = 25f + random.nextFloat() * 38f + downtown * (45f + random.nextFloat() * 62f);
+                if (style == 6) height += 30f;
+                ModelInstance instance = new ModelInstance(buildingModels[style]);
+                float baseY = TerrainWorld.surfaceHeightAt(x, z) + 0.55f;
+                float rotation = random.nextBoolean() ? 0f : 90f;
+                instance.transform.idt().translate(x, baseY, z).rotate(Vector3.Y, rotation)
+                    .scale(width, height, depth);
+                buildings.add(new Building(instance, x, z, width * 0.5f, depth * 0.5f));
+            }
+        }
+    }
+
+    private void buildVehicleModels() {
+        vehicleModels = new Model[4];
+        Color[] paints = {
+            new Color(0.72f, 0.17f, 0.12f, 1f), new Color(0.13f, 0.28f, 0.42f, 1f),
+            new Color(0.66f, 0.65f, 0.58f, 1f), new Color(0.18f, 0.22f, 0.20f, 1f)
+        };
+        for (int type = 0; type < vehicleModels.length; type++) {
+            ModelBuilder builder = new ModelBuilder();
+            long attributes = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal;
+            builder.begin();
+            MeshPartBuilder body = builder.part("painted-body", GL20.GL_TRIANGLES, attributes,
+                new Material(ColorAttribute.createDiffuse(paints[type]),
+                    ColorAttribute.createSpecular(new Color(0.72f,0.74f,0.76f,1f))));
+            MeshPartBuilder glass = builder.part("tinted-glass", GL20.GL_TRIANGLES, attributes,
+                new Material(ColorAttribute.createDiffuse(new Color(0.07f,0.14f,0.18f,1f)),
+                    ColorAttribute.createSpecular(new Color(0.78f,0.88f,0.94f,1f))));
+            MeshPartBuilder trim = builder.part("vehicle-trim", GL20.GL_TRIANGLES, attributes,
+                diffuse(new Color(0.12f,0.14f,0.15f,1f)));
+            MeshPartBuilder chrome = builder.part("chrome-and-grille", GL20.GL_TRIANGLES, attributes,
+                diffuse(new Color(0.57f,0.60f,0.60f,1f)));
+            MeshPartBuilder headlamp = builder.part("headlamps", GL20.GL_TRIANGLES, attributes,
+                new Material(ColorAttribute.createDiffuse(new Color(0.98f,0.91f,0.66f,1f)),
+                    ColorAttribute.createEmissive(new Color(0.62f,0.48f,0.23f,1f))));
+            MeshPartBuilder taillamp = builder.part("tail-lamps", GL20.GL_TRIANGLES, attributes,
+                new Material(ColorAttribute.createDiffuse(new Color(0.65f,0.035f,0.025f,1f)),
+                    ColorAttribute.createEmissive(new Color(0.36f,0.008f,0.004f,1f))));
+            float width = type == 2 ? 2.45f : 2.12f;
+            float length = type == 2 ? 5.2f : (type == 1 ? 4.5f : 4.7f);
+            addBox(body, 0f, 0.92f, 0f, width, 0.78f, length);
+            addBox(body, 0f, 1.48f, 0.36f, width * 0.82f, 0.72f, type == 1 ? 1.45f : 2.0f);
+            addBox(body, 0f, 1.34f, -length * 0.39f, width * 0.94f, 0.28f, 0.78f);
+            addBox(body, 0f, 1.30f, length * 0.40f, width * 0.94f, 0.32f, 0.55f);
+            addBox(glass, 0f, 1.53f, -0.66f, width * 0.73f, 0.48f, 0.045f);
+            addBox(glass, 0f, 1.53f, 1.35f, width * 0.72f, 0.45f, 0.045f);
+            addBox(glass, -width * 0.415f, 1.53f, 0.36f, 0.035f, 0.42f, 1.45f);
+            addBox(glass,  width * 0.415f, 1.53f, 0.36f, 0.035f, 0.42f, 1.45f);
+            addBox(trim, 0f, 0.47f, -length * 0.47f, width * 0.98f, 0.20f, 0.15f);
+            addBox(trim, 0f, 0.47f, length * 0.47f, width * 0.98f, 0.20f, 0.15f);
+            addBox(chrome, 0f, 0.78f, -length * 0.505f, width * 0.42f, 0.26f, 0.035f);
+            addBox(headlamp, -0.70f, 1.03f, -length * 0.505f, 0.34f, 0.22f, 0.04f);
+            addBox(headlamp,  0.70f, 1.03f, -length * 0.505f, 0.34f, 0.22f, 0.04f);
+            addBox(taillamp, -0.72f, 1.00f, length * 0.505f, 0.30f, 0.22f, 0.04f);
+            addBox(taillamp,  0.72f, 1.00f, length * 0.505f, 0.30f, 0.22f, 0.04f);
+            if (type == 3) {
+                MeshPartBuilder policeBar = builder.part("police-lightbar", GL20.GL_TRIANGLES, attributes,
+                    diffuse(new Color(0.08f,0.10f,0.12f,1f)));
+                MeshPartBuilder red = builder.part("red-emergency-lamp", GL20.GL_TRIANGLES, attributes,
+                    new Material(ColorAttribute.createDiffuse(Color.RED),
+                        ColorAttribute.createEmissive(new Color(0.8f,0.01f,0.01f,1f))));
+                MeshPartBuilder blue = builder.part("blue-emergency-lamp", GL20.GL_TRIANGLES, attributes,
+                    new Material(ColorAttribute.createDiffuse(Color.BLUE),
+                        ColorAttribute.createEmissive(new Color(0.01f,0.12f,0.85f,1f))));
+                addBox(policeBar, 0f, 1.90f, 0.25f, 1.05f, 0.13f, 0.30f);
+                addBox(red, -0.32f, 1.99f, 0.25f, 0.40f, 0.18f, 0.26f);
+                addBox(blue,  0.32f, 1.99f, 0.25f, 0.40f, 0.18f, 0.26f);
+            }
+            vehicleModels[type] = builder.end();
+            ownedModels.add(vehicleModels[type]);
+        }
+        ModelBuilder wheelBuilder = new ModelBuilder();
+        wheelBuilder.begin();
+        MeshPartBuilder tyre = wheelBuilder.part("rubber-tyre", GL20.GL_TRIANGLES, attributes,
+            diffuse(new Color(0.025f,0.03f,0.035f,1f)));
+        tyre.cylinder(0.72f, 0.34f, 0.72f, 14);
+        MeshPartBuilder hub = wheelBuilder.part("alloy-hub", GL20.GL_TRIANGLES, attributes,
+            diffuse(new Color(0.48f,0.51f,0.52f,1f)));
+        transform.idt().setToTranslation(0f, 0f, 0.19f).rotate(Vector3.Z, 90f);
+        hub.setVertexTransform(transform);
+        hub.cylinder(0.36f, 0.36f, 0.36f, 12);
+        wheelModel = wheelBuilder.end();
+        ownedModels.add(wheelModel);
+    }
+
+    private void buildPedestrianModels() {
+        pedestrianModels = new Model[8];
+        Color[] clothes = {
+            new Color(0.16f,0.28f,0.42f,1f), new Color(0.56f,0.22f,0.12f,1f),
+            new Color(0.28f,0.38f,0.24f,1f), new Color(0.44f,0.36f,0.27f,1f),
+            new Color(0.32f,0.28f,0.40f,1f), new Color(0.58f,0.52f,0.40f,1f),
+            new Color(0.10f,0.15f,0.20f,1f), new Color(0.10f,0.20f,0.36f,1f)
+        };
+        for (int i = 0; i < pedestrianModels.length; i++) {
+            ModelBuilder builder = new ModelBuilder();
+            long attributes = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal;
+            builder.begin();
+            MeshPartBuilder outfit = builder.part("clothing", GL20.GL_TRIANGLES, attributes, diffuse(clothes[i]));
+            MeshPartBuilder skin = builder.part("skin", GL20.GL_TRIANGLES, attributes,
+                diffuse(new Color(0.62f,0.43f,0.32f,1f)));
+            MeshPartBuilder trousers = builder.part("trousers", GL20.GL_TRIANGLES, attributes,
+                diffuse(i % 2 == 0 ? new Color(0.10f,0.12f,0.15f,1f) : new Color(0.24f,0.22f,0.18f,1f)));
+            MeshPartBuilder hair = builder.part("hair", GL20.GL_TRIANGLES, attributes,
+                diffuse(new Color(0.09f,0.075f,0.06f,1f)));
+            addBox(outfit, 0f, 1.38f, 0f, 0.72f, 0.92f, 0.36f);
+            addBox(skin, 0f, 2.08f, 0f, 0.47f, 0.48f, 0.43f);
+            addBox(hair, 0f, 2.31f, 0f, 0.48f, 0.16f, 0.44f);
+            addBox(trousers, -0.19f, 0.58f, 0f, 0.25f, 0.86f, 0.30f);
+            addBox(trousers,  0.19f, 0.58f, 0f, 0.25f, 0.86f, 0.30f);
+            addBox(outfit, -0.50f, 1.40f, 0f, 0.22f, 0.78f, 0.25f);
+            addBox(outfit,  0.50f, 1.40f, 0f, 0.22f, 0.78f, 0.25f);
+            pedestrianModels[i] = builder.end();
+            ownedModels.add(pedestrianModels[i]);
+        }
+    }
+
+    private void renderCar(ModelBatch batch, Car car) {
+        if (car.health <= 0f) return;
+        car.body.transform.idt().translate(car.position).rotate(Vector3.Y, car.yaw);
+        batch.render(car.body, currentEnvironment);
+        float[] wheelX = {-1.04f, 1.04f, -1.04f, 1.04f};
+        float[] wheelZ = {-1.48f, -1.48f, 1.48f, 1.48f};
+        for (int i = 0; i < car.wheels.length; i++) {
+            car.wheels[i].transform.idt().translate(car.position).rotate(Vector3.Y, car.yaw)
+                .translate(wheelX[i], 0.47f, wheelZ[i]).rotate(Vector3.Z, 90f)
+                .rotate(Vector3.X, car.wheelRotation);
+            batch.render(car.wheels[i], currentEnvironment);
+        }
+    }
+
+    private Environment currentEnvironment;
+
+    public void render(ModelBatch batch, Environment environment, float focusX, float focusZ) {
+        float distanceToCity = Vector3.dst(focusX, 0f, focusZ, CITY_X, 0f, CITY_Z);
+        if (distanceToCity > 6200f) return;
+        currentEnvironment = environment;
+        batch.render(citySurfaceInstance, environment);
+        for (Building building : buildings) {
+            if (Vector3.dst2(focusX, 0f, focusZ, building.x, 0f, building.z) < 4600f * 4600f) {
+                batch.render(building.instance, environment);
+            }
+        }
+        for (Car car : cars) {
+            if (Vector3.dst2(focusX, 0f, focusZ, car.position.x, 0f, car.position.z) < 1900f * 1900f) {
+                renderCar(batch, car);
+            }
+        }
+        for (Pedestrian pedestrian : pedestrians) {
+            if (pedestrian.position.dst2(new Vector3(focusX, pedestrian.position.y, focusZ))
+                > 1500f * 1500f) continue;
+            pedestrian.render(batch, environment);
+        }
+    }
+
+    public void updateCamera(PerspectiveCamera camera, float delta) {
+        actorPosition.set(occupiedCar == null ? footPosition : occupiedCar.position);
+        float yaw = occupiedCar == null ? footYaw : occupiedCar.yaw;
+        float radians = yaw * MathUtils.degreesToRadians;
+        forward.set(MathUtils.sin(radians), 0f, -MathUtils.cos(radians));
+        float distance = occupiedCar == null ? 8.2f : 13.5f;
+        float height = occupiedCar == null ? 4.0f : 5.3f;
+        desiredCameraPosition.set(actorPosition).mulAdd(forward, -distance).add(0f, height, 0f);
+        if (cameraSmoothing >= 1f) {
+            camera.position.set(desiredCameraPosition);
+            cameraSmoothing = 0f;
+        } else {
+            camera.position.lerp(desiredCameraPosition, 1f - (float)Math.exp(-4.8f * delta));
+        }
+        cameraTarget.set(actorPosition).mulAdd(forward, occupiedCar == null ? 2.4f : 4.5f)
+            .add(0f, occupiedCar == null ? 1.55f : 1.3f, 0f);
+        camera.direction.set(cameraTarget).sub(camera.position).nor();
+        camera.up.set(Vector3.Y);
+        camera.fieldOfView = occupiedCar == null ? 74f : 78f;
+        camera.near = 0.1f;
+        camera.far = 7200f;
+        camera.update();
+    }
+
+    public void drawMinimap(ShapeRenderer renderer, float width, float height) {
+        float x = width - 112f;
+        float y = height - 123f;
+        float radius = 88f;
+        renderer.begin(ShapeRenderer.ShapeType.Filled);
+        renderer.setColor(new Color(0.018f, 0.035f, 0.045f, 0.88f));
+        renderer.circle(x, y, radius, 48);
+        float scale = radius / MAP_RADIUS_METRES;
+        for (int i = -4; i <= 4; i++) {
+            float rx = x + (CITY_X + i * STREET_SPACING - actorPosition.x) * scale;
+            float rz = y - (CITY_Z + i * STREET_SPACING - actorPosition.z) * scale;
+            renderer.setColor(new Color(0.36f, 0.40f, 0.42f, 0.65f));
+            if (Math.abs(rx - x) < radius) renderer.rectLine(rx, y - radius, rx, y + radius, 2f);
+            if (Math.abs(rz - y) < radius) renderer.rectLine(x - radius, rz, x + radius, rz, 2f);
+        }
+        for (Car car : cars) {
+            if (car.health <= 0f) continue;
+            float px = x + (car.position.x - actorPosition.x) * scale;
+            float py = y - (car.position.z - actorPosition.z) * scale;
+            if (Math.abs(px - x) > radius || Math.abs(py - y) > radius) continue;
+            renderer.setColor(car.police ? Color.RED : new Color(0.35f,0.78f,0.93f,1f));
+            renderer.circle(px, py, car.police ? 3.2f : 2.2f, 8);
+        }
+        for (Pedestrian pedestrian : pedestrians) {
+            if (pedestrian.knockdownTimer > 0f) continue;
+            float px = x + (pedestrian.position.x - actorPosition.x) * scale;
+            float py = y - (pedestrian.position.z - actorPosition.z) * scale;
+            if (Math.abs(px - x) > radius || Math.abs(py - y) > radius) continue;
+            renderer.setColor(new Color(0.96f,0.78f,0.38f,0.9f));
+            renderer.circle(px, py, 1.8f, 6);
+        }
+        renderer.setColor(new Color(0.34f, 0.96f, 0.88f, 1f));
+        renderer.circle(x, y, 4.5f, 12);
+        renderer.end();
+
+        renderer.begin(ShapeRenderer.ShapeType.Line);
+        renderer.setColor(new Color(0.42f,0.83f,0.89f,0.9f));
+        renderer.circle(x, y, radius, 48);
+        renderer.setColor(new Color(0.55f,0.65f,0.67f,0.65f));
+        renderer.line(x - radius, y, x + radius, y);
+        renderer.line(x, y - radius, x, y + radius);
+        renderer.end();
+    }
+
+    private void showMessage(String text) {
+        message = text;
+        messageTimer = 3.2f;
+    }
+
+    private float axis(int positive, int negative) {
+        return (Gdx.input.isKeyPressed(positive) ? 1f : 0f)
+            - (Gdx.input.isKeyPressed(negative) ? 1f : 0f);
+    }
+
+    private static float lerpAngle(float from, float to, float alpha) {
+        return from + MathUtils.wrap(to - from, -180f, 180f) * alpha;
+    }
+
+    private Material diffuse(Color color) {
+        return new Material(ColorAttribute.createDiffuse(color));
+    }
+
+    private void addBox(MeshPartBuilder mesh, float x, float y, float z,
+                        float width, float height, float depth) {
+        transform.idt().setToTranslation(x, y, z);
+        mesh.setVertexTransform(transform);
+        mesh.box(width, height, depth);
+    }
+
+    private final class Building {
+        final ModelInstance instance;
+        final float x, z, halfWidth, halfDepth;
+        Building(ModelInstance instance, float x, float z, float halfWidth, float halfDepth) {
+            this.instance = instance;
+            this.x = x;
+            this.z = z;
+            this.halfWidth = halfWidth;
+            this.halfDepth = halfDepth;
+        }
+    }
+
+    private final class Car {
+        final Vector3 position = new Vector3();
+        final Vector3 direction = new Vector3(0f, 0f, -1f);
+        final ModelInstance body;
+        final ModelInstance[] wheels = new ModelInstance[4];
+        final String displayName;
+        float yaw;
+        float speed;
+        float health = 100f;
+        float wheelRotation;
+        boolean traffic;
+        boolean police;
+        boolean playerOwned;
+
+        Car(int type, float x, float z, float yaw, boolean traffic) {
+            position.set(x, TerrainWorld.surfaceHeightAt(x, z) + 0.08f, z);
+            this.yaw = yaw;
+            this.traffic = traffic;
+            body = new ModelInstance(vehicleModels[type]);
+            for (int i = 0; i < wheels.length; i++) wheels[i] = new ModelInstance(wheelModel);
+            displayName = new String[] {"CIVIC SEDAN", "SPORT COUPE", "UTILITY WAGON", "PATROL SEDAN"}[type];
+        }
+    }
+
+    private final class Pedestrian {
+        final Vector3 position = new Vector3();
+        final Vector3 spawnPosition = new Vector3();
+        final Vector3 target = new Vector3();
+        final ModelInstance visual;
+        float yaw;
+        float walkPhase;
+        float health = 100f;
+        float panicTimer;
+        float knockdownTimer;
+
+        Pedestrian(int style, float x, float z) {
+            position.set(x, TerrainWorld.surfaceHeightAt(x, z) + 0.08f, z);
+            spawnPosition.set(position);
+            target.set(position);
+            visual = new ModelInstance(pedestrianModels[style]);
+        }
+
+        void render(ModelBatch batch, Environment environment) {
+            visual.transform.idt().translate(position).rotate(Vector3.Y, yaw)
+                .rotate(Vector3.Z, knockdownTimer > 0f ? 86f : MathUtils.sin(walkPhase) * 2.5f)
+                .scale(1f, 1f, 1f);
+            batch.render(visual, environment);
+        }
+    }
+
+    @Override
+    public void dispose() {
+        for (Model model : ownedModels) if (model != null) model.dispose();
+        ownedModels.clear();
+        buildings.clear();
+        cars.clear();
+        pedestrians.clear();
+    }
+}
