@@ -264,21 +264,52 @@ public final class OpenWorldSystem implements Disposable {
         footYaw -= turn * 142f * delta;
         float walk = axis(Input.Keys.W, Input.Keys.S);
         float strafe = axis(Input.Keys.E, Input.Keys.Q);
-        boolean sprinting = Gdx.input.isKeyPressed(Input.Keys.R)
+        boolean sprintHeld = Gdx.input.isKeyPressed(Input.Keys.R)
             || Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT)
             || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT);
-        float speed = sprinting ? 8.6f : 3.9f;
+        boolean crouching = Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT)
+            || Gdx.input.isKeyPressed(Input.Keys.CONTROL_RIGHT);
+        boolean sprinting = sprintHeld && !crouching && footStamina > 1f && (walk != 0f || strafe != 0f);
+        float maxSpeed = crouching ? 1.65f : (sprinting ? 8.4f : 3.9f);
+
         float radians = footYaw * MathUtils.degreesToRadians;
         forward.set(MathUtils.sin(radians), 0f, -MathUtils.cos(radians));
         right.set(MathUtils.cos(radians), 0f, MathUtils.sin(radians));
         movement.set(forward).scl(walk).mulAdd(right, strafe);
         if (movement.len2() > 1f) movement.nor();
-        temporary.set(footPosition).mulAdd(movement, speed * delta);
-        if (!blockedByBuilding(temporary.x, temporary.z, 0.75f)
-            && !blockedByVehicle(temporary, null, 2.0f)) {
-            footPosition.set(temporary);
+        movement.scl(maxSpeed);
+
+        float acceleration = movement.len2() > 0.01f ? 18.5f : 11.5f;
+        footVelocity.x = MathUtils.lerp(footVelocity.x, movement.x,
+            1f - (float)Math.exp(-acceleration * delta));
+        footVelocity.z = MathUtils.lerp(footVelocity.z, movement.z,
+            1f - (float)Math.exp(-acceleration * delta));
+
+        // Separate axis checks preserve wall-sliding instead of stopping the
+        // character dead when only one side of the capsule meets a corner.
+        temporary.set(footPosition).add(footVelocity.x * delta, 0f, 0f);
+        if (!blockedByBuilding(temporary.x, temporary.z, 0.78f)
+            && !blockedByVehicle(temporary, null, 1.85f)) footPosition.x = temporary.x;
+        temporary.set(footPosition).add(0f, 0f, footVelocity.z * delta);
+        if (!blockedByBuilding(temporary.x, temporary.z, 0.78f)
+            && !blockedByVehicle(temporary, null, 1.85f)) footPosition.z = temporary.z;
+
+        float groundY = TerrainWorld.surfaceHeightAt(footPosition.x, footPosition.z) + 0.08f;
+        if (Gdx.input.isKeyJustPressed(Input.Keys.SPACE) && Math.abs(footPosition.y - groundY) < 0.16f) {
+            footVerticalVelocity = 7.2f;
+            showMessage("JUMP");
         }
-        footPosition.y = TerrainWorld.surfaceHeightAt(footPosition.x, footPosition.z) + 0.08f;
+        footVerticalVelocity -= 18f * delta;
+        footPosition.y += footVerticalVelocity * delta;
+        if (footPosition.y <= groundY) {
+            footPosition.y = groundY;
+            footVerticalVelocity = 0f;
+        }
+
+        if (sprinting) footStamina = Math.max(0f, footStamina - 23f * delta);
+        else footStamina = Math.min(100f, footStamina + (crouching ? 18f : 11f) * delta);
+        float horizontalSpeed = (float)Math.sqrt(footVelocity.x * footVelocity.x + footVelocity.z * footVelocity.z);
+        footStepPhase += delta * horizontalSpeed * (sprinting ? 2.55f : 1.85f);
 
         if (Gdx.input.isKeyJustPressed(Input.Keys.X) && attackCooldown <= 0f) {
             attackCooldown = 0.58f;
@@ -293,65 +324,99 @@ public final class OpenWorldSystem implements Disposable {
                 showMessage("CIVILIAN ASSAULT  /  WANTED LEVEL INCREASED");
             }
         }
-        if (Gdx.input.isKeyJustPressed(Input.Keys.Z) && pistolCooldown <= 0f) {
-            firePistol();
-        }
+        if (Gdx.input.isKeyJustPressed(Input.Keys.Z) && pistolCooldown <= 0f) firePistol();
     }
 
     private void firePistol() {
-        pistolCooldown = 0.28f;
+        pistolCooldown = 0.24f;
         if (pistolAmmo <= 0) {
             showMessage("PISTOL EMPTY  /  PRESS G TO RELOAD");
             return;
         }
         pistolAmmo--;
         float yaw = footYaw * MathUtils.degreesToRadians;
-        forward.set(MathUtils.sin(yaw), 0f, -MathUtils.cos(yaw));
-        Vector3 origin = new Vector3(footPosition).add(0f, 1.55f, 0f);
-        Pedestrian hitPedestrian = null;
-        float nearestAlong = 76f;
-        for (Pedestrian pedestrian : pedestrians) {
-            if (pedestrian.knockdownTimer > 0f) continue;
-            temporary.set(pedestrian.position).add(0f, 1.15f, 0f).sub(origin);
-            float along = temporary.dot(forward);
-            if (along < 2f || along > nearestAlong) continue;
-            float lateral = temporary.mulAdd(forward, -along).len();
-            if (lateral < 1.45f) {
-                nearestAlong = along;
-                hitPedestrian = pedestrian;
-            }
-        }
-        if (hitPedestrian != null) {
-            hitPedestrian.health = 0f;
-            hitPedestrian.knockdownTimer = 14f;
-            hitPedestrian.panicTimer = 20f;
-            raiseWanted(1.15f);
-            showMessage("CIVILIAN SHOT  /  POLICE RESPONSE");
-            return;
-        }
+        forward.set(MathUtils.sin(yaw), 0f, -MathUtils.cos(yaw)).nor();
+        right.set(MathUtils.cos(yaw), 0f, MathUtils.sin(yaw)).nor();
+        Vector3 origin = new Vector3(footPosition).mulAdd(right, 0.48f)
+            .add(0f, 1.46f, 0f).mulAdd(forward, 0.16f);
+        Vector3 velocity = new Vector3(forward).scl(145f)
+            .add(MathUtils.random(-0.45f, 0.45f), MathUtils.random(-0.32f, 0.32f),
+                MathUtils.random(-0.45f, 0.45f));
+        footBullets.add(new FootBullet(origin, velocity));
+        while (footBullets.size() > 42) footBullets.remove(0);
+        muzzleFlashTimer = 0.075f;
+        showMessage("PISTOL  /  " + pistolAmmo + " ROUNDS LEFT");
+    }
 
-        Car hitCar = null;
-        nearestAlong = 76f;
-        for (Car car : cars) {
-            if (car.health <= 0f || car == occupiedCar) continue;
-            temporary.set(car.position).add(0f, 1.25f, 0f).sub(origin);
-            float along = temporary.dot(forward);
-            if (along < 2f || along > nearestAlong) continue;
-            float lateral = temporary.mulAdd(forward, -along).len();
-            if (lateral < 1.75f) {
-                nearestAlong = along;
-                hitCar = car;
+    private void updateFootBullets(float delta) {
+        Iterator<FootBullet> iterator = footBullets.iterator();
+        while (iterator.hasNext()) {
+            FootBullet bullet = iterator.next();
+            bullet.previous.set(bullet.position);
+            bullet.position.mulAdd(bullet.velocity, delta);
+            bullet.life -= delta;
+            if (bullet.life <= 0f) {
+                iterator.remove();
+                continue;
             }
+            boolean hit = false;
+            for (Pedestrian pedestrian : pedestrians) {
+                if (pedestrian.knockdownTimer > 0f) continue;
+                temporary.set(pedestrian.position).add(0f, 1.18f, 0f);
+                if (distanceSquaredToSegment(temporary, bullet.previous, bullet.position) < 1.35f * 1.35f) {
+                    pedestrian.health -= 70f;
+                    pedestrian.panicTimer = 18f;
+                    if (pedestrian.health <= 0f) {
+                        pedestrian.knockdownTimer = 14f;
+                        raiseWanted(1.15f);
+                        showMessage("CIVILIAN SHOT  /  POLICE RESPONSE");
+                    } else {
+                        raiseWanted(0.8f);
+                        showMessage("CIVILIAN HIT  /  POLICE ALERTED");
+                    }
+                    hit = true;
+                    break;
+                }
+            }
+            if (!hit) {
+                for (Car car : cars) {
+                    if (car.health <= 0f || car == occupiedCar) continue;
+                    temporary.set(car.position).add(0f, 1.05f, 0f);
+                    if (distanceSquaredToSegment(temporary, bullet.previous, bullet.position)
+                        < 1.85f * 1.85f) {
+                        car.health -= 28f;
+                        raiseWanted(0.55f);
+                        showMessage("VEHICLE HIT  /  POLICE ALERTED");
+                        hit = true;
+                        break;
+                    }
+                }
+            }
+            if (!hit) {
+                for (Animal animal : animals) {
+                    if (animal.knockdownTimer > 0f) continue;
+                    if (distanceSquaredToSegment(animal.position, bullet.previous, bullet.position)
+                        < 1.15f * 1.15f) {
+                        animal.panicTimer = 20f;
+                        animal.position.mulAdd(bullet.velocity, -0.025f);
+                        raiseWanted(0.18f);
+                        showMessage("WILDLIFE DISTURBED");
+                        hit = true;
+                        break;
+                    }
+                }
+            }
+            if (hit) iterator.remove();
         }
-        if (hitCar != null) {
-            hitCar.health -= 38f;
-            raiseWanted(0.85f);
-            showMessage(hitCar.health <= 0f
-                ? "VEHICLE DISABLED  /  POLICE ALERTED"
-                : "VEHICLE HIT  /  POLICE ALERTED");
-            return;
-        }
-        showMessage("PISTOL FIRED  /  " + pistolAmmo + " ROUNDS LEFT");
+    }
+
+    private float distanceSquaredToSegment(Vector3 point, Vector3 start, Vector3 end) {
+        bulletSegment.set(end).sub(start);
+        float length2 = bulletSegment.len2();
+        if (length2 < 0.0001f) return point.dst2(start);
+        float along = MathUtils.clamp(new Vector3(point).sub(start).dot(bulletSegment) / length2, 0f, 1f);
+        temporary2.set(start).mulAdd(bulletSegment, along);
+        return point.dst2(temporary2);
     }
 
     private void reloadPistol() {
