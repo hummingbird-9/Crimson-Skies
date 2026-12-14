@@ -1394,6 +1394,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             addEnemy(80f, startingAltitude + 115f, -3020f);
             addEnemy(-920f, startingAltitude + 135f, -3380f);
             addEnemy(940f, startingAltitude + 155f, -3700f);
+            addEnemy(-420f, startingAltitude + 210f, -4520f);
+            addEnemy(1180f, startingAltitude + 175f, -4960f);
+            addEnemy(-1320f, startingAltitude + 195f, -5480f);
             showWeaponMessage("OPERATION 01  /  JARBENDELLER MINING SITE");
         } else {
             addEnemy(-150f, startingAltitude + 22f, -620f);
@@ -1407,6 +1410,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             addEnemy(520f, startingAltitude + 185f, 920f);
             addEnemy(1350f, startingAltitude + 95f, -760f);
             addEnemy(-1320f, startingAltitude + 130f, -980f);
+            addEnemy(2050f, startingAltitude + 180f, -2520f);
+            addEnemy(-2050f, startingAltitude + 145f, -2460f);
+            addEnemy(1850f, startingAltitude + 165f, 1680f);
         }
         addCramBatteries();
     }
