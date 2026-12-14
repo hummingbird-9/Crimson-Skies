@@ -3005,6 +3005,23 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 radarY + MathUtils.sin(angle) * outer);
         }
 
+        // Downtown is always available as a navigation point, even in free flight.
+        radarContact.set(TerrainWorld.cityCenterX(), player.position.y, TerrainWorld.cityCenterZ())
+            .sub(player.position).rot(inverseAircraftRotation);
+        float cityDx = radarContact.x / radarRange * radarRadius;
+        float cityDy = -radarContact.z / radarRange * radarRadius;
+        float cityMarkerDistance = (float)Math.sqrt(cityDx * cityDx + cityDy * cityDy);
+        if (cityMarkerDistance > radarRadius - 10f) {
+            float edgeScale = (radarRadius - 10f) / Math.max(0.001f, cityMarkerDistance);
+            cityDx *= edgeScale;
+            cityDy *= edgeScale;
+        }
+        float cityMarkerX = radarX + cityDx;
+        float cityMarkerY = radarY + cityDy;
+        shapes.setColor(new Color(0.84f, 0.56f, 1f, 0.98f));
+        shapes.rect(cityMarkerX - 4.5f, cityMarkerY - 4.5f, 9f, 9f);
+        shapes.circle(cityMarkerX, cityMarkerY, 7f, 12);
+
         // Hostile aircraft remain separate from ground-objective contacts.
         for (Enemy enemy : enemies) {
             if (!enemy.active) continue;
@@ -3093,6 +3110,11 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         font.setColor(new Color(0.92f, 0.94f, 0.91f, 0.92f));
         font.draw(spriteBatch, radarRangeLabel + " KM", radarX + radarRadius - 28f,
             radarY + radarRadius + 24f);
+        font.setColor(new Color(0.84f, 0.56f, 1f, 1f));
+        float cityDistanceKm = Vector3.dst(player.position.x, player.position.y, player.position.z,
+            TerrainWorld.cityCenterX(), TerrainWorld.cityGroundLevel(), TerrainWorld.cityCenterZ()) / 1000f;
+        font.draw(spriteBatch, "DOWNTOWN  " + String.format(java.util.Locale.ROOT, "%.1f KM", cityDistanceKm),
+            radarX - 74f, radarY + radarRadius + 7f);
         if (missionOneActive) {
             font.setColor(new Color(1f, 0.36f, 0.31f, 1f));
             font.draw(spriteBatch, "RED  MONITORS  " + missionGunsDestroyed + "/"
