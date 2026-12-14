@@ -3397,12 +3397,14 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         spriteBatch.begin();
         font.getData().setScale(1.02f);
         font.setColor(Color.WHITE);
-        font.draw(spriteBatch, "CRIMSON SKIES  /  DOWNTOWN", 22f, height - 28f);
+        font.draw(spriteBatch, "CRIMSON SKIES  /  " + openWorld.getRegionName(), 22f, height - 28f);
         font.setColor(new Color(0.66f, 0.88f, 0.93f, 1f));
         font.draw(spriteBatch, openWorld.getStatusName()
             + "    /    CASH  $" + openWorld.getCash()
             + "    /    HEALTH  " + (int)openWorld.getHealth() + "%"
-            + "    /    AMMO  " + openWorld.getAmmoDisplay(),
+            + "    /    AMMO  " + openWorld.getAmmoDisplay()
+            + "    /    PEOPLE  " + openWorld.getNearbyPedestrianCount()
+            + "    /    WILDLIFE  " + openWorld.getNearbyAnimalCount(),
             22f, height - 55f);
         int stars = openWorld.getWantedStars();
         String wanted = "WANTED  ";
@@ -3413,7 +3415,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         font.setColor(new Color(0.88f, 0.89f, 0.84f, 0.96f));
         font.draw(spriteBatch, openWorld.isDriving()
             ? "W / S  DRIVE     A / D  STEER     SPACE  BRAKE     B  REFUEL $50     F  EXIT VEHICLE"
-            : "W / S  WALK     A / D  TURN     Q / E  STRAFE     R  SPRINT     X  PUNCH     Z  FIRE     G  RELOAD     B  FIRST AID $100     F  VEHICLE",
+            : "W / S  WALK     A / D  TURN     Q / E  STRAFE     R  SPRINT     CTRL  CROUCH     SPACE  JUMP     X  PUNCH     Z  FIRE     G  RELOAD     F  VEHICLE",
             22f, 28f);
         if (!openWorld.getMessage().isEmpty()) {
             font.setColor(new Color(1f, 0.70f, 0.35f, 1f));
@@ -3424,6 +3426,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             font.draw(spriteBatch, "SPEED  " + (int)openWorld.getSpeedKph() + " KM/H"
                 + "    FUEL  " + openWorld.getFuelPercent() + "%",
                 width - 360f, 28f);
+        } else {
+            font.setColor(new Color(0.62f, 0.83f, 0.91f, 0.94f));
+            font.draw(spriteBatch, "STAMINA", 22f, height - 128f);
         }
         font.setColor(Color.WHITE);
         font.getData().setScale(1.05f);
@@ -3432,9 +3437,31 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         shapes.begin(ShapeRenderer.ShapeType.Filled);
         shapes.setColor(new Color(0.025f, 0.035f, 0.040f, 0.88f));
         shapes.rect(22f, height - 112f, 176f, 8f);
-        shapes.setColor(new Color(0.24f, 0.83f, 0.57f, 0.96f));
-        shapes.rect(22f, height - 112f, 176f * MathUtils.clamp(openWorld.getHealth() / 100f, 0f, 1f), 8f);
+        shapes.setColor(openWorld.getHealth() > 30f
+            ? new Color(0.24f, 0.83f, 0.57f, 0.96f)
+            : new Color(1f, 0.25f, 0.18f, 0.98f));
+        shapes.rect(22f, height - 112f,
+            176f * MathUtils.clamp(openWorld.getHealth() / 100f, 0f, 1f), 8f);
+        if (!openWorld.isDriving()) {
+            shapes.setColor(new Color(0.025f, 0.035f, 0.040f, 0.88f));
+            shapes.rect(22f, height - 142f, 176f, 6f);
+            shapes.setColor(new Color(0.28f, 0.70f, 0.96f, 0.96f));
+            shapes.rect(22f, height - 142f,
+                176f * MathUtils.clamp(openWorld.getStamina() / 100f, 0f, 1f), 6f);
+        }
         shapes.end();
+
+        // Small unobtrusive aiming reticle for the actual on-foot sidearm.
+        if (!openWorld.isDriving()) {
+            shapes.begin(ShapeRenderer.ShapeType.Line);
+            shapes.setColor(new Color(1f, 0.86f, 0.54f, 0.88f));
+            float cx = width * 0.5f, cy = height * 0.52f;
+            shapes.line(cx - 8f, cy, cx - 3f, cy);
+            shapes.line(cx + 3f, cy, cx + 8f, cy);
+            shapes.line(cx, cy - 8f, cx, cy - 3f);
+            shapes.line(cx, cy + 3f, cx, cy + 8f);
+            shapes.end();
+        }
     }
 
     /** Draw screen-space objective boxes directly over the active mine monitors. */
