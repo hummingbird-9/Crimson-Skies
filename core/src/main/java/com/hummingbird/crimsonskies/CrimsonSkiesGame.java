@@ -2895,7 +2895,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             22f, 27f);
         font.setColor(new Color(0.58f, 0.76f, 0.84f, 1f));
         font.draw(spriteBatch, playerLanded
-            ? "S  TAKEOFF POWER + ROTATE    A/D + Q/E  TAXI STEER    SPACE  BRAKE    G  GEAR"
+            ? "F  EXIT AIRCRAFT    S  TAKEOFF POWER + ROTATE    A/D + Q/E  TAXI STEER    SPACE  BRAKE    G  GEAR"
             : "W/S PITCH    A/D ROLL    Q/E YAW    SHIFT/CTRL THROTTLE    G GEAR    SPACE BRAKE (GROUND)    R RESET",
             22f, 49f);
         font.setColor(locked ? new Color(0.35f, 1f, 0.7f, 1f)
