@@ -21,6 +21,7 @@ import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Disposable;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Random;
 
@@ -41,9 +42,14 @@ public final class OpenWorldSystem implements Disposable {
     private final List<Building> buildings = new ArrayList<>();
     private final List<Car> cars = new ArrayList<>();
     private final List<Pedestrian> pedestrians = new ArrayList<>();
+    private final List<Animal> animals = new ArrayList<>();
+    private final List<FootBullet> footBullets = new ArrayList<>();
     private final List<CashPickup> cashPickups = new ArrayList<>();
     private final List<ModelInstance> gasStationInstances = new ArrayList<>();
     private final List<Vector3> gasStationPositions = new ArrayList<>();
+    private final List<ModelInstance> settlementProps = new ArrayList<>();
+    private final List<ModelInstance> settlementRoads = new ArrayList<>();
+    private final List<Settlement> settlements = new ArrayList<>();
     private final List<Model> ownedModels = new ArrayList<>();
     private final Vector3 actorPosition = new Vector3();
     private final Vector3 footPosition = new Vector3();
@@ -54,6 +60,8 @@ public final class OpenWorldSystem implements Disposable {
     private final Vector3 movement = new Vector3();
     private final Vector3 temporary = new Vector3();
     private final Vector3 temporary2 = new Vector3();
+    private final Vector3 footVelocity = new Vector3();
+    private final Vector3 bulletSegment = new Vector3();
     private final Matrix4 transform = new Matrix4();
 
     private Model citySurfaceModel;
@@ -61,13 +69,24 @@ public final class OpenWorldSystem implements Disposable {
     private Model[] vehicleModels;
     private Model wheelModel;
     private Model[] pedestrianModels;
+    private Model[] ruralModels;
+    private Model[] animalModels;
     private Model cashPickupModel;
     private Model gasStationModel;
+    private Model pistolModel;
+    private Model pistolFlashModel;
+    private Model footBulletModel;
     private ModelInstance playerAvatar;
+    private ModelInstance playerPistol;
+    private ModelInstance pistolFlash;
     private ModelInstance citySurfaceInstance;
     private Car occupiedCar;
     private boolean onFoot;
     private float footYaw;
+    private float footVerticalVelocity;
+    private float footStamina = 100f;
+    private float footStepPhase;
+    private float muzzleFlashTimer;
     private float footHealth = 100f;
     private int pistolAmmo = 12;
     private int pistolReserve = 48;
@@ -85,15 +104,23 @@ public final class OpenWorldSystem implements Disposable {
         buildCitySurface();
         buildBuildingModels();
         placeBuildings();
+        buildRuralModels();
+        placeRegionalSettlements();
         buildVehicleModels();
         buildGasStationModel();
         placeGasStations();
         buildPedestrianModels();
+        buildAnimalModels();
+        buildSidearmModels();
         playerAvatar = new ModelInstance(pedestrianModels[6]);
+        playerPistol = new ModelInstance(pistolModel);
+        pistolFlash = new ModelInstance(pistolFlashModel);
         buildCashPickupModel();
         placeCashPickups();
         populateTraffic();
         populatePedestrians();
+        populateRegionalResidents();
+        populateWildlife();
     }
 
     public boolean isOnFoot() { return onFoot; }
@@ -109,6 +136,21 @@ public final class OpenWorldSystem implements Disposable {
         return "ON FOOT";
     }
     public String getMessage() { return messageTimer > 0f ? message : ""; }
+    public float getFocusX() { return onFoot ? actorPosition.x : footPosition.x; }
+    public float getFocusZ() { return onFoot ? actorPosition.z : footPosition.z; }
+    public String getRegionName() {
+        Settlement nearest = null;
+        float best = Float.MAX_VALUE;
+        for (Settlement settlement : settlements) {
+            float distance = actorPosition.dst2(settlement.center);
+            if (distance < best) { best = distance; nearest = settlement; }
+        }
+        if (nearest != null && best < 2400f * 2400f) return nearest.name;
+        if (Vector3.dst2(actorPosition.x, 0f, actorPosition.z, CITY_X, 0f, CITY_Z) < 1700f * 1700f) {
+            return "DOWNTOWN";
+        }
+        return TerrainWorld.biomeName(TerrainWorld.biomeAt(actorPosition.x, actorPosition.z));
+    }
 
     public void reset() {
         onFoot = false;
@@ -125,8 +167,16 @@ public final class OpenWorldSystem implements Disposable {
         random.setSeed(CITY_SEED);
         cars.clear();
         pedestrians.clear();
+        animals.clear();
+        footBullets.clear();
+        footVelocity.setZero();
+        footVerticalVelocity = 0f;
+        footStamina = 100f;
+        muzzleFlashTimer = 0f;
         populateTraffic();
         populatePedestrians();
+        populateRegionalResidents();
+        populateWildlife();
     }
 
     public void enterOnFoot(Vector3 aircraftPosition, Quaternion aircraftOrientation) {
@@ -135,7 +185,12 @@ public final class OpenWorldSystem implements Disposable {
         right.set(1f, 0f, 0f).rot(orientation).nor();
         footPosition.set(aircraftPosition).mulAdd(right, 9.5f);
         footPosition.y = TerrainWorld.surfaceHeightAt(footPosition.x, footPosition.z) + 0.08f;
+        footVelocity.setZero();
+        footVerticalVelocity = 0f;
+        footStamina = 100f;
         actorPosition.set(footPosition);
+        seedLocalCrowd(footPosition);
+        seedLocalWildlife(footPosition);
         footYaw = MathUtils.atan2(forward.x, -forward.z) * MathUtils.radiansToDegrees;
         occupiedCar = null;
         onFoot = true;
@@ -155,6 +210,7 @@ public final class OpenWorldSystem implements Disposable {
         messageTimer = Math.max(0f, messageTimer - delta);
         attackCooldown = Math.max(0f, attackCooldown - delta);
         pistolCooldown = Math.max(0f, pistolCooldown - delta);
+        muzzleFlashTimer = Math.max(0f, muzzleFlashTimer - delta);
         wantedDecay = Math.max(0f, wantedDecay - delta);
         if (Gdx.input.isKeyJustPressed(Input.Keys.G)) reloadPistol();
         if (Gdx.input.isKeyJustPressed(Input.Keys.B)) {
@@ -192,9 +248,11 @@ public final class OpenWorldSystem implements Disposable {
         else updatePlayerOnFoot(delta);
 
         actorPosition.set(occupiedCar == null ? footPosition : occupiedCar.position);
+        updateFootBullets(delta);
         collectCashPickups();
         updateTraffic(delta);
         updatePedestrians(delta);
+        updateAnimals(delta);
         updatePolice(delta);
         updateWanted(delta);
         if (footHealth <= 0f) respawnAtHospital();
