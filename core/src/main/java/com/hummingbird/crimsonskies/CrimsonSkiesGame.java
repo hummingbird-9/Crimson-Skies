@@ -1552,6 +1552,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             openWorld.enterOnFoot(player.position, player.orientation);
             playerVelocity.setZero();
             speed = 0f;
+            cameraMode = 0;
             cameraInitialized = false;
             showWeaponMessage("LEFT AIRCRAFT  /  ENTER CARS WITH F");
             return;
