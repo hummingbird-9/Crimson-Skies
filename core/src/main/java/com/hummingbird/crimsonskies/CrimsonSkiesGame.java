@@ -3224,7 +3224,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         font.setColor(new Color(0.66f, 0.88f, 0.93f, 1f));
         font.draw(spriteBatch, openWorld.getStatusName()
             + "    /    CASH  $" + openWorld.getCash()
-            + "    /    HEALTH  " + (int)openWorld.getHealth() + "%",
+            + "    /    HEALTH  " + (int)openWorld.getHealth() + "%"
+            + "    /    AMMO  " + openWorld.getAmmoDisplay(),
             22f, height - 55f);
         int stars = openWorld.getWantedStars();
         String wanted = "WANTED  ";
@@ -3235,7 +3236,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         font.setColor(new Color(0.88f, 0.89f, 0.84f, 0.96f));
         font.draw(spriteBatch, openWorld.isDriving()
             ? "W / S  DRIVE     A / D  STEER     SPACE  BRAKE     F  EXIT VEHICLE"
-            : "W / S  WALK     A / D  TURN     Q / E  STRAFE     SHIFT  RUN     X  PUNCH     F  VEHICLE",
+            : "W / S  WALK     A / D  TURN     Q / E  STRAFE     SHIFT  RUN     X  PUNCH     Z  FIRE     R  RELOAD     F  VEHICLE",
             22f, 28f);
         if (!openWorld.getMessage().isEmpty()) {
             font.setColor(new Color(1f, 0.70f, 0.35f, 1f));
