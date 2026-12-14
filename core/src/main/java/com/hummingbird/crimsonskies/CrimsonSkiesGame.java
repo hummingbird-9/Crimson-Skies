@@ -24,6 +24,7 @@ import com.badlogic.gdx.graphics.g3d.environment.DirectionalLight;
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
 import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
+import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Quaternion;
@@ -119,6 +120,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private ModelBatch modelBatch;
     private SpriteBatch spriteBatch;
     private ShapeRenderer shapes;
+    private FrameBuffer lowResolutionBuffer;
+    private int lowResolutionWidth = 480;
+    private int lowResolutionHeight = 270;
     private BitmapFont font;
     private Environment environment;
     private Preferences progress;
@@ -215,6 +219,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         sunsetSkyTexture = createSunsetSkyTexture();
         createSunsetSkyDome();
         shapes = new ShapeRenderer();
+        rebuildLowResolutionBuffer(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
         font = new BitmapFont();
         font.getData().setScale(1.05f);
 
@@ -1422,6 +1427,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
         Gdx.gl.glClearColor(0.025f, 0.012f, 0.040f, 1f);
         updateCamera(delta);
+        if (lowResolutionBuffer != null) lowResolutionBuffer.begin();
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
         drawSunsetSkyBackdrop();
 
@@ -1473,7 +1479,18 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             }
         }
         modelBatch.end();
-
+        if (lowResolutionBuffer != null) {
+            lowResolutionBuffer.end();
+            Gdx.gl.glViewport(0, 0, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+            spriteBatch.setProjectionMatrix(cameraProjection(Gdx.graphics.getWidth(), Gdx.graphics.getHeight()));
+            spriteBatch.begin();
+            spriteBatch.setColor(Color.WHITE);
+            // Framebuffer textures are vertically flipped in LibGDX; nearest
+            // filtering deliberately preserves the chunky GTA III-era pixels.
+            spriteBatch.draw(lowResolutionBuffer.getColorBufferTexture(), 0f, 0f,
+                Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), 0f, 1f, 1f, 0f);
+            spriteBatch.end();
+        }
         if (started) drawHud();
         else drawStartScreen();
     }
@@ -3201,8 +3218,24 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         return new com.badlogic.gdx.math.Matrix4().setToOrtho2D(0f, 0f, width, height);
     }
 
+    private void rebuildLowResolutionBuffer(int screenWidth, int screenHeight) {
+        if (screenWidth <= 0 || screenHeight <= 0) return;
+        if (lowResolutionBuffer != null) {
+            lowResolutionBuffer.dispose();
+            lowResolutionBuffer = null;
+        }
+        float aspect = screenWidth / (float)screenHeight;
+        lowResolutionHeight = 270;
+        lowResolutionWidth = MathUtils.clamp(Math.round(lowResolutionHeight * aspect), 320, 640);
+        lowResolutionBuffer = new FrameBuffer(Pixmap.Format.RGBA8888,
+            lowResolutionWidth, lowResolutionHeight, true);
+        lowResolutionBuffer.getColorBufferTexture().setFilter(
+            Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+    }
+
     @Override
     public void resize(int width, int height) {
+        rebuildLowResolutionBuffer(width, height);
         if (camera != null && height > 0) {
             camera.viewportWidth = width;
             camera.viewportHeight = height;
@@ -3214,6 +3247,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     public void dispose() {
         modelBatch.dispose();
         spriteBatch.dispose();
+        if (lowResolutionBuffer != null) lowResolutionBuffer.dispose();
         shapes.dispose();
         font.dispose();
         if (playerAircraftModels != null) for (AircraftModel model : playerAircraftModels) model.dispose();
