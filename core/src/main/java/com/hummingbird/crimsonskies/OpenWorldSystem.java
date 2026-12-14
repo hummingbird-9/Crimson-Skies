@@ -214,9 +214,6 @@ public final class OpenWorldSystem implements Disposable {
                 showMessage("CIVILIAN ASSAULT  /  WANTED LEVEL INCREASED");
             }
         }
-    }
-
-
         if (Gdx.input.isKeyJustPressed(Input.Keys.Z) && pistolCooldown <= 0f) {
             firePistol();
         }
