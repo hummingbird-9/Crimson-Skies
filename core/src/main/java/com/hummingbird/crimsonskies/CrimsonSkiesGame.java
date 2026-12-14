@@ -134,6 +134,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private Model cloudFormationModel;
     private final Map<Long, ModelInstance> cloudInstances = new HashMap<>();
     private TerrainWorld terrainWorld;
+    private OpenWorldSystem openWorld;
     private Model playerBulletModel;
     private Model enemyBulletModel;
     private Model missileModel;
@@ -237,6 +238,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         buildAircraftModels();
         buildCloudFormationModel();
         terrainWorld = new TerrainWorld();
+        openWorld = new OpenWorldSystem();
         progress = Gdx.app.getPreferences("CrimsonSkiesCareer");
         totalKills = Math.max(0, progress.getInteger("totalKills", 0));
         int savedPlane = progress.getInteger("selectedPlane", 0);
@@ -1287,6 +1289,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         steamVisionOpacity = 0f;
         insideVolcanicSteam = false;
         missionGroundGuns.clear();
+        openWorld.reset();
         TerrainWorld.setHydraulicMiningActive(missionOneActive);
         enemies.clear();
         projectiles.clear();
@@ -1435,8 +1438,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         prepareClouds(player.position.x, player.position.z);
         modelBatch.begin(camera);
         terrainWorld.render(modelBatch, environment, player.position.x, player.position.z);
+        openWorld.render(modelBatch, environment, player.position.x, player.position.z);
         for (ModelInstance cloud : cloudInstances.values()) modelBatch.render(cloud, environment);
-        if (cameraMode == 0) player.render(modelBatch);
+        if (cameraMode == 0 && !openWorld.isOnFoot()) player.render(modelBatch);
         for (Enemy enemy : enemies) if (enemy.active) enemy.aircraft.render(modelBatch);
         for (GroundGun gun : missionGroundGuns) if (gun.active) gun.render(modelBatch);
         if (!playerCrashed && vaporConeStrength > 0.04f && playerVelocity.len2() > 0.001f) {
@@ -1541,6 +1545,25 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         if (playerCrashed) {
             updateVaporEffects(delta);
             updateExplosions(delta);
+            return;
+        }
+        if (!openWorld.isOnFoot() && playerLanded
+            && Gdx.input.isKeyJustPressed(Input.Keys.F)) {
+            openWorld.enterOnFoot(player.position, player.orientation);
+            playerVelocity.setZero();
+            speed = 0f;
+            cameraInitialized = false;
+            showWeaponMessage("LEFT AIRCRAFT  /  ENTER CARS WITH F");
+            return;
+        }
+        if (openWorld.isOnFoot()) {
+            if (!openWorld.update(delta, player.position)) {
+                playerVelocity.setZero();
+                speed = 0f;
+                cameraInitialized = false;
+                cameraPositionVelocity.setZero();
+                return;
+            }
             return;
         }
         if (Gdx.input.isKeyJustPressed(Input.Keys.G)) {
@@ -2711,6 +2734,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     }
 
     private void updateCamera(float delta) {
+        if (openWorld != null && openWorld.isOnFoot()) {
+            openWorld.updateCamera(camera, delta);
+            return;
+        }
         player.getForward(cameraForward);
 
         player.getOrientation(aircraftRotation);
@@ -2784,6 +2811,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private void drawHud() {
         float width = Gdx.graphics.getWidth();
         float height = Gdx.graphics.getHeight();
+        if (openWorld != null && openWorld.isOnFoot()) {
+            drawOpenWorldHud(width, height);
+            return;
+        }
         player.getForward(forward);
         player.getOrientation(aircraftRotation);
         aircraftUp.set(Vector3.Y).rot(aircraftRotation).nor();
@@ -3159,6 +3190,52 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         if (Gdx.input.isKeyJustPressed(Input.Keys.R)) startSandbox();
     }
 
+    private void drawOpenWorldHud(float width, float height) {
+        shapes.setProjectionMatrix(cameraProjection(width, height));
+        openWorld.drawMinimap(shapes, width, height);
+
+        spriteBatch.setProjectionMatrix(cameraProjection(width, height));
+        spriteBatch.begin();
+        font.getData().setScale(1.02f);
+        font.setColor(Color.WHITE);
+        font.draw(spriteBatch, "CRIMSON SKIES  /  DOWNTOWN", 22f, height - 28f);
+        font.setColor(new Color(0.66f, 0.88f, 0.93f, 1f));
+        font.draw(spriteBatch, openWorld.getStatusName()
+            + "    /    CASH  $" + openWorld.getCash()
+            + "    /    HEALTH  " + (int)openWorld.getHealth() + "%",
+            22f, height - 55f);
+        int stars = openWorld.getWantedStars();
+        String wanted = "WANTED  ";
+        for (int i = 0; i < 5; i++) wanted += i < stars ? "* " : "- ";
+        font.setColor(stars > 0 ? new Color(1f, 0.28f, 0.20f, 1f)
+            : new Color(0.76f, 0.80f, 0.81f, 1f));
+        font.draw(spriteBatch, wanted, 22f, height - 84f);
+        font.setColor(new Color(0.88f, 0.89f, 0.84f, 0.96f));
+        font.draw(spriteBatch, openWorld.isDriving()
+            ? "W / S  DRIVE     A / D  STEER     SPACE  BRAKE     F  EXIT VEHICLE"
+            : "W / S  WALK     A / D  TURN     Q / E  STRAFE     SHIFT  RUN     X  PUNCH     F  VEHICLE",
+            22f, 28f);
+        if (!openWorld.getMessage().isEmpty()) {
+            font.setColor(new Color(1f, 0.70f, 0.35f, 1f));
+            font.draw(spriteBatch, openWorld.getMessage(), 22f, 112f);
+        }
+        if (openWorld.isDriving()) {
+            font.setColor(new Color(0.94f, 0.94f, 0.86f, 1f));
+            font.draw(spriteBatch, "SPEED  " + (int)openWorld.getSpeedKph() + " KM/H",
+                width - 270f, 28f);
+        }
+        font.setColor(Color.WHITE);
+        font.getData().setScale(1.05f);
+        spriteBatch.end();
+
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        shapes.setColor(new Color(0.025f, 0.035f, 0.040f, 0.88f));
+        shapes.rect(22f, height - 112f, 176f, 8f);
+        shapes.setColor(new Color(0.24f, 0.83f, 0.57f, 0.96f));
+        shapes.rect(22f, height - 112f, 176f * MathUtils.clamp(openWorld.getHealth() / 100f, 0f, 1f), 8f);
+        shapes.end();
+    }
+
     /** Draw screen-space objective boxes directly over the active mine monitors. */
     private void drawMissionTargetBoxes(float width, float height) {
         if (!missionOneActive || missionOneComplete) return;
@@ -3254,6 +3331,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         if (cloudFormationModel != null) cloudFormationModel.dispose();
         cloudInstances.clear();
         if (terrainWorld != null) terrainWorld.dispose();
+        if (openWorld != null) openWorld.dispose();
         playerBulletModel.dispose();
         enemyBulletModel.dispose();
         missileModel.dispose();
