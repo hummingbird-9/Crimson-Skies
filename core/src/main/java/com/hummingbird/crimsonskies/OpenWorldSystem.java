@@ -1848,6 +1848,26 @@ public final class OpenWorldSystem implements Disposable {
         float height = occupiedCar == null ? (crouching ? 2.65f : (aiming ? 2.65f : 3.0f)) : 5.0f;
         desiredCameraPosition.set(actorPosition).mulAdd(forward, -distance)
             .mulAdd(right, occupiedCar == null ? (aiming ? 0.58f : 0.85f) : 0f).add(0f, height, 0f);
+
+        // Keep the shoulder camera out of walls and below steep terrain lips.
+        temporary.set(actorPosition).add(0f, occupiedCar == null ? 1.35f : 1.65f, 0f);
+        temporary2.set(desiredCameraPosition).sub(temporary);
+        float cameraRayLength = temporary2.len();
+        if (cameraRayLength > 0.01f) {
+            temporary2.scl(1f / cameraRayLength);
+            for (int sample = 1; sample <= 14; sample++) {
+                float along = cameraRayLength * sample / 14f;
+                float sampleX = temporary.x + temporary2.x * along;
+                float sampleZ = temporary.z + temporary2.z * along;
+                if (blockedByBuilding(sampleX, sampleZ, 0.30f)) {
+                    desiredCameraPosition.set(temporary).mulAdd(temporary2, Math.max(0.85f, along - 0.72f));
+                    break;
+                }
+            }
+        }
+        float cameraGround = TerrainWorld.surfaceHeightAt(
+            desiredCameraPosition.x, desiredCameraPosition.z) + 0.72f;
+        desiredCameraPosition.y = Math.max(desiredCameraPosition.y, cameraGround);
         if (cameraSmoothing >= 1f) {
             camera.position.set(desiredCameraPosition);
             cameraSmoothing = 0f;
