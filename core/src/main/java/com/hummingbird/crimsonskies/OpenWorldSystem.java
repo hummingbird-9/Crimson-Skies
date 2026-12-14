@@ -721,11 +721,12 @@ public final class OpenWorldSystem implements Disposable {
             ownedModels.add(vehicleModels[type]);
         }
         ModelBuilder wheelBuilder = new ModelBuilder();
+        long wheelAttributes = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal;
         wheelBuilder.begin();
-        MeshPartBuilder tyre = wheelBuilder.part("rubber-tyre", GL20.GL_TRIANGLES, attributes,
+        MeshPartBuilder tyre = wheelBuilder.part("rubber-tyre", GL20.GL_TRIANGLES, wheelAttributes,
             diffuse(new Color(0.025f,0.03f,0.035f,1f)));
         tyre.cylinder(0.72f, 0.34f, 0.72f, 14);
-        MeshPartBuilder hub = wheelBuilder.part("alloy-hub", GL20.GL_TRIANGLES, attributes,
+        MeshPartBuilder hub = wheelBuilder.part("alloy-hub", GL20.GL_TRIANGLES, wheelAttributes,
             diffuse(new Color(0.48f,0.51f,0.52f,1f)));
         transform.idt().setToTranslation(0f, 0f, 0.19f).rotate(Vector3.Z, 90f);
         hub.setVertexTransform(transform);
