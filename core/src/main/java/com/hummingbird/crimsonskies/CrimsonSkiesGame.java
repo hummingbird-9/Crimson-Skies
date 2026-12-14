@@ -1471,9 +1471,11 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 {1120f, -3580f}, {220f, -4460f}
             }
             : new float[][] {
-                {cityX - 1420f, cityZ - 360f}, {cityX + 1430f, cityZ - 420f},
-                {cityX - 360f, cityZ + 1480f}, {cityX + 380f, cityZ - 1510f},
-                {-1450f, 1350f}, {1450f, 1350f}, {-1600f, -1200f}, {1800f, -2600f}
+                // The first ring stays outside the initial flight area so the
+                // player can take off and find the defenses before they engage.
+                {cityX - 2700f, cityZ - 1000f}, {cityX + 2450f, cityZ - 950f},
+                {cityX - 650f, cityZ + 2550f}, {cityX + 650f, cityZ - 2950f},
+                {-3150f, 2450f}, {3200f, 2500f}, {-3400f, -2800f}, {4200f, -4250f}
             };
         for (float[] site : sites) {
             float x = site[0], z = site[1];
@@ -2709,7 +2711,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             }
             battery.aimDirection.set(battery.predicted).sub(muzzle);
             float range = battery.aimDirection.len();
-            if (range < 90f || range > 2350f) {
+            if (range < 90f || range > 1900f) {
                 battery.burstShots = 0;
                 continue;
             }
@@ -3256,6 +3258,28 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         shapes.setColor(new Color(0.84f, 0.56f, 1f, 0.98f));
         shapes.rect(cityMarkerX - 4.5f, cityMarkerY - 4.5f, 9f, 9f);
         shapes.circle(cityMarkerX, cityMarkerY, 7f, 12);
+
+        // CRAM sites are fixed air-defence contacts. Their amber diamonds
+        // remain clipped to the radar edge when outside the selected range.
+        for (CramBattery battery : cramBatteries) {
+            if (!battery.active) continue;
+            radarContact.set(battery.position).sub(player.position).rot(inverseAircraftRotation);
+            float dx = radarContact.x / radarRange * radarRadius;
+            float dy = -radarContact.z / radarRange * radarRadius;
+            float distance = (float)Math.sqrt(dx * dx + dy * dy);
+            if (distance > radarRadius - 7f) {
+                float scale = (radarRadius - 7f) / Math.max(0.001f, distance);
+                dx *= scale;
+                dy *= scale;
+            }
+            float rx = radarX + dx, ry = radarY + dy;
+            shapes.setColor(new Color(1f, 0.68f, 0.20f, 0.98f));
+            shapes.rect(rx - 3.8f, ry - 3.8f, 7.6f, 7.6f);
+            shapes.line(rx - 6f, ry, rx, ry + 6f);
+            shapes.line(rx, ry + 6f, rx + 6f, ry);
+            shapes.line(rx + 6f, ry, rx, ry - 6f);
+            shapes.line(rx, ry - 6f, rx - 6f, ry);
+        }
 
         // Hostile aircraft remain separate from ground-objective contacts.
         for (Enemy enemy : enemies) {
