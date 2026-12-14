@@ -42,6 +42,8 @@ public final class OpenWorldSystem implements Disposable {
     private final List<Car> cars = new ArrayList<>();
     private final List<Pedestrian> pedestrians = new ArrayList<>();
     private final List<CashPickup> cashPickups = new ArrayList<>();
+    private final List<ModelInstance> gasStationInstances = new ArrayList<>();
+    private final List<Vector3> gasStationPositions = new ArrayList<>();
     private final List<Model> ownedModels = new ArrayList<>();
     private final Vector3 actorPosition = new Vector3();
     private final Vector3 footPosition = new Vector3();
@@ -60,6 +62,7 @@ public final class OpenWorldSystem implements Disposable {
     private Model wheelModel;
     private Model[] pedestrianModels;
     private Model cashPickupModel;
+    private Model gasStationModel;
     private ModelInstance playerAvatar;
     private ModelInstance citySurfaceInstance;
     private Car occupiedCar;
@@ -83,6 +86,8 @@ public final class OpenWorldSystem implements Disposable {
         buildBuildingModels();
         placeBuildings();
         buildVehicleModels();
+        buildGasStationModel();
+        placeGasStations();
         buildPedestrianModels();
         playerAvatar = new ModelInstance(pedestrianModels[6]);
         buildCashPickupModel();
@@ -97,6 +102,7 @@ public final class OpenWorldSystem implements Disposable {
     public int getCash() { return cash; }
     public float getHealth() { return footHealth; }
     public float getSpeedKph() { return occupiedCar == null ? 0f : Math.abs(occupiedCar.speed) * 3.6f; }
+    public int getFuelPercent() { return occupiedCar == null ? 0 : MathUtils.clamp((int)occupiedCar.fuel, 0, 100); }
     public String getAmmoDisplay() { return pistolAmmo + "/" + pistolReserve; }
     public String getStatusName() {
         if (occupiedCar != null) return occupiedCar.police ? "POLICE CRUISER" : occupiedCar.displayName;
@@ -151,7 +157,10 @@ public final class OpenWorldSystem implements Disposable {
         pistolCooldown = Math.max(0f, pistolCooldown - delta);
         wantedDecay = Math.max(0f, wantedDecay - delta);
         if (Gdx.input.isKeyJustPressed(Input.Keys.R)) reloadPistol();
-        if (Gdx.input.isKeyJustPressed(Input.Keys.B) && occupiedCar == null) buyFirstAid();
+        if (Gdx.input.isKeyJustPressed(Input.Keys.B)) {
+            if (occupiedCar == null) buyFirstAid();
+            else refuelVehicle();
+        }
 
         if (Gdx.input.isKeyJustPressed(Input.Keys.F)) {
             if (occupiedCar != null) {
@@ -303,7 +312,10 @@ public final class OpenWorldSystem implements Disposable {
     private void updatePlayerVehicle(float delta) {
         Car car = occupiedCar;
         float input = axis(Input.Keys.W, Input.Keys.S);
-        if (Gdx.input.isKeyPressed(Input.Keys.SPACE)) {
+        if (car.fuel <= 0.01f) {
+            car.speed = MathUtils.lerp(car.speed, 0f, Math.min(1f, delta * 0.8f));
+            if (Math.abs(car.speed) < 0.6f) car.speed = 0f;
+        } else if (Gdx.input.isKeyPressed(Input.Keys.SPACE)) {
             car.speed = MathUtils.lerp(car.speed, 0f, Math.min(1f, delta * 5.8f));
         } else if (input > 0f) {
             car.speed = Math.min(48f, car.speed + 24f * delta);
@@ -333,6 +345,7 @@ public final class OpenWorldSystem implements Disposable {
         car.position.z = MathUtils.clamp(car.position.z, CITY_Z - 1180f, CITY_Z + 1180f);
         car.position.y = TerrainWorld.surfaceHeightAt(car.position.x, car.position.z) + 0.08f;
         car.wheelRotation += car.speed * delta * 52f;
+        car.fuel = Math.max(0f, car.fuel - Math.abs(car.speed) / 48f * 0.20f * delta);
         footPosition.set(car.position);
 
         for (Pedestrian pedestrian : pedestrians) {
@@ -554,6 +567,36 @@ public final class OpenWorldSystem implements Disposable {
         for (Car car : cars) {
             if (car == ignored || car.health <= 0f) continue;
             if (point.dst2(car.position) < radius * radius) return true;
+        }
+        return false;
+    }
+
+
+    private void refuelVehicle() {
+        if (occupiedCar == null) return;
+        if (!nearFuelStation(occupiedCar.position, 58f)) {
+            showMessage("NO FUEL STATION NEARBY  /  CHECK THE MAP");
+            return;
+        }
+        if (occupiedCar.fuel >= 99f) {
+            showMessage("TANK ALREADY FULL");
+            return;
+        }
+        if (cash < 50) {
+            showMessage("REFUEL COSTS $50");
+            return;
+        }
+        cash -= 50;
+        occupiedCar.fuel = 100f;
+        showMessage("TANK FULL  /  $50 PAID");
+    }
+
+    private boolean nearFuelStation(Vector3 position, float range) {
+        float range2 = range * range;
+        for (Vector3 station : gasStationPositions) {
+            float dx = position.x - station.x;
+            float dz = position.z - station.z;
+            if (dx * dx + dz * dz <= range2) return true;
         }
         return false;
     }
@@ -801,6 +844,7 @@ public final class OpenWorldSystem implements Disposable {
         for (int ix = -4; ix <= 3; ix++) {
             for (int iz = -4; iz <= 3; iz++) {
                 if (ix == 0 && iz == 0) continue;
+                if ((ix == -2 && iz == 2) || (ix == 2 && iz == -2)) continue;
                 float x = CITY_X + (ix + 0.5f) * STREET_SPACING;
                 float z = CITY_Z + (iz + 0.5f) * STREET_SPACING;
                 float distance = Vector3.dst(x, 0f, z, CITY_X, 0f, CITY_Z);
@@ -896,6 +940,56 @@ public final class OpenWorldSystem implements Disposable {
         ownedModels.add(wheelModel);
     }
 
+
+    private void buildGasStationModel() {
+        ModelBuilder builder = new ModelBuilder();
+        long attributes = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal;
+        builder.begin();
+        MeshPartBuilder posts = builder.part("canopy-posts", GL20.GL_TRIANGLES, attributes,
+            diffuse(new Color(0.24f, 0.27f, 0.27f, 1f)));
+        MeshPartBuilder roof = builder.part("canopy-roof", GL20.GL_TRIANGLES, attributes,
+            diffuse(new Color(0.72f, 0.73f, 0.68f, 1f)));
+        MeshPartBuilder redStripe = builder.part("station-red-stripe", GL20.GL_TRIANGLES, attributes,
+            diffuse(new Color(0.70f, 0.13f, 0.10f, 1f)));
+        MeshPartBuilder pump = builder.part("fuel-pumps", GL20.GL_TRIANGLES, attributes,
+            diffuse(new Color(0.80f, 0.78f, 0.69f, 1f)));
+        MeshPartBuilder pumpScreen = builder.part("pump-screens", GL20.GL_TRIANGLES, attributes,
+            diffuse(new Color(0.035f, 0.085f, 0.095f, 1f)));
+        MeshPartBuilder hose = builder.part("pump-hoses", GL20.GL_TRIANGLES, attributes,
+            diffuse(new Color(0.08f, 0.09f, 0.085f, 1f)));
+        for (int sx : new int[] {-1, 1}) {
+            for (int sz : new int[] {-1, 1}) {
+                addBox(posts, sx * 18f, 2.9f, sz * 10f, 0.72f, 5.8f, 0.72f);
+            }
+        }
+        addBox(roof, 0f, 5.95f, 0f, 44f, 1.0f, 28f);
+        addBox(redStripe, 0f, 5.42f, 0f, 44.4f, 0.18f, 28.4f);
+        for (int i = -1; i <= 1; i++) {
+            float x = i * 11f;
+            addBox(pump, x, 1.65f, 0f, 3.2f, 2.5f, 2.5f);
+            addBox(pumpScreen, x, 2.05f, -1.29f, 1.75f, 0.66f, 0.08f);
+            addBox(hose, x + 1.68f, 1.65f, -0.15f, 0.12f, 1.65f, 0.12f);
+        }
+        addBox(redStripe, 0f, 7.25f, 0f, 12f, 1.1f, 0.5f);
+        gasStationModel = builder.end();
+        ownedModels.add(gasStationModel);
+    }
+
+    private void placeGasStations() {
+        float[][] locations = {
+            {CITY_X - 315f, CITY_Z + 525f},
+            {CITY_X + 525f, CITY_Z - 315f}
+        };
+        for (float[] location : locations) {
+            float x = location[0], z = location[1];
+            float y = TerrainWorld.surfaceHeightAt(x, z) + 0.1f;
+            ModelInstance instance = new ModelInstance(gasStationModel);
+            instance.transform.idt().translate(x, y, z);
+            gasStationInstances.add(instance);
+            gasStationPositions.add(new Vector3(x, y, z));
+        }
+    }
+
     private void buildPedestrianModels() {
         pedestrianModels = new Model[8];
         Color[] clothes = {
@@ -948,6 +1042,12 @@ public final class OpenWorldSystem implements Disposable {
         if (distanceToCity > 6200f) return;
         currentEnvironment = environment;
         batch.render(citySurfaceInstance, environment);
+        for (int i = 0; i < gasStationInstances.size(); i++) {
+            Vector3 station = gasStationPositions.get(i);
+            if (Vector3.dst2(focusX, 0f, focusZ, station.x, 0f, station.z) < 2200f * 2200f) {
+                batch.render(gasStationInstances.get(i), environment);
+            }
+        }
         for (Building building : buildings) {
             if (Vector3.dst2(focusX, 0f, focusZ, building.x, 0f, building.z) < 4600f * 4600f) {
                 batch.render(building.instance, environment);
@@ -1023,6 +1123,13 @@ public final class OpenWorldSystem implements Disposable {
             if (Math.abs(px - x) > radius || Math.abs(py - y) > radius) continue;
             renderer.setColor(car.police ? Color.RED : new Color(0.35f,0.78f,0.93f,1f));
             renderer.circle(px, py, car.police ? 3.2f : 2.2f, 8);
+        }
+        for (Vector3 station : gasStationPositions) {
+            float px = x + (station.x - actorPosition.x) * scale;
+            float py = y - (station.z - actorPosition.z) * scale;
+            if (Math.abs(px - x) > radius || Math.abs(py - y) > radius) continue;
+            renderer.setColor(new Color(1f, 0.72f, 0.24f, 0.98f));
+            renderer.circle(px, py, 3.5f, 8);
         }
         for (CashPickup pickup : cashPickups) {
             if (pickup.collected) continue;
@@ -1113,6 +1220,7 @@ public final class OpenWorldSystem implements Disposable {
         float yaw;
         float speed;
         float health = 100f;
+        float fuel = 100f;
         float wheelRotation;
         boolean traffic;
         boolean police;
