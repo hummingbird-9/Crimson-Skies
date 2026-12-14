@@ -1916,10 +1916,6 @@ public final class OpenWorldSystem implements Disposable {
         final Vector3 position = new Vector3();
         final Vector3 target = new Vector3();
         final ModelInstance visual;
-        final ModelInstance leftLeg;
-        final ModelInstance rightLeg;
-        final ModelInstance leftArm;
-        final ModelInstance rightArm;
         float yaw;
         float walkPhase;
         float panicTimer;
@@ -2015,6 +2011,10 @@ public final class OpenWorldSystem implements Disposable {
         final Vector3 spawnPosition = new Vector3();
         final Vector3 target = new Vector3();
         final ModelInstance visual;
+        final ModelInstance leftLeg;
+        final ModelInstance rightLeg;
+        final ModelInstance leftArm;
+        final ModelInstance rightArm;
         float yaw;
         float walkPhase;
         float health = 100f;
