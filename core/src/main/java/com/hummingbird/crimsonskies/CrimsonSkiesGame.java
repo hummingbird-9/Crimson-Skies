@@ -1561,13 +1561,13 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             return;
         }
         if (!openWorld.isOnFoot() && playerLanded
-            && Gdx.input.isKeyJustPressed(Input.Keys.F)) {
+            && Gdx.input.isKeyJustPressed(Input.Keys.T)) {
             openWorld.enterOnFoot(player.position, player.orientation);
             playerVelocity.setZero();
             speed = 0f;
             cameraMode = 0;
             cameraInitialized = false;
-            showWeaponMessage("LEFT AIRCRAFT  /  ENTER CARS WITH F");
+            showWeaponMessage("LEFT AIRCRAFT  /  F ENTER CARS");
             return;
         }
         if (openWorld.isOnFoot()) {
@@ -3257,7 +3257,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         font.setColor(new Color(0.88f, 0.89f, 0.84f, 0.96f));
         font.draw(spriteBatch, openWorld.isDriving()
             ? "W / S  DRIVE     A / D  STEER     SPACE  BRAKE     B  REFUEL $50     F  EXIT VEHICLE"
-            : "W / S  WALK     A / D  TURN     Q / E  STRAFE     SHIFT  RUN     X  PUNCH     Z  FIRE     R  RELOAD     B  FIRST AID $100     F  VEHICLE",
+            : "W / S  WALK     A / D  TURN     Q / E  STRAFE     R  SPRINT     X  PUNCH     Z  FIRE     G  RELOAD     B  FIRST AID $100     F  VEHICLE",
             22f, 28f);
         if (!openWorld.getMessage().isEmpty()) {
             font.setColor(new Color(1f, 0.70f, 0.35f, 1f));
@@ -3550,6 +3550,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         final List<DamageMark> damageMarks = new ArrayList<>();
         final ModelInstance[] landingStruts;
         final ModelInstance[] landingWheels;
+        final ModelInstance[] engineFlames = new ModelInstance[2];
+        final ModelInstance[] engineCores = new ModelInstance[2];
         AircraftModel modelAsset;
         ModelInstance visual;
         ModelInstance leftAileron;
@@ -3580,6 +3582,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             // inherit any attitude from a previous aircraft or menu preview.
             this.orientation.idt();
             configureVisual(source);
+            for (int i = 0; i < engineFlames.length; i++) {
+                engineFlames[i] = new ModelInstance(missileFlameModel);
+                engineCores[i] = new ModelInstance(missileCoreModel);
+            }
             landingStruts = new ModelInstance[] {
                 new ModelInstance(landingStrutModel), new ModelInstance(landingStrutModel),
                 new ModelInstance(landingStrutModel)
@@ -3746,6 +3752,59 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             renderControlSurfaces(batch);
             renderLandingGear(batch);
             renderDamageMarks(batch);
+            renderEngineFlames(batch);
+        }
+
+        private void renderEngineFlames(ModelBatch batch) {
+            AirframeShape shape = modelAsset.shape;
+            // Piston aircraft use a propeller and must not emit jet exhaust.
+            if (shape.propeller || (!hostile && (playerCrashed || openWorld.isOnFoot()))) return;
+
+            boolean blackbird = stats.isBlackbird;
+            float power = hostile
+                ? 0.76f + 0.12f * MathUtils.sin(missionTime * 1.7f + position.x * 0.01f)
+                : MathUtils.clamp(throttle / 80f, 0.12f, 1f);
+            float afterburner = hostile
+                ? 0.28f + 0.12f * MathUtils.sin(missionTime * 1.1f + position.z * 0.008f)
+                : MathUtils.clamp((throttle - 54f) / 26f, 0f, 1f);
+            float flicker = 0.90f + 0.10f * MathUtils.sin(missionTime * 31f + position.x * 0.07f);
+            float plumeLength = (2.0f + power * 2.1f + afterburner * 3.6f) * flicker;
+            float plumeWidth = (blackbird ? 1.65f : 1.12f) * (0.92f + afterburner * 0.16f);
+            float nozzleY = blackbird ? -0.02f : shape.wingY - 0.05f;
+            float nozzleZ = shape.length * (blackbird ? 0.31f : 0.24f);
+            float outerOpacity = MathUtils.clamp(0.30f + power * 0.28f + afterburner * 0.30f, 0.25f, 0.90f);
+            float coreOpacity = MathUtils.clamp(0.42f + power * 0.30f + afterburner * 0.24f, 0.35f, 0.96f);
+
+            for (int i = 0; i < shape.engineCount && i < engineFlames.length; i++) {
+                float engineX = shape.engineCount == 1 ? 0f
+                    : (i == 0 ? -shape.engineSpacing * 0.5f : shape.engineSpacing * 0.5f);
+                float localNozzleZ = nozzleZ + (i * 0.17f);
+                float localLength = plumeLength * (0.96f + 0.04f * MathUtils.sin(missionTime * 23f + i * 2.1f));
+
+                BlendingAttribute outerBlend = (BlendingAttribute)engineFlames[i].materials.get(0)
+                    .get(BlendingAttribute.Type);
+                if (outerBlend != null) outerBlend.opacity = outerOpacity;
+                BlendingAttribute coreBlend = (BlendingAttribute)engineCores[i].materials.get(0)
+                    .get(BlendingAttribute.Type);
+                if (coreBlend != null) coreBlend.opacity = coreOpacity;
+
+                // The cone's +Y tip points aft along local +Z. Its wide base
+                // stays at the nozzle while the narrow flame stretches behind it.
+                renderedPoint.set(engineX, nozzleY, localNozzleZ + localLength * 0.5f)
+                    .scl(modelScale).rot(aircraftRotation).add(position);
+                engineFlames[i].transform.idt().translate(renderedPoint).rotate(orientation)
+                    .rotate(Vector3.X, 90f)
+                    .scale(plumeWidth, localLength / 2.65f, plumeWidth);
+                batch.render(engineFlames[i], environment);
+
+                float coreLength = localLength * 0.76f;
+                renderedPoint.set(engineX, nozzleY, localNozzleZ + coreLength * 0.5f)
+                    .scl(modelScale).rot(aircraftRotation).add(position);
+                engineCores[i].transform.idt().translate(renderedPoint).rotate(orientation)
+                    .rotate(Vector3.X, 90f)
+                    .scale(plumeWidth * 0.46f, coreLength / 1.85f, plumeWidth * 0.46f);
+                batch.render(engineCores[i], environment);
+            }
         }
     }
 
