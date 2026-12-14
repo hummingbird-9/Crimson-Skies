@@ -1335,9 +1335,19 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         gunCooldown = 0f;
         enemySerial = 0;
         cameraInitialized = false;
+        cameraOrientation.idt();
+        cameraOrientationMatrix.idt();
         cameraPositionVelocity.setZero();
         cameraShakeClock = 0f;
         cameraShakeIntensity = 0f;
+        // Spawn facing -Z with a world-up chase camera. The camera will begin
+        // following the aircraft's attitude normally after this first frame.
+        camera.position.set(player.position).add(0f, 2.15f, 7.1f);
+        camera.direction.set(0f, -0.045f, -0.999f).nor();
+        camera.up.set(Vector3.Y);
+        camera.viewportWidth = Gdx.graphics.getWidth();
+        camera.viewportHeight = Gdx.graphics.getHeight();
+        camera.update();
         rollRate = 0f;
         gLoad = 1f;
 
@@ -3569,6 +3579,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             this.position = new Vector3(position);
             this.modelScale = modelScale;
             this.stats = stats;
+            // Every aircraft is created in a known, level attitude. Do not
+            // inherit any attitude from a previous aircraft or menu preview.
+            this.orientation.idt();
             configureVisual(source);
             landingStruts = new ModelInstance[] {
                 new ModelInstance(landingStrutModel), new ModelInstance(landingStrutModel),
