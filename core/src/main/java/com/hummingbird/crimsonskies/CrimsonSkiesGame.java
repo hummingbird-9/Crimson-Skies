@@ -3968,6 +3968,42 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         }
     }
 
+    private final class CramBattery {
+        final Vector3 position;
+        final Vector3 muzzle = new Vector3();
+        final Vector3 predicted = new Vector3();
+        final Vector3 aimDirection = new Vector3(0f, 0f, -1f);
+        final Vector3 barrelForward = new Vector3(0f, 0f, -1f);
+        final Quaternion barrelOrientation = new Quaternion();
+        final ModelInstance baseInstance = new ModelInstance(cramBaseModel);
+        final ModelInstance barrelInstance = new ModelInstance(cramBarrelModel);
+        final int index;
+        float health = 320f;
+        float cooldown = 0.45f;
+        float burstTimer;
+        float flashTimer;
+        float spinAngle;
+        int burstShots;
+        boolean active = true;
+
+        CramBattery(Vector3 position, int index) {
+            this.position = new Vector3(position);
+            this.index = index;
+        }
+
+        void render(ModelBatch batch) {
+            baseInstance.transform.idt().translate(position.x, position.y + 1.65f, position.z);
+            batch.render(baseInstance, environment);
+
+            muzzle.set(position).add(0f, 4.65f, 0f);
+            barrelOrientation.setFromCross(Vector3.Y, aimDirection);
+            Vector3 center = new Vector3(muzzle).mulAdd(aimDirection, 4.1f);
+            barrelInstance.transform.idt().translate(center)
+                .rotate(barrelOrientation).rotate(Vector3.Y, spinAngle);
+            batch.render(barrelInstance, environment);
+        }
+    }
+
     private final class GroundGun {
         final Vector3 position;
         final Vector3 aimDirection = new Vector3(0f, 0f, -1f);
