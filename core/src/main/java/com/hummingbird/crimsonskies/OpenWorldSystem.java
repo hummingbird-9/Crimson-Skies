@@ -76,6 +76,8 @@ public final class OpenWorldSystem implements Disposable {
     private Model pistolModel;
     private Model pistolFlashModel;
     private Model footBulletModel;
+    private Model dirtRoadModel;
+    private Model waterTowerModel;
     private ModelInstance playerAvatar;
     private ModelInstance playerPistol;
     private ModelInstance pistolFlash;
@@ -1380,6 +1382,145 @@ public final class OpenWorldSystem implements Disposable {
             addBox(outfit,  0.50f, 1.40f, 0f, 0.22f, 0.78f, 0.25f);
             pedestrianModels[i] = builder.end();
             ownedModels.add(pedestrianModels[i]);
+        }
+    }
+
+    private void buildAnimalModels() {
+        animalModels = new Model[4];
+        Color[] hides = {
+            new Color(0.47f, 0.30f, 0.16f, 1f),
+            new Color(0.72f, 0.38f, 0.12f, 1f),
+            new Color(0.26f, 0.23f, 0.19f, 1f),
+            new Color(0.60f, 0.57f, 0.48f, 1f)
+        };
+        for (int type = 0; type < animalModels.length; type++) {
+            ModelBuilder builder = new ModelBuilder();
+            long attributes = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal;
+            builder.begin();
+            MeshPartBuilder hide = builder.part("animal-body", GL20.GL_TRIANGLES,
+                attributes, diffuse(hides[type]));
+            MeshPartBuilder muzzle = builder.part("face-and-legs", GL20.GL_TRIANGLES,
+                attributes, diffuse(type == 2 ? new Color(0.16f, 0.14f, 0.12f, 1f)
+                    : new Color(0.32f, 0.24f, 0.16f, 1f)));
+            MeshPartBuilder horns = builder.part("ears-antlers", GL20.GL_TRIANGLES,
+                attributes, diffuse(new Color(0.17f, 0.13f, 0.10f, 1f)));
+            if (type == 0) { // deer
+                addBox(hide, 0f, 1.08f, 0f, 0.76f, 0.78f, 1.55f);
+                addBox(hide, 0f, 1.40f, -0.52f, 0.36f, 0.78f, 0.40f);
+                addBox(muzzle, 0f, 1.87f, -0.70f, 0.38f, 0.38f, 0.42f);
+                for (int sx : new int[] {-1, 1}) for (int sz : new int[] {-1, 1}) {
+                    addBox(muzzle, sx * 0.25f, 0.48f, sz * 0.48f, 0.14f, 0.92f, 0.16f);
+                }
+                addBox(horns, -0.15f, 2.25f, -0.68f, 0.10f, 0.70f, 0.10f);
+                addBox(horns, 0.15f, 2.25f, -0.68f, 0.10f, 0.70f, 0.10f);
+                addBox(horns, -0.34f, 2.42f, -0.68f, 0.38f, 0.10f, 0.10f);
+                addBox(horns, 0.34f, 2.42f, -0.68f, 0.38f, 0.10f, 0.10f);
+            } else if (type == 1) { // fox / coyote
+                addBox(hide, 0f, 0.76f, 0f, 0.64f, 0.62f, 1.30f);
+                addBox(hide, 0f, 1.10f, -0.57f, 0.35f, 0.42f, 0.42f);
+                addBox(muzzle, 0f, 1.02f, -0.91f, 0.27f, 0.20f, 0.42f);
+                addBox(hide, 0f, 0.74f, 0.92f, 0.34f, 0.36f, 0.86f);
+                for (int sx : new int[] {-1, 1}) for (int sz : new int[] {-1, 1}) {
+                    addBox(muzzle, sx * 0.21f, 0.33f, sz * 0.40f, 0.13f, 0.62f, 0.14f);
+                }
+                addBox(horns, -0.13f, 1.52f, -0.67f, 0.12f, 0.36f, 0.14f);
+                addBox(horns, 0.13f, 1.52f, -0.67f, 0.12f, 0.36f, 0.14f);
+            } else if (type == 2) { // wild boar
+                addBox(hide, 0f, 0.86f, 0f, 1.0f, 0.88f, 1.55f);
+                addBox(hide, 0f, 0.98f, -0.75f, 0.75f, 0.60f, 0.60f);
+                addBox(muzzle, 0f, 0.82f, -1.05f, 0.58f, 0.30f, 0.24f);
+                for (int sx : new int[] {-1, 1}) for (int sz : new int[] {-1, 1}) {
+                    addBox(muzzle, sx * 0.34f, 0.34f, sz * 0.47f, 0.20f, 0.58f, 0.22f);
+                }
+                addBox(horns, -0.35f, 1.22f, -0.85f, 0.12f, 0.22f, 0.26f);
+                addBox(horns, 0.35f, 1.22f, -0.85f, 0.12f, 0.22f, 0.26f);
+            } else { // mountain goat / bighorn
+                addBox(hide, 0f, 1.02f, 0f, 0.88f, 0.82f, 1.35f);
+                addBox(hide, 0f, 1.43f, -0.48f, 0.42f, 0.68f, 0.40f);
+                addBox(muzzle, 0f, 1.75f, -0.70f, 0.38f, 0.30f, 0.38f);
+                for (int sx : new int[] {-1, 1}) for (int sz : new int[] {-1, 1}) {
+                    addBox(muzzle, sx * 0.30f, 0.45f, sz * 0.40f, 0.17f, 0.84f, 0.18f);
+                }
+                addBox(horns, -0.20f, 2.05f, -0.58f, 0.13f, 0.48f, 0.13f);
+                addBox(horns, 0.20f, 2.05f, -0.58f, 0.13f, 0.48f, 0.13f);
+                addBox(horns, -0.31f, 2.27f, -0.50f, 0.13f, 0.12f, 0.35f);
+                addBox(horns, 0.31f, 2.27f, -0.50f, 0.13f, 0.12f, 0.35f);
+            }
+            animalModels[type] = builder.end();
+            ownedModels.add(animalModels[type]);
+        }
+    }
+
+    private void buildSidearmModels() {
+        ModelBuilder builder = new ModelBuilder();
+        long attributes = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal;
+        builder.begin();
+        MeshPartBuilder slide = builder.part("pistol-slide", GL20.GL_TRIANGLES, attributes,
+            new Material(ColorAttribute.createDiffuse(new Color(0.18f, 0.21f, 0.23f, 1f)),
+                ColorAttribute.createSpecular(new Color(0.65f, 0.68f, 0.70f, 1f))));
+        MeshPartBuilder grip = builder.part("polymer-grip", GL20.GL_TRIANGLES, attributes,
+            diffuse(new Color(0.055f, 0.065f, 0.07f, 1f)));
+        MeshPartBuilder sights = builder.part("front-sight-and-trigger", GL20.GL_TRIANGLES, attributes,
+            diffuse(new Color(0.035f, 0.04f, 0.045f, 1f)));
+        addBox(slide, 0f, 0.17f, -0.10f, 0.18f, 0.17f, 0.62f);
+        addBox(slide, 0f, 0.055f, -0.24f, 0.12f, 0.06f, 0.28f);
+        addBox(grip, 0f, -0.13f, 0.16f, 0.15f, 0.42f, 0.20f);
+        addBox(grip, 0f, -0.32f, 0.22f, 0.19f, 0.08f, 0.22f);
+        addBox(sights, 0f, 0.275f, -0.35f, 0.055f, 0.045f, 0.08f);
+        addBox(sights, 0f, 0.275f, 0.14f, 0.075f, 0.05f, 0.08f);
+        addBox(sights, 0.0f, -0.03f, 0.015f, 0.045f, 0.16f, 0.035f);
+        pistolModel = builder.end();
+        ownedModels.add(pistolModel);
+
+        Material flashMaterial = new Material(
+            ColorAttribute.createDiffuse(new Color(1f, 0.70f, 0.24f, 0.86f)),
+            ColorAttribute.createEmissive(new Color(1f, 0.34f, 0.05f, 1f)),
+            new com.badlogic.gdx.graphics.g3d.attributes.BlendingAttribute(
+                GL20.GL_SRC_ALPHA, GL20.GL_ONE, 0.88f));
+        pistolFlashModel = new ModelBuilder().createCone(0.20f, 0.58f, 0.20f, 8,
+            flashMaterial, attributes);
+        ownedModels.add(pistolFlashModel);
+
+        Material bulletMaterial = new Material(
+            ColorAttribute.createDiffuse(new Color(1f, 0.80f, 0.42f, 1f)),
+            ColorAttribute.createEmissive(new Color(1f, 0.38f, 0.06f, 1f)));
+        footBulletModel = new ModelBuilder().createCylinder(0.065f, 1.45f, 0.065f,
+            8, bulletMaterial, attributes);
+        ownedModels.add(footBulletModel);
+    }
+
+    private void updateAnimals(float delta) {
+        for (Animal animal : animals) {
+            if (animal.knockdownTimer > 0f) {
+                animal.knockdownTimer -= delta;
+                continue;
+            }
+            float distance = animal.position.dst(actorPosition);
+            if (distance < 42f) {
+                animal.panicTimer = Math.max(animal.panicTimer, distance < 20f ? 7f : 3.5f);
+                temporary.set(animal.position).sub(actorPosition);
+                if (temporary.len2() < 0.1f) temporary.set(1f, 0f, 0f);
+                animal.target.set(animal.position).mulAdd(temporary.nor(), 85f);
+            }
+            animal.panicTimer = Math.max(0f, animal.panicTimer - delta);
+            if (animal.panicTimer <= 0f && (animal.position.dst2(animal.target) < 16f
+                || random.nextFloat() < delta * 0.013f)) {
+                float angle = random.nextFloat() * MathUtils.PI2;
+                float radius = 18f + random.nextFloat() * 62f;
+                animal.target.set(animal.position.x + MathUtils.cos(angle) * radius, 0f,
+                    animal.position.z + MathUtils.sin(angle) * radius);
+            }
+            temporary.set(animal.target).sub(animal.position);
+            temporary.y = 0f;
+            float targetDistance = temporary.len();
+            if (targetDistance > 0.6f) {
+                temporary.scl(1f / targetDistance);
+                float speed = animal.panicTimer > 0f ? (animal.species == 0 ? 8f : 6.2f) : 1.25f;
+                animal.position.mulAdd(temporary, speed * delta);
+                animal.yaw = MathUtils.atan2(temporary.x, -temporary.z) * MathUtils.radiansToDegrees;
+                animal.walkPhase += delta * (animal.panicTimer > 0f ? 18f : 5.5f);
+            }
+            animal.position.y = TerrainWorld.surfaceHeightAt(animal.position.x, animal.position.z) + 0.08f;
         }
     }
 
