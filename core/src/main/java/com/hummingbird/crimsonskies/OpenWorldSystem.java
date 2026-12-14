@@ -130,6 +130,21 @@ public final class OpenWorldSystem implements Disposable {
     public int getWantedStars() { return MathUtils.clamp((int)Math.ceil(wantedLevel), 0, 5); }
     public int getCash() { return cash; }
     public float getHealth() { return footHealth; }
+    public float getStamina() { return footStamina; }
+    public int getNearbyPedestrianCount() {
+        int count = 0;
+        for (Pedestrian pedestrian : pedestrians) {
+            if (pedestrian.knockdownTimer <= 0f && pedestrian.position.dst2(actorPosition) < 850f * 850f) count++;
+        }
+        return count;
+    }
+    public int getNearbyAnimalCount() {
+        int count = 0;
+        for (Animal animal : animals) {
+            if (animal.position.dst2(actorPosition) < 1400f * 1400f) count++;
+        }
+        return count;
+    }
     public float getSpeedKph() { return occupiedCar == null ? 0f : Math.abs(occupiedCar.speed) * 3.6f; }
     public int getFuelPercent() { return occupiedCar == null ? 0 : MathUtils.clamp((int)occupiedCar.fuel, 0, 100); }
     public String getAmmoDisplay() { return pistolAmmo + "/" + pistolReserve; }
@@ -552,8 +567,12 @@ public final class OpenWorldSystem implements Disposable {
                 pedestrian.target.set(pedestrian.position).mulAdd(temporary, 80f);
             } else if (pedestrian.position.dst2(pedestrian.target) < 4f
                 || random.nextFloat() < delta * 0.018f) {
-                pedestrian.target.set(CITY_X + random.nextFloat() * 1480f - 740f,
-                    0f, CITY_Z + random.nextFloat() * 1480f - 740f);
+                float wanderAngle = random.nextFloat() * MathUtils.PI2;
+                float wanderRadius = 16f + random.nextFloat() * 88f;
+                pedestrian.target.set(
+                    pedestrian.spawnPosition.x + MathUtils.cos(wanderAngle) * wanderRadius,
+                    0f,
+                    pedestrian.spawnPosition.z + MathUtils.sin(wanderAngle) * wanderRadius);
             }
 
             temporary.set(pedestrian.target).sub(pedestrian.position);
@@ -1210,7 +1229,6 @@ public final class OpenWorldSystem implements Disposable {
                 float yaw = MathUtils.atan2(chosen.x - x, chosen.z - z)
                     * MathUtils.radiansToDegrees + (townRandom.nextBoolean() ? 90f : -90f);
                 houseInstance.transform.idt().translate(x, ground + 0.1f, z).rotate(Vector3.Y, yaw);
-                settlementProps.add(houseInstance);
                 buildings.add(new Building(houseInstance, x, z, 7.2f, 6.0f, 8.5f));
             }
             ModelInstance tower = new ModelInstance(waterTowerModel);
@@ -1584,7 +1602,6 @@ public final class OpenWorldSystem implements Disposable {
             }
         }
         for (Pedestrian pedestrian : pedestrians) {
-            if (pedestrian.knockdownTimer > 0f && pedestrian.knockdownTimer < 8f) continue;
             if (Vector3.dst2(renderX, 0f, renderZ,
                 pedestrian.position.x, 0f, pedestrian.position.z) > 1050f * 1050f) continue;
             pedestrian.render(batch, environment);
@@ -1598,8 +1615,9 @@ public final class OpenWorldSystem implements Disposable {
             bullet.direction.set(bullet.velocity).nor();
             bullet.orientation.setFromCross(Vector3.Y, bullet.direction);
             bullet.midpoint.set(bullet.previous).lerp(bullet.position, 0.5f);
+            float visibleLength = Math.max(1.45f, bullet.previous.dst(bullet.position) + 0.65f);
             bullet.instance.transform.idt().translate(bullet.midpoint).rotate(bullet.orientation)
-                .scale(0.78f, 1f, 0.78f);
+                .scale(0.92f, visibleLength / 1.45f, 0.92f);
             batch.render(bullet.instance, environment);
         }
         if (onFoot && occupiedCar == null) {
@@ -1610,12 +1628,12 @@ public final class OpenWorldSystem implements Disposable {
             batch.render(playerAvatar, environment);
 
             playerPistol.transform.idt().translate(footPosition).rotate(Vector3.Y, footYaw)
-                .translate(0.49f, 1.42f + bob, -0.10f)
-                .rotate(Vector3.X, -10f).scale(0.82f, 0.82f, 0.82f);
+                .translate(0.47f, 1.39f + bob, -0.22f)
+                .rotate(Vector3.X, -10f).scale(1.18f, 1.18f, 1.18f);
             batch.render(playerPistol, environment);
             if (muzzleFlashTimer > 0f) {
                 pistolFlash.transform.idt().translate(footPosition).rotate(Vector3.Y, footYaw)
-                    .translate(0.49f, 1.48f + bob, -0.53f)
+                    .translate(0.47f, 1.48f + bob, -0.68f)
                     .rotate(Vector3.X, -90f)
                     .scale(0.7f + muzzleFlashTimer * 4f, 0.85f, 0.7f + muzzleFlashTimer * 4f);
                 batch.render(pistolFlash, environment);
@@ -1708,6 +1726,20 @@ public final class OpenWorldSystem implements Disposable {
             if (Math.abs(px - x) > radius || Math.abs(py - y) > radius) continue;
             renderer.setColor(new Color(0.96f,0.78f,0.38f,0.9f));
             renderer.circle(px, py, 1.8f, 6);
+        }
+        for (Animal animal : animals) {
+            float px = x + (animal.position.x - actorPosition.x) * scale;
+            float py = y - (animal.position.z - actorPosition.z) * scale;
+            if (Math.abs(px - x) > radius || Math.abs(py - y) > radius) continue;
+            renderer.setColor(new Color(0.40f, 0.84f, 0.43f, 0.95f));
+            renderer.circle(px, py, 2.0f, 6);
+        }
+        for (Settlement settlement : settlements) {
+            float px = x + (settlement.center.x - actorPosition.x) * scale;
+            float py = y - (settlement.center.z - actorPosition.z) * scale;
+            if (Math.abs(px - x) > radius || Math.abs(py - y) > radius) continue;
+            renderer.setColor(new Color(0.77f, 0.72f, 0.96f, 0.95f));
+            renderer.circle(px, py, 4.0f, 4);
         }
         renderer.setColor(new Color(0.34f, 0.96f, 0.88f, 1f));
         renderer.circle(x, y, 4.5f, 12);
