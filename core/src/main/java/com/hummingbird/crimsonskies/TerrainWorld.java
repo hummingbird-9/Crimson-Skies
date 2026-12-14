@@ -42,6 +42,15 @@ public final class TerrainWorld implements Disposable {
     private static final int VOLCANO_DORMANT = 0;
     private static final int VOLCANO_STEAMING = 1;
     private static final int VOLCANO_DANGEROUS = 2;
+
+    public static final int BIOME_COAST = 0;
+    public static final int BIOME_PLAINS = 1;
+    public static final int BIOME_FOREST = 2;
+    public static final int BIOME_HIGHLANDS = 3;
+    public static final int BIOME_VOLCANIC = 4;
+    public static final int BIOME_RIVERLAND = 5;
+    public static final int BIOME_MINING = 6;
+
     private static final float[] MINING_TUNNEL_Z = {-900f, -2200f, -3450f};
     private static final float MINING_TUNNEL_HALF_LENGTH = 178f;
     private static final float MINING_TUNNEL_HALF_WIDTH = 82f;
@@ -148,6 +157,31 @@ public final class TerrainWorld implements Disposable {
     public static float cityCenterX() { return CITY_CENTER_X; }
     public static float cityCenterZ() { return CITY_CENTER_Z; }
     public static float cityGroundLevel() { return CITY_GROUND_LEVEL; }
+
+    /** Stable biome classification shared by settlements, wildlife and scenery. */
+    public static int biomeAt(float x, float z) {
+        if (isHydraulicMiningZone(x, z)) return BIOME_MINING;
+        float baseHeight = baseTerrainHeight(x, z);
+        if (volcanoDistanceAt(x, z) < 215f && baseHeight > 12f) return BIOME_VOLCANIC;
+        if (riverDistanceAt(x, z) < 68f && baseHeight > 5f) return BIOME_RIVERLAND;
+        float height = surfaceHeightAt(x, z);
+        if (height < 8.5f) return BIOME_COAST;
+        if (height > 112f) return BIOME_HIGHLANDS;
+        return valueNoise(x * 0.00082f, z * 0.00082f, 833) > -0.06f
+            ? BIOME_FOREST : BIOME_PLAINS;
+    }
+
+    public static String biomeName(int biome) {
+        switch (biome) {
+            case BIOME_COAST: return "COAST";
+            case BIOME_FOREST: return "FOREST";
+            case BIOME_HIGHLANDS: return "HIGHLANDS";
+            case BIOME_VOLCANIC: return "VOLCANIC RIDGE";
+            case BIOME_RIVERLAND: return "RIVERLAND";
+            case BIOME_MINING: return "MINING DISTRICT";
+            default: return "PLAINS";
+        }
+    }
 
     public static float miningChannelCenterX(float z) {
         return mineMainChannelX(z);
