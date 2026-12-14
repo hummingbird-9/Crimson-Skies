@@ -80,6 +80,14 @@ The current priority is to make the sandbox flight and combat feel good before b
 
 Aircraft and mission data will remain in the shared Java core so desktop and web builds stay in sync.
 
+## Downtown ground sandbox
+
+The free-flight world also contains a low-poly downtown district with a street grid, mid-rise blocks, a civic park, sidewalk lamps, civilian traffic and pedestrians. The 3D world is rendered internally at 480×270 and enlarged with nearest-neighbour filtering for a chunky early-2000s console look; the flight and ground HUD remains sharp at the display resolution.
+
+Land the aircraft and press **F** to get out. Downtown is marked in purple on the flight radar. On foot, use **W/S** to walk, **A/D** to turn, **Q/E** to strafe, and **Left Shift** to run. Press **F** beside a civilian car to take it, then use **W/S** to accelerate/reverse, **A/D** to steer, and **Space** to brake. Press **F** again to leave the car, or walk back to the parked aircraft and press **F** to return to flying.
+
+Pedestrians wander around the sidewalks and flee when trouble starts. **X** throws a punch; **Z** fires the on-foot sidearm; **R** reloads; and **B** buys first aid for $100. Damaging civilians or stealing vehicles raises a wanted level and brings police cruisers into the chase. Green cash bundles are scattered around downtown and award $50 each when collected. The minimap shows cars, pedestrians, police and uncollected cash.
+
 ## Aircraft model credits
 
 The F-16, Rafale, Gripen, Su-27, F-14, F-15, F-22, F-35, F/A-18, MiG-29 and Typhoon aircraft models are from
