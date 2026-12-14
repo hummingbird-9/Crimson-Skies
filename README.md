@@ -41,7 +41,7 @@ The art and rendering lean into a low-poly late-90s look: nearest-filtered pixel
 | 1–8 | Select F-16, F-14, F-15, F-22, F-35, F/A-18, MiG-29 or Typhoon |
 | G | Extend / retract landing gear |
 | Space (on ground) | Wheel brakes |
-| R | Reset the test area |
+| R | Sprint on foot / reset the test area after a crash |
 | Esc | Return to the hangar / start screen |
 | Left / Right (hangar) | Select an unlocked aircraft |
 | Enter / Space (hangar) | Start flight |
@@ -84,9 +84,9 @@ Aircraft and mission data will remain in the shared Java core so desktop and web
 
 The free-flight world also contains a low-poly downtown district with a street grid, mid-rise blocks, a civic park, sidewalk lamps, civilian traffic and pedestrians. The 3D world is rendered internally at 480×270 and enlarged with nearest-neighbour filtering for a chunky early-2000s console look; the flight and ground HUD remains sharp at the display resolution.
 
-Land the aircraft and press **F** to get out. Downtown is marked in purple on the flight radar. On foot, use **W/S** to walk, **A/D** to turn, **Q/E** to strafe, and **Left Shift** to run. Press **F** beside a civilian car to take it, then use **W/S** to accelerate/reverse, **A/D** to steer, and **Space** to brake. Press **F** again to leave the car, or walk back to the parked aircraft and press **F** to return to flying.
+Land the aircraft and press **T** to get out. Downtown is marked in purple on the flight radar. On foot, use **W/S** to walk, **A/D** to turn, **Q/E** to strafe, and hold **R** to sprint (Left Shift also works). Press **F** beside a civilian car to take it, then use **W/S** to accelerate/reverse, **A/D** to steer, and **Space** to brake. Press **F** again to leave the car, or walk back to the parked aircraft and press **F** to return to flying.
 
-Pedestrians wander around the sidewalks and flee when trouble starts. **X** throws a punch; **Z** fires the on-foot sidearm; **R** reloads; and **B** buys first aid for $100. Damaging civilians or stealing vehicles raises a wanted level and brings police cruisers into the chase. Green cash bundles are scattered around downtown and award $50 each when collected. Two fuel stations are marked in gold on the minimap; player-driven cars consume fuel and can be refilled there for $50 with **B**. The minimap shows cars, pedestrians, police, cash and fuel stations.
+Pedestrians wander around the sidewalks and flee when trouble starts. **X** throws a punch; **Z** fires the on-foot sidearm; **G** reloads; and **B** buys first aid for $100. Damaging civilians or stealing vehicles raises a wanted level and brings police cruisers into the chase. Green cash bundles are scattered around downtown and award $50 each when collected. Two fuel stations are marked in gold on the minimap; player-driven cars consume fuel and can be refilled there for $50 with **B**. The minimap shows cars, pedestrians, police, cash and fuel stations.
 
 ## Aircraft model credits
 
