@@ -60,6 +60,7 @@ public final class OpenWorldSystem implements Disposable {
     private Model wheelModel;
     private Model[] pedestrianModels;
     private Model cashPickupModel;
+    private ModelInstance playerAvatar;
     private ModelInstance citySurfaceInstance;
     private Car occupiedCar;
     private boolean onFoot;
@@ -83,6 +84,7 @@ public final class OpenWorldSystem implements Disposable {
         placeBuildings();
         buildVehicleModels();
         buildPedestrianModels();
+        playerAvatar = new ModelInstance(pedestrianModels[6]);
         buildCashPickupModel();
         placeCashPickups();
         populateTraffic();
@@ -950,6 +952,10 @@ public final class OpenWorldSystem implements Disposable {
             if (pedestrian.position.dst2(new Vector3(focusX, pedestrian.position.y, focusZ))
                 > 1500f * 1500f) continue;
             pedestrian.render(batch, environment);
+        }
+        if (onFoot && occupiedCar == null) {
+            playerAvatar.transform.idt().translate(footPosition).rotate(Vector3.Y, footYaw);
+            batch.render(playerAvatar, environment);
         }
         for (CashPickup pickup : cashPickups) {
             if (pickup.collected || Vector3.dst2(focusX, pickup.position.y, focusZ,
