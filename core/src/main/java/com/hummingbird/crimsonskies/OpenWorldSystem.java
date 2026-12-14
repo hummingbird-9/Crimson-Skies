@@ -618,7 +618,7 @@ public final class OpenWorldSystem implements Disposable {
                 dx = direction;
                 dz = 0f;
             }
-            Car car = new Car(random.nextInt(4), x, z, MathUtils.atan2(dx, -dz)
+            Car car = new Car(random.nextInt(5), x, z, MathUtils.atan2(dx, -dz)
                 * MathUtils.radiansToDegrees, true);
             car.direction.set(dx, 0f, dz);
             car.speed = 8.5f + random.nextFloat() * 8.0f;
@@ -867,10 +867,11 @@ public final class OpenWorldSystem implements Disposable {
     }
 
     private void buildVehicleModels() {
-        vehicleModels = new Model[4];
+        vehicleModels = new Model[5];
         Color[] paints = {
             new Color(0.72f, 0.17f, 0.12f, 1f), new Color(0.13f, 0.28f, 0.42f, 1f),
-            new Color(0.66f, 0.65f, 0.58f, 1f), new Color(0.18f, 0.22f, 0.20f, 1f)
+            new Color(0.66f, 0.65f, 0.58f, 1f), new Color(0.18f, 0.22f, 0.20f, 1f),
+            new Color(0.69f, 0.58f, 0.31f, 1f)
         };
         for (int type = 0; type < vehicleModels.length; type++) {
             ModelBuilder builder = new ModelBuilder();
@@ -892,16 +893,26 @@ public final class OpenWorldSystem implements Disposable {
             MeshPartBuilder taillamp = builder.part("tail-lamps", GL20.GL_TRIANGLES, attributes,
                 new Material(ColorAttribute.createDiffuse(new Color(0.65f,0.035f,0.025f,1f)),
                     ColorAttribute.createEmissive(new Color(0.36f,0.008f,0.004f,1f))));
-            float width = type == 2 ? 2.45f : 2.12f;
-            float length = type == 2 ? 5.2f : (type == 1 ? 4.5f : 4.7f);
+            float width = (type == 2 || type == 4) ? 2.45f : 2.12f;
+            float length = type == 2 ? 5.2f : (type == 4 ? 6.1f : (type == 1 ? 4.5f : 4.7f));
             addBox(body, 0f, 0.92f, 0f, width, 0.78f, length);
-            addBox(body, 0f, 1.48f, 0.36f, width * 0.82f, 0.72f, type == 1 ? 1.45f : 2.0f);
-            addBox(body, 0f, 1.34f, -length * 0.39f, width * 0.94f, 0.28f, 0.78f);
-            addBox(body, 0f, 1.30f, length * 0.40f, width * 0.94f, 0.32f, 0.55f);
-            addBox(glass, 0f, 1.53f, -0.66f, width * 0.73f, 0.48f, 0.045f);
-            addBox(glass, 0f, 1.53f, 1.35f, width * 0.72f, 0.45f, 0.045f);
-            addBox(glass, -width * 0.415f, 1.53f, 0.36f, 0.035f, 0.42f, 1.45f);
-            addBox(glass,  width * 0.415f, 1.53f, 0.36f, 0.035f, 0.42f, 1.45f);
+            if (type == 4) {
+                // A tall square cargo box and a forward cab make the delivery van
+                // read as a different vehicle silhouette at the game's low resolution.
+                addBox(body, 0f, 1.82f, 0.78f, width * 0.90f, 1.65f, 3.25f);
+                addBox(body, 0f, 1.53f, -1.52f, width * 0.84f, 0.92f, 1.50f);
+                addBox(glass, 0f, 1.70f, -2.30f, width * 0.72f, 0.46f, 0.045f);
+                addBox(glass, -width * 0.425f, 1.70f, -1.52f, 0.035f, 0.42f, 1.10f);
+                addBox(glass,  width * 0.425f, 1.70f, -1.52f, 0.035f, 0.42f, 1.10f);
+            } else {
+                addBox(body, 0f, 1.48f, 0.36f, width * 0.82f, 0.72f, type == 1 ? 1.45f : 2.0f);
+                addBox(body, 0f, 1.34f, -length * 0.39f, width * 0.94f, 0.28f, 0.78f);
+                addBox(body, 0f, 1.30f, length * 0.40f, width * 0.94f, 0.32f, 0.55f);
+                addBox(glass, 0f, 1.53f, -0.66f, width * 0.73f, 0.48f, 0.045f);
+                addBox(glass, 0f, 1.53f, 1.35f, width * 0.72f, 0.45f, 0.045f);
+                addBox(glass, -width * 0.415f, 1.53f, 0.36f, 0.035f, 0.42f, 1.45f);
+                addBox(glass,  width * 0.415f, 1.53f, 0.36f, 0.035f, 0.42f, 1.45f);
+            }
             addBox(trim, 0f, 0.47f, -length * 0.47f, width * 0.98f, 0.20f, 0.15f);
             addBox(trim, 0f, 0.47f, length * 0.47f, width * 0.98f, 0.20f, 0.15f);
             addBox(chrome, 0f, 0.78f, -length * 0.505f, width * 0.42f, 0.26f, 0.035f);
@@ -1026,7 +1037,8 @@ public final class OpenWorldSystem implements Disposable {
         car.body.transform.idt().translate(car.position).rotate(Vector3.Y, car.yaw);
         batch.render(car.body, currentEnvironment);
         float[] wheelX = {-1.04f, 1.04f, -1.04f, 1.04f};
-        float[] wheelZ = {-1.48f, -1.48f, 1.48f, 1.48f};
+        float wheelbase = car.type == 4 ? 1.95f : (car.type == 2 ? 1.65f : 1.48f);
+        float[] wheelZ = {-wheelbase, -wheelbase, wheelbase, wheelbase};
         for (int i = 0; i < car.wheels.length; i++) {
             car.wheels[i].transform.idt().translate(car.position).rotate(Vector3.Y, car.yaw)
                 .translate(wheelX[i], 0.47f, wheelZ[i]).rotate(Vector3.Z, 90f)
@@ -1217,6 +1229,7 @@ public final class OpenWorldSystem implements Disposable {
     private final class Car {
         final Vector3 position = new Vector3();
         final Vector3 direction = new Vector3(0f, 0f, -1f);
+        final int type;
         final ModelInstance body;
         final ModelInstance[] wheels = new ModelInstance[4];
         final String displayName;
@@ -1231,11 +1244,12 @@ public final class OpenWorldSystem implements Disposable {
 
         Car(int type, float x, float z, float yaw, boolean traffic) {
             position.set(x, TerrainWorld.surfaceHeightAt(x, z) + 0.08f, z);
+            this.type = type;
             this.yaw = yaw;
             this.traffic = traffic;
             body = new ModelInstance(vehicleModels[type]);
             for (int i = 0; i < wheels.length; i++) wheels[i] = new ModelInstance(wheelModel);
-            displayName = new String[] {"CIVIC SEDAN", "SPORT COUPE", "UTILITY WAGON", "PATROL SEDAN"}[type];
+            displayName = new String[] {"CIVIC SEDAN", "SPORT COUPE", "UTILITY WAGON", "PATROL SEDAN", "DELIVERY VAN"}[type];
         }
     }
 
