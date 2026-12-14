@@ -1440,7 +1440,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         terrainWorld.render(modelBatch, environment, player.position.x, player.position.z);
         openWorld.render(modelBatch, environment, player.position.x, player.position.z);
         for (ModelInstance cloud : cloudInstances.values()) modelBatch.render(cloud, environment);
-        if (cameraMode == 0 && !openWorld.isOnFoot()) player.render(modelBatch);
+        if (cameraMode == 0) player.render(modelBatch);
         for (Enemy enemy : enemies) if (enemy.active) enemy.aircraft.render(modelBatch);
         for (GroundGun gun : missionGroundGuns) if (gun.active) gun.render(modelBatch);
         if (!playerCrashed && vaporConeStrength > 0.04f && playerVelocity.len2() > 0.001f) {
