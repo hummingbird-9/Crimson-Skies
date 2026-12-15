@@ -1283,7 +1283,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         font.draw(spriteBatch, modeHeading, width * 0.068f, height * 0.815f);
 
         font.setColor(new Color(0.82f, 0.88f, 0.91f, 1f));
-        font.draw(spriteBatch, "DEVELOPMENT BUILD  /  ALL 14 AIRCRAFT AVAILABLE",
+        font.draw(spriteBatch, "DEVELOPMENT BUILD  /  ALL 17 AIRCRAFT AVAILABLE",
             width * 0.068f, height * 0.765f);
         font.setColor(new Color(0.58f, 0.70f, 0.76f, 1f));
         font.draw(spriteBatch, selectedGameMode == 1
@@ -4222,14 +4222,20 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             panelX + 11f, panelY + 61f);
         font.draw(spriteBatch, "TGT  " + targetName + "   RNG  " + range,
             panelX + 11f, panelY + 42f);
+        boolean hasGun = player.stats.armed;
+        boolean hasMissileRail = player.stats.armed && player.stats != AircraftStats.P40;
         font.setColor(new Color(0.40f, 0.88f, 0.89f, 1f));
-        font.draw(spriteBatch, "GUN  READY     MSL  INF",
+        font.draw(spriteBatch, "GUN  " + (hasGun ? "READY" : "N/A")
+            + "     MSL  " + (hasMissileRail ? "INF" : "N/A"),
             panelX + 11f, panelY + 23f);
-        font.setColor(missileCooldown <= 0.02f ? new Color(0.32f, 1f, 0.70f, 1f)
-            : new Color(1f, 0.72f, 0.27f, 1f));
-        font.draw(spriteBatch, missileCooldown <= 0.02f ? "MISSILE  READY"
-            : "MISSILE  RELOAD  " + String.format(java.util.Locale.ROOT, "%.1f", missileCooldown) + "S",
-            panelX + 11f, panelY + 6f);
+        font.setColor(hasMissileRail
+            ? (missileCooldown <= 0.02f ? new Color(0.32f, 1f, 0.70f, 1f)
+                : new Color(1f, 0.72f, 0.27f, 1f))
+            : new Color(0.60f, 0.72f, 0.75f, 1f));
+        String missileState = !hasMissileRail ? "NO MISSILE RAILS"
+            : (missileCooldown <= 0.02f ? "MISSILE  READY"
+                : "MISSILE  RELOAD  " + String.format(java.util.Locale.ROOT, "%.1f", missileCooldown) + "S");
+        font.draw(spriteBatch, missileState, panelX + 11f, panelY + 6f);
         font.getData().setScale(1.05f);
         spriteBatch.end();
 
