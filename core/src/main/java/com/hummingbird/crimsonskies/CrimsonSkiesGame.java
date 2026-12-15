@@ -1377,6 +1377,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     }
 
     private void startSandbox() {
+        Gdx.input.setCursorCatched(false);
         if (!isPlaneUnlocked(playerAircraftIndex)) playerAircraftIndex = 0;
         missionOneActive = missionOneSelected;
         missionOneComplete = false;
