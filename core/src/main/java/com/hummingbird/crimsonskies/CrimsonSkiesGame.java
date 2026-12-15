@@ -1862,16 +1862,24 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         pitchRate = MathUtils.lerp(pitchRate,
             pitchInput * 76f * authority * player.stats.pitchControl
                 * (1f - player.tailDamage * 0.28f), controlResponse);
-        // Angular acceleration: holding A/D builds roll rate; reversing the
-        // input brakes the current rotation before accelerating the other way.
-        float rollLimit = 188f * authority * player.stats.rollControl
+        // A/D is a hold-to-accelerate roll control. The rotation builds while
+        // a key is held, but rapidly brakes when released so a glide never
+        // keeps the aircraft slowly rolling by itself.
+        float rollAuthority = authority * player.stats.rollControl
             * (1f - wingDamage * 0.34f);
-        if (Math.abs(rollInput) > 0.001f) {
-            rollRate += rollInput * 420f * authority * player.stats.rollControl
-                * (1f - wingDamage * 0.34f) * delta;
+        float rollLimit = 210f * rollAuthority;
+        float desiredRollRate = rollInput * rollLimit;
+        float rollAcceleration;
+        if (Math.abs(rollInput) < 0.001f) {
+            rollAcceleration = 1180f * Math.max(0.55f, rollAuthority);
+        } else if (rollRate * rollInput < 0f) {
+            // Reversing the stick first arrests the previous spin decisively.
+            rollAcceleration = 1420f * Math.max(0.55f, rollAuthority);
         } else {
-            rollRate *= (float)Math.exp(-1.8f * delta);
+            rollAcceleration = 760f * Math.max(0.55f, rollAuthority);
         }
+        float rollStep = rollAcceleration * delta;
+        rollRate += MathUtils.clamp(desiredRollRate - rollRate, -rollStep, rollStep);
         rollRate = MathUtils.clamp(rollRate, -rollLimit, rollLimit);
         yawRate = MathUtils.lerp(yawRate,
             yawInput * 16f * authority * player.stats.yawControl
@@ -3329,6 +3337,76 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     }
 
 
+    /**
+     * Returns -1 outside seeker awareness, 0 for a weak/approaching solution,
+     * 1 for a valid missile seeker cone, and 2 for a completed missile lock.
+     */
+    private int missileLockBracketTier(Vector3 targetPosition, boolean fullyLocked,
+                                       float maximumRange, float minimumAlignment) {
+        if (fullyLocked) return 2;
+        if (playerAboveClouds() || player == null || player.stats == null
+            || !player.stats.armed || player.stats == AircraftStats.P40) return -1;
+
+        player.getForward(forward);
+        radarContact.set(targetPosition).sub(player.position);
+        float distance = radarContact.len();
+        if (distance < 1f || distance > maximumRange * 1.55f) return -1;
+        float alignment = radarContact.scl(1f / distance).dot(forward);
+        if (distance <= maximumRange && alignment >= minimumAlignment) return 1;
+        if (alignment >= 0.34f) return 0;
+        return -1;
+    }
+
+    private void setMissileBracketColor(int tier) {
+        if (tier >= 2) shapes.setColor(new Color(1f, 0.18f, 0.16f, 1f));
+        else if (tier == 1) shapes.setColor(new Color(0.24f, 1f, 0.48f, 0.96f));
+        else shapes.setColor(new Color(1f, 0.78f, 0.20f, 0.88f));
+    }
+
+    private void drawCornerBracket(float x, float y, float halfSize) {
+        float arm = halfSize * 0.42f;
+        shapes.line(x - halfSize, y - halfSize, x - halfSize + arm, y - halfSize);
+        shapes.line(x - halfSize, y - halfSize, x - halfSize, y - halfSize + arm);
+        shapes.line(x + halfSize - arm, y - halfSize, x + halfSize, y - halfSize);
+        shapes.line(x + halfSize, y - halfSize, x + halfSize, y - halfSize + arm);
+        shapes.line(x - halfSize, y + halfSize - arm, x - halfSize, y + halfSize);
+        shapes.line(x - halfSize, y + halfSize, x - halfSize + arm, y + halfSize);
+        shapes.line(x + halfSize - arm, y + halfSize, x + halfSize, y + halfSize);
+        shapes.line(x + halfSize, y + halfSize - arm, x + halfSize, y + halfSize);
+    }
+
+    private void drawEnemyMissileBrackets(float width, float height) {
+        if (player == null || playerCrashed || enemies.isEmpty()) return;
+        shapes.setProjectionMatrix(cameraProjection(width, height));
+        shapes.begin(ShapeRenderer.ShapeType.Line);
+        for (Enemy enemy : enemies) {
+            if (!enemy.active) continue;
+            float distance = player.position.dst(enemy.aircraft.position);
+            boolean fullyLocked = enemy == missileLockTarget
+                && missileLockTimer >= MISSILE_LOCK_SECONDS
+                && findLockTarget() == enemy;
+            int tier = missileLockBracketTier(enemy.aircraft.position, fullyLocked,
+                MISSILE_LOCK_RANGE, MISSILE_LOCK_DOT);
+            if (tier < 0) continue;
+
+            targetScreen.set(enemy.aircraft.position).add(0f, 5.2f, 0f);
+            radarContact.set(targetScreen).sub(camera.position);
+            if (radarContact.dot(camera.direction) <= 0f) continue;
+            camera.project(targetScreen);
+            if (targetScreen.z < 0f || targetScreen.z > 1f
+                || targetScreen.x < 12f || targetScreen.x > width - 12f
+                || targetScreen.y < 12f || targetScreen.y > height - 12f) continue;
+
+            setMissileBracketColor(tier);
+            float size = MathUtils.clamp(2400f / Math.max(180f, distance), 13f, 31f);
+            drawCornerBracket(targetScreen.x, targetScreen.y, size);
+            float tick = size * 0.34f;
+            shapes.line(targetScreen.x - tick, targetScreen.y, targetScreen.x + tick, targetScreen.y);
+            shapes.line(targetScreen.x, targetScreen.y - tick, targetScreen.x, targetScreen.y + tick);
+        }
+        shapes.end();
+    }
+
     private void drawMultiplayerStatus(float width, float height) {
         spriteBatch.setProjectionMatrix(cameraProjection(width, height));
         spriteBatch.begin();
@@ -3355,9 +3433,21 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             float px = MathUtils.clamp(targetScreen.x, 22f, width - 22f);
             float py = MathUtils.clamp(targetScreen.y, 22f, height - 22f);
             float box = pilot == selectedRemotePilot ? 22f : 14f;
-            shapes.setColor(pilot == selectedRemotePilot
-                ? new Color(1f, 0.72f, 0.25f, 0.98f)
-                : new Color(0.32f, 0.90f, 1f, 0.78f));
+            if (pilot.mode == 0) {
+                boolean fullyLocked = pilot == missileLockRemote
+                    && remoteMissileLockTimer >= MISSILE_LOCK_SECONDS
+                    && findRemoteLockTarget() == pilot;
+                int tier = missileLockBracketTier(pilot.aircraft.position, fullyLocked,
+                    MISSILE_LOCK_RANGE * 1.55f, 0.66f);
+                if (tier >= 0) setMissileBracketColor(tier);
+                else shapes.setColor(pilot == selectedRemotePilot
+                    ? new Color(1f, 0.72f, 0.25f, 0.98f)
+                    : new Color(0.32f, 0.90f, 1f, 0.78f));
+            } else {
+                shapes.setColor(pilot == selectedRemotePilot
+                    ? new Color(1f, 0.72f, 0.25f, 0.98f)
+                    : new Color(0.32f, 0.90f, 1f, 0.78f));
+            }
             if (targetScreen.x >= 12f && targetScreen.x <= width - 12f
                 && targetScreen.y >= 12f && targetScreen.y <= height - 12f
                 && targetScreen.z >= 0f && targetScreen.z <= 1f) {
@@ -4030,6 +4120,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         spriteBatch.end();
 
         drawMissionTargetBoxes(width, height);
+        drawEnemyMissileBrackets(width, height);
         if (multiplayerMode) drawMultiplayerContacts(width, height);
 
         // Keep the lead/boresight reticle visible in all three camera modes.
@@ -4054,46 +4145,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             shapes.end();
         }
 
-        // Box the selected hostile when it is in front of the camera.
-        if (remoteTarget != null) {
-            targetScreen.set(remoteTarget.aircraft.position).add(0f, 8f, 0f);
-            radarContact.set(targetScreen).sub(camera.position);
-            if (radarContact.dot(camera.direction) > 0f) {
-                camera.project(targetScreen);
-                if (targetScreen.x > 10f && targetScreen.x < width - 10f
-                    && targetScreen.y > 10f && targetScreen.y < height - 10f) {
-                    shapes.begin(ShapeRenderer.ShapeType.Line);
-                    shapes.setColor(locked ? new Color(1f, 0.72f, 0.22f, 0.98f)
-                        : new Color(0.34f, 0.92f, 1f, 0.96f));
-                    float box = locked ? 34f : 25f;
-                    shapes.rect(targetScreen.x - box, targetScreen.y - box, box * 2f, box * 2f);
-                    shapes.line(targetScreen.x - box - 6f, targetScreen.y,
-                        targetScreen.x - box + 2f, targetScreen.y);
-                    shapes.line(targetScreen.x + box - 2f, targetScreen.y,
-                        targetScreen.x + box + 6f, targetScreen.y);
-                    shapes.end();
-                }
-            }
-        } else if (target != null) {
-            radarContact.set(target.aircraft.position).sub(camera.position);
-            if (radarContact.dot(camera.direction) > 0f) {
-                targetScreen.set(target.aircraft.position);
-                camera.project(targetScreen);
-                if (targetScreen.x > 12f && targetScreen.x < width - 12f
-                    && targetScreen.y > 12f && targetScreen.y < height - 12f) {
-                    float box = locked ? 23f : (targetDistance > 3000f ? 21f : (targetDistance > 1300f ? 18f : 15f));
-                    shapes.begin(ShapeRenderer.ShapeType.Line);
-                    shapes.setColor(locked ? new Color(0.35f, 1f, 0.6f, 0.95f)
-                        : new Color(1f, 0.82f, 0.3f, 0.8f));
-                    shapes.rect(targetScreen.x - box, targetScreen.y - box, box * 2f, box * 2f);
-                    shapes.line(targetScreen.x - box - 7f, targetScreen.y,
-                        targetScreen.x - box + 2f, targetScreen.y);
-                    shapes.line(targetScreen.x + box - 2f, targetScreen.y,
-                        targetScreen.x + box + 7f, targetScreen.y);
-                    shapes.end();
-                }
-            }
-        }
+
 
 
         // World-space red boxes identify every remaining monitor and tunnel.
