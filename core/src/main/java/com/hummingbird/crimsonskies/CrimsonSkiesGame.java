@@ -3492,11 +3492,15 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 Projectile visual = new Projectile(origin,
                     new Vector3(direction).scl(projectileSpeed), false, 0f, null, missile);
                 visual.remoteVisualOnly = true;
-                visual.life = missile ? 7f : 5.6f;
+                visual.life = missile ? 26f : 5.6f;
                 String targetId = message.getString("targetId", "");
                 visual.remoteTarget = remotePilots.get(targetId);
                 projectiles.add(visual);
                 while (projectiles.size() > 180) projectiles.remove(0);
+            }
+        } else if ("miss".equals(type)) {
+            if (message.getString("shooterId", "").equals(multiplayerPlayerId)) {
+                showWeaponMessage("MISSILE EVADED  /  TARGET BROKE LOCK");
             }
         } else if ("hit".equals(type)) {
             String targetId = message.getString("targetId", "");
@@ -4907,7 +4911,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             this.damage = damage;
             this.target = target;
             this.missile = missile;
-            life = missile ? 7.0f : (playerOwned ? 5.6f : 2.8f);
+            life = missile ? 26.0f : (playerOwned ? 5.6f : 2.8f);
             instance = new ModelInstance(missile ? missileModel : (playerOwned ? playerBulletModel : enemyBulletModel));
             flameInstance = missile ? new ModelInstance(missileFlameModel) : null;
             coreFlameInstance = missile ? new ModelInstance(missileCoreModel) : null;
