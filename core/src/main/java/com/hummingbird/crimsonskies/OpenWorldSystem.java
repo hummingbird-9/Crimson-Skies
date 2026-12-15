@@ -171,10 +171,18 @@ public final class OpenWorldSystem implements Disposable {
     public int getCash() { return cash; }
     public float getHealth() { return footHealth; }
     public void applyRemoteDamage(float damage) {
-        if (!onFoot || occupiedCar != null) return;
-        footHealth = Math.max(0f, footHealth - Math.max(0f, damage));
-        showMessage(footHealth > 0f ? "HIT BY ENEMY PILOT  /  HEALTH " + (int)footHealth + "%"
-            : "DOWNED  /  WAITING FOR MULTIPLAYER RESPAWN");
+        if (!onFoot) return;
+        float amount = Math.max(0f, damage);
+        if (occupiedCar != null) {
+            occupiedCar.health = Math.max(0f, occupiedCar.health - amount);
+            footHealth = occupiedCar.health;
+            showMessage(footHealth > 0f ? "VEHICLE HIT BY PLAYER  /  BODY " + (int)footHealth + "%"
+                : "VEHICLE DISABLED  /  WAITING FOR MULTIPLAYER RESPAWN");
+        } else {
+            footHealth = Math.max(0f, footHealth - amount);
+            showMessage(footHealth > 0f ? "HIT BY ENEMY PILOT  /  HEALTH " + (int)footHealth + "%"
+                : "DOWNED  /  WAITING FOR MULTIPLAYER RESPAWN");
+        }
     }
     public float getStamina() { return footStamina; }
     public int getNearbyPedestrianCount() {
