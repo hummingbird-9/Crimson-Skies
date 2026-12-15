@@ -14,6 +14,6 @@ public final class WebLauncher {
         config.height = 0;
         config.useGL30 = true;
         config.powerPreference = "high-performance";
-        new WebApplication(new CrimsonSkiesGame(), config);
+        new WebApplication(new CrimsonSkiesGame(new CloudflareMultiplayerTransport()), config);
     }
 }

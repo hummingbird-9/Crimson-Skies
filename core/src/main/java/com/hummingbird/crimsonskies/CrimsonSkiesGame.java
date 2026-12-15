@@ -29,6 +29,8 @@ import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.utils.JsonReader;
+import com.badlogic.gdx.utils.JsonValue;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -134,6 +136,14 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private AircraftStats[] enemyAircraftProfiles;
     private Model cloudFormationModel;
     private final Map<Long, ModelInstance> cloudInstances = new HashMap<>();
+    private final MultiplayerTransport multiplayer;
+    private final JsonReader multiplayerJsonReader = new JsonReader();
+    private final Map<String, RemotePilot> remotePilots = new HashMap<>();
+    private String multiplayerPlayerId = "";
+    private String multiplayerRoom = "public";
+    private String multiplayerStatus = "OFFLINE";
+    private float multiplayerSendTimer;
+    private float multiplayerReconnectTimer;
     private TerrainWorld terrainWorld;
     private OpenWorldSystem openWorld;
     private Model playerBulletModel;
@@ -213,6 +223,15 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private final Quaternion renderedRotation = new Quaternion();
     private final Quaternion wheelAxisRotation = new Quaternion().setFromAxis(Vector3.Z, 90f);
     private int enemySerial;
+
+    public CrimsonSkiesGame() {
+        this(null);
+    }
+
+    public CrimsonSkiesGame(MultiplayerTransport multiplayer) {
+        this.multiplayer = multiplayer;
+        if (multiplayer != null) multiplayerRoom = multiplayer.room();
+    }
 
     @Override
     public void create() {
@@ -1506,8 +1525,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     @Override
     public void render() {
         float delta = Math.min(Gdx.graphics.getDeltaTime(), 1f / 30f);
-        if (started) update(delta);
-        else updateStartScreen(delta);
+        if (started) {
+            update(delta);
+            updateMultiplayer(delta);
+        } else updateStartScreen(delta);
 
         if (!started) {
             renderTitleScreen();
@@ -1532,6 +1553,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         for (ModelInstance cloud : cloudInstances.values()) modelBatch.render(cloud, environment);
         if (cameraMode == 0) player.render(modelBatch);
         for (Enemy enemy : enemies) if (enemy.active) enemy.aircraft.render(modelBatch);
+        for (RemotePilot pilot : remotePilots.values()) {
+            if (pilot.mode == 0 && pilot.secondsSinceUpdate < 8f) pilot.aircraft.render(modelBatch);
+        }
         for (GroundGun gun : missionGroundGuns) if (gun.active) gun.render(modelBatch);
         for (CramBattery battery : cramBatteries) if (battery.active) battery.render(modelBatch);
         if (!playerCrashed && vaporConeStrength > 0.04f && playerVelocity.len2() > 0.001f) {
@@ -3050,11 +3074,144 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         camera.up.rotate(camera.direction, MathUtils.sin(cameraShakeClock * 1.23f) * angle * 0.75f * intensity).nor();
     }
 
+
+    private void drawMultiplayerStatus(float width, float height) {
+        spriteBatch.setProjectionMatrix(cameraProjection(width, height));
+        spriteBatch.begin();
+        font.setColor(new Color(0.68f, 0.94f, 0.78f, 1f));
+        font.draw(spriteBatch, "MULTIPLAYER  " + multiplayerStatus + "  /  ROOM  "
+            + multiplayerRoom + "  /  OTHER PILOTS  " + remotePilots.size(),
+            22f, height - 24f);
+        spriteBatch.end();
+    }
+
+    private void updateMultiplayer(float delta) {
+        if (multiplayer == null) return;
+
+        if (!multiplayer.isConnected()) {
+            multiplayerReconnectTimer -= delta;
+            if (multiplayerReconnectTimer <= 0f) {
+                multiplayer.connect();
+                multiplayerReconnectTimer = 3.5f;
+            }
+        }
+
+        String incoming = multiplayer.poll();
+        if (incoming != null && !incoming.isEmpty()) {
+            String[] messages = incoming.split("\\n");
+            for (String message : messages) {
+                if (message.isEmpty()) continue;
+                try {
+                    handleMultiplayerMessage(multiplayerJsonReader.parse(message));
+                } catch (RuntimeException ignored) {
+                    // Ignore malformed or stale packets; keep the local flight running.
+                }
+            }
+        }
+        multiplayerStatus = multiplayer.status();
+
+        Iterator<Map.Entry<String, RemotePilot>> iterator = remotePilots.entrySet().iterator();
+        while (iterator.hasNext()) {
+            RemotePilot pilot = iterator.next().getValue();
+            pilot.secondsSinceUpdate += delta;
+            if (pilot.secondsSinceUpdate > 8f) {
+                iterator.remove();
+                continue;
+            }
+            if (pilot.mode == 0) {
+                float blend = 1f - (float)Math.exp(-12f * delta);
+                pilot.aircraft.position.lerp(pilot.targetPosition, blend);
+                pilot.aircraft.orientation.slerp(pilot.targetOrientation, blend).nor();
+            }
+        }
+
+        multiplayerSendTimer -= delta;
+        if (multiplayer.isConnected() && multiplayerSendTimer <= 0f && player != null) {
+            Quaternion q = player.orientation;
+            int mode = openWorld != null && openWorld.isOnFoot() ? 1 : 0;
+            String state = "{\"type\":\"state\",\"x\":" + player.position.x
+                + ",\"y\":" + player.position.y + ",\"z\":" + player.position.z
+                + ",\"qx\":" + q.x + ",\"qy\":" + q.y + ",\"qz\":" + q.z
+                + ",\"qw\":" + q.w + ",\"plane\":" + playerAircraftIndex
+                + ",\"mode\":" + mode + "}";
+            multiplayer.send(state);
+            multiplayerSendTimer = 0.05f;
+        }
+    }
+
+    private void handleMultiplayerMessage(JsonValue message) {
+        String type = message.getString("type", "");
+        if ("welcome".equals(type)) {
+            multiplayerPlayerId = message.getString("id", "");
+            JsonValue players = message.get("players");
+            if (players != null) {
+                for (JsonValue playerValue = players.child; playerValue != null; playerValue = playerValue.next) {
+                    updateRemotePilot(playerValue);
+                }
+            }
+        } else if ("join".equals(type) || "state".equals(type)) {
+            JsonValue remote = message.get("player");
+            if (remote != null) updateRemotePilot(remote);
+        } else if ("leave".equals(type)) {
+            remotePilots.remove(message.getString("id", ""));
+        }
+    }
+
+    private void updateRemotePilot(JsonValue value) {
+        String id = value.getString("id", "");
+        if (id.isEmpty() || id.equals(multiplayerPlayerId)) return;
+        float x = value.getFloat("x", 0f);
+        float y = value.getFloat("y", 0f);
+        float z = value.getFloat("z", 0f);
+        float qx = value.getFloat("qx", 0f);
+        float qy = value.getFloat("qy", 0f);
+        float qz = value.getFloat("qz", 0f);
+        float qw = value.getFloat("qw", 1f);
+        if (!Float.isFinite(x) || !Float.isFinite(y) || !Float.isFinite(z)
+            || !Float.isFinite(qx) || !Float.isFinite(qy)
+            || !Float.isFinite(qz) || !Float.isFinite(qw)) return;
+
+        int plane = MathUtils.clamp(value.getInt("plane", 0), 0, playerAircraftModels.length - 1);
+        RemotePilot pilot = remotePilots.get(id);
+        if (pilot == null) {
+            pilot = new RemotePilot(id, plane, x, y, z);
+            remotePilots.put(id, pilot);
+        } else if (pilot.planeIndex != plane) {
+            pilot.aircraft.changeModel(playerAircraftModels[plane], playerAircraftProfiles[plane]);
+            pilot.planeIndex = plane;
+        }
+        pilot.targetPosition.set(x, y, z);
+        pilot.targetOrientation.set(qx, qy, qz, qw);
+        if (pilot.targetOrientation.len2() < 0.0001f) pilot.targetOrientation.idt();
+        else pilot.targetOrientation.nor();
+        pilot.mode = value.getInt("mode", 0);
+        pilot.secondsSinceUpdate = 0f;
+    }
+
+    private final class RemotePilot {
+        final String id;
+        final Aircraft aircraft;
+        final Vector3 targetPosition = new Vector3();
+        final Quaternion targetOrientation = new Quaternion();
+        int planeIndex;
+        int mode;
+        float secondsSinceUpdate;
+
+        RemotePilot(String id, int planeIndex, float x, float y, float z) {
+            this.id = id;
+            this.planeIndex = planeIndex;
+            targetPosition.set(x, y, z);
+            aircraft = new Aircraft(false, new Vector3(x, y, z),
+                playerAircraftModels[planeIndex], 1f, playerAircraftProfiles[planeIndex]);
+        }
+    }
+
     private void drawHud() {
         float width = Gdx.graphics.getWidth();
         float height = Gdx.graphics.getHeight();
         if (openWorld != null && openWorld.isOnFoot()) {
             drawOpenWorldHud(width, height);
+            drawMultiplayerStatus(width, height);
             return;
         }
         player.getForward(forward);
@@ -3103,6 +3260,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 + "      CRAM SITES  " + activeCramCount()
                 + "      DESTROYED  " + destroyed + "      CAREER KILLS  " + totalKills,
             22f, height - 49f);
+        font.setColor(new Color(0.68f, 0.94f, 0.78f, 1f));
+        font.draw(spriteBatch, "MULTIPLAYER  " + multiplayerStatus + "  /  ROOM  "
+            + multiplayerRoom + "  /  OTHER PILOTS  " + remotePilots.size(),
+            22f, height - 96f);
         if (playerAboveClouds()) {
             font.setColor(new Color(0.95f, 0.84f, 0.62f, 1f));
             font.draw(spriteBatch, "ABOVE CLOUD DECK  /  RADAR SHADOW  /  HOSTILE FIGHTERS CANNOT TRACK YOU",

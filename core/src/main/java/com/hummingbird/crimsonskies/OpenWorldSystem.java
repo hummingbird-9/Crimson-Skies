@@ -79,6 +79,7 @@ public final class OpenWorldSystem implements Disposable {
     private Model pistolModel;
     private Model pistolFlashModel;
     private Model footBulletModel;
+    private Model footBulletGlowModel;
     private Model dirtRoadModel;
     private Model waterTowerModel;
     private ModelInstance playerAvatar;
@@ -1673,11 +1674,20 @@ public final class OpenWorldSystem implements Disposable {
         ownedModels.add(pistolFlashModel);
 
         Material bulletMaterial = new Material(
-            ColorAttribute.createDiffuse(new Color(1f, 0.80f, 0.42f, 1f)),
-            ColorAttribute.createEmissive(new Color(1f, 0.38f, 0.06f, 1f)));
-        footBulletModel = new ModelBuilder().createCylinder(0.065f, 1.45f, 0.065f,
+            ColorAttribute.createDiffuse(new Color(1f, 0.96f, 0.68f, 1f)),
+            ColorAttribute.createEmissive(new Color(1f, 0.82f, 0.24f, 1f)));
+        footBulletModel = new ModelBuilder().createCylinder(0.14f, 2.25f, 0.14f,
             8, bulletMaterial, attributes);
         ownedModels.add(footBulletModel);
+
+        Material bulletGlowMaterial = new Material(
+            ColorAttribute.createDiffuse(new Color(1f, 0.24f, 0.035f, 0.48f)),
+            ColorAttribute.createEmissive(new Color(1f, 0.10f, 0.015f, 0.90f)),
+            new com.badlogic.gdx.graphics.g3d.attributes.BlendingAttribute(
+                GL20.GL_SRC_ALPHA, GL20.GL_ONE, 0.52f));
+        footBulletGlowModel = new ModelBuilder().createCylinder(0.34f, 3.25f, 0.34f,
+            8, bulletGlowMaterial, attributes);
+        ownedModels.add(footBulletGlowModel);
     }
 
     private void updateAnimals(float delta) {
@@ -1784,9 +1794,12 @@ public final class OpenWorldSystem implements Disposable {
             bullet.direction.set(bullet.velocity).nor();
             bullet.orientation.setFromCross(Vector3.Y, bullet.direction);
             bullet.midpoint.set(bullet.previous).lerp(bullet.position, 0.5f);
-            float visibleLength = Math.max(1.45f, bullet.previous.dst(bullet.position) + 0.65f);
+            float visibleLength = Math.max(3.0f, bullet.previous.dst(bullet.position) + 1.25f);
+            bullet.glowInstance.transform.idt().translate(bullet.midpoint).rotate(bullet.orientation)
+                .scale(1.05f, visibleLength / 3.25f, 1.05f);
+            batch.render(bullet.glowInstance, environment);
             bullet.instance.transform.idt().translate(bullet.midpoint).rotate(bullet.orientation)
-                .scale(0.92f, visibleLength / 1.45f, 0.92f);
+                .scale(0.90f, visibleLength / 2.25f, 0.90f);
             batch.render(bullet.instance, environment);
         }
         if (onFoot && occupiedCar == null) {
@@ -2035,6 +2048,7 @@ public final class OpenWorldSystem implements Disposable {
         final Vector3 direction = new Vector3();
         final Quaternion orientation = new Quaternion();
         final ModelInstance instance;
+        final ModelInstance glowInstance;
         float life = 1.05f;
 
         FootBullet(Vector3 origin, Vector3 velocity) {
@@ -2042,6 +2056,7 @@ public final class OpenWorldSystem implements Disposable {
             previous.set(origin);
             this.velocity.set(velocity);
             instance = new ModelInstance(footBulletModel);
+            glowInstance = new ModelInstance(footBulletGlowModel);
         }
     }
 

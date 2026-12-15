@@ -106,3 +106,16 @@ The title hangar now offers **Free Flight** and **Operation 01: Hydraulic Front*
 Aircraft keys in development builds: 1–8, 9, 0 and F; the arrow keys cycle the full roster. The repository includes distinct CC0 aircraft meshes for the F-16, F-14, F-15, F-22, F-35, F/A-18, MiG-29, Typhoon, Rafale, Gripen and Su-27. Procedural livery tiles add panel seams and subtle service/camouflage markings; the stock fixed gear meshes are hidden in favour of the animated custom landing gear.
 
 Runway controls: after touchdown the throttle is reduced and the aircraft rolls out. Hold **S** to add takeoff power and rotate once there is enough runway speed; hold **Space** to brake. **G** still controls gear deployment.
+
+
+## Multiplayer (WebAssembly GC)
+
+The browser build auto-joins a Cloudflare Durable Object WebSocket room when you enter the game. The default room is `public`; use a different room code in the page URL to create a separate session:
+
+```text
+https://YOUR-GAME-URL/?room=RED-SQUAD
+```
+
+Share the exact same URL (including the room code) with friends. Room codes accept letters, numbers, underscores and hyphens, up to 32 characters. Rooms currently allow up to 16 connected pilots. The first multiplayer pass synchronizes aircraft selection, position and attitude at 20 updates per second so other pilots appear in the same world. Ground-mode avatars, weapon replication, authoritative hit detection and matchmaking are not part of this first pass yet.
+
+The multiplayer relay is deployed as `crimson-skies-multiplayer.humming6ird-9.workers.dev`. Its Worker source and Wrangler configuration live under `cloudflare/`. The WebAssembly GC client uses TeaVM JSO to access the browser's native WebSocket API; the desktop launcher remains offline by default.

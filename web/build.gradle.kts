@@ -4,6 +4,7 @@ plugins {
 
 dependencies {
     implementation(project(":core"))
+    implementation("org.teavm:teavm-jso:0.17.1")
 }
 
 gdxTeaVM {
