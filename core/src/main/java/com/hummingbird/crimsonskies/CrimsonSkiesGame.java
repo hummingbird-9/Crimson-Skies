@@ -3492,7 +3492,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 Projectile visual = new Projectile(origin,
                     new Vector3(direction).scl(projectileSpeed), false, 0f, null, missile);
                 visual.remoteVisualOnly = true;
-                visual.life = missile ? 26f : 5.6f;
+                visual.life = missile ? 26f : 9.5f;
                 String targetId = message.getString("targetId", "");
                 visual.remoteTarget = remotePilots.get(targetId);
                 projectiles.add(visual);
@@ -4911,7 +4911,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             this.damage = damage;
             this.target = target;
             this.missile = missile;
-            life = missile ? 26.0f : (playerOwned ? 5.6f : 2.8f);
+            life = missile ? 26.0f : (playerOwned ? 9.5f : 2.8f);
             instance = new ModelInstance(missile ? missileModel : (playerOwned ? playerBulletModel : enemyBulletModel));
             flameInstance = missile ? new ModelInstance(missileFlameModel) : null;
             coreFlameInstance = missile ? new ModelInstance(missileCoreModel) : null;
