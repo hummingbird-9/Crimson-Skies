@@ -8,21 +8,21 @@ The project shares one Java game core between a desktop LWJGL3 launcher and brow
 
 The game opens in a career hangar. Choose an unlocked aircraft and press Enter to launch an endless free-flight combat sortie; Escape returns to the hangar.
 
-- Eleven player aircraft use distinct bundled GLB airframes: F-16, variable-sweep F-14, F-15, stealth F-22/F-35, F/A-18, MiG-29, Typhoon, Rafale, Gripen and Su-27. Their wing planforms, fuselage proportions, engine counts and tail arrangements are modelled separately; the Rafale, Gripen and Typhoon have built-in canards. The F-16's handling response is the baseline for the roster, with only modest speed differences.
-- The enemy roster rotates through ten types, including Rafale, Gripen and Su-27, with individual aircraft performance profiles.
+- Seventeen flyable aircraft cover modern multirole fighters, variable-sweep and stealth jets, classic prop aircraft, the SR-71 and three dedicated delta-wing interceptors: Mirage 2000, Saab 35 Draken and F-106 Delta Dart. The delta aircraft have distinct triangular / double-delta wing planforms and different speed, roll and agility profiles.
+- The enemy roster rotates through fourteen fighter types, including the Mirage 2000, Draken and F-106, with individual aircraft performance profiles.
 - Player and enemy fighters use quaternion attitude, velocity, thrust, aerodynamic lift and drag, gravity, wind and throttle response. Aerodynamic stall penalties remain temporarily disabled. Flight speed and control rates are deliberately restrained, while the air-velocity direction turns smoothly toward the nose without throwing away speed. Automatic lift trim keeps the slower cruise speed airborne; the F-16 also animates its aileron/elevon, stabilator and rudder controls.
 - Fourteen hostile aircraft enter each free-flight or mission engagement instead of the old three-plane skirmish. They perform lead-pursuit attack passes, extend after firing and recycle through the distinct enemy roster after being destroyed, crashing or drifting out of range.
-- Forward guns, selected-target cycling, a timed forward-cone missile lock, velocity-leading guided missiles, and unguided straight-flying missile launches when no lock is available. Aircraft generally take multiple missile hits.
+- Forward guns, selected-target cycling, a wider timed missile-lock cone, and more responsive velocity-leading missile seekers. Missile supply is unlimited, with a short automatic reload cooldown between launches; guns also have unlimited ammunition.
 - CRAM point-defence batteries ring the defended areas. Their six-barrel guns slew toward aircraft and incoming missiles, fire dense bursts, and can be destroyed by guns or missiles. CRAM sites can intercept player missiles before they reach a target.
 - AC04-inspired heading-up radar, selectable radar scales, target brackets, target range and lock progress, heading/speed/height-above-ground/throttle/damage readouts, plus an active CRAM-site count. A terrain-proximity PULL UP warning appears at low altitude, especially during a descent.
 - The seeded, continuous noise-map world includes streamed terrain chunks, rolling lowlands, large mountain ridges, volcanic cones with lava craters and smoke, meandering rivers, pine forests, coastal shelves, broad sandy beaches, shoreline surf and an ocean plane. A shared biome classifier identifies coast, plains, forest, highlands, volcanic ridges, riverlands and the mining district. A generated nearest-filtered 64×64 ground tile adds a chunky late-90s texture treatment.
 - Terrain and sea-level water are collision surfaces. Press **G** to extend/retract compact custom three-wheel landing gear. A stable touchdown rolls out and decelerates; hold **S** to add power and gently rotate for takeoff, or **Space** for wheel brakes. Driving off a sharp terrain edge releases the wheels for a low-speed glide rather than snapping to lower ground. Belly and hard landings scrape/damage the fuselage.
 - The flight model includes a Mach readout and visible wingtip/inboard condensation streaks at moderate speeds, angle of attack or during turns, with a restrained shock cone nearer transonic conditions. Aircraft destruction produces textured fire and expanding smoke clouds, sparks and tumbling fragments; missiles leave a continuous exhaust plume and smoke trail, while gun tracers use bright elongated cores with an emissive glow.
-- Guns fire elongated directional tracers from the aircraft's port-side nose cannon; there is no screen-filling muzzle flash. Projectile impacts leave scorch/dent marks and damage the struck wing, tail or fuselage. Repeated wing hits can shear off a separate outer wing panel that tumbles away while the aircraft loses control authority.
+- Guns fire brighter, longer directional tracers with brief muzzle flashes at the aircraft's gun stations. Projectile impacts leave scorch/dent marks and damage the struck wing, tail or fuselage. Repeated wing hits can shear off a separate outer wing panel that tumbles away while the aircraft loses control authority.
 - Chase, cockpit and HUD camera views, plus a level-off autopilot. Cockpit/HUD views show a gun boresight or target lead reticle; the chase view keeps the screen clear. Enemies spawn farther away, stay visible out to 2.2 km, can be tracked on radar out to 2.8 km and can be missile-locked beyond 1 km.
 - The sandbox continues after enemies are eliminated. A fatal player crash freezes the flight until **R** restarts the test area.
 
-The art and rendering lean into a low-poly late-90s look: nearest-filtered pixel terrain, warm sunset lighting and atmospheric distance fog. Terrain is generated in nearby chunks, with one combined model per chunk and shared projectile and explosion meshes to keep memory use bounded on low-power hardware. The player starts high above the nearby ridges to give room to dive, climb and maneuver.
+The art and rendering keep a low-poly late-90s aircraft-game look with warm sunset lighting and atmospheric distance fog, but the world is now rendered at or near native display resolution (capped at 1920×1080) with linear filtering instead of the old 480×270 nearest-filtered upscale. Terrain is generated in nearby chunks, with shared projectile and explosion meshes to keep memory use bounded on low-power hardware. The HUD combines an AC3-inspired heading ribbon, rolling pitch ladder, tactical target panel and heading-up radar. The player starts high above the nearby ridges to give room to dive, climb and maneuver.
 
 ## Controls
 
@@ -33,13 +33,14 @@ The art and rendering lean into a low-poly late-90s look: nearest-filtered pixel
 | Q / E | Yaw left / right (fine heading correction) |
 | Left Shift / Left Ctrl | Increase / decrease throttle |
 | X | Fire guns from the port-side nose cannon |
-| Z | Fire a guided missile with lock, or an unguided missile without lock |
-| B | Rearm the six test missiles without resetting the flight |
+| Z | Fire a guided missile with lock, or an unguided missile without lock; unlimited supply, 1.25-second reload cooldown |
+| B | Display the unlimited-missile / automatic-reload status |
 | Tab | Cycle selected enemy |
 | M | Cycle radar range |
 | P | Toggle level-off autopilot |
 | C | Cycle chase, cockpit and HUD views |
 | 1–8 | Select F-16, F-14, F-15, F-22, F-35, F/A-18, MiG-29 or Typhoon |
+| 9 / 0 / F / H / J / K / L / U / O | Select the remaining aircraft, including Mirage 2000, Draken and F-106 |
 | G | Extend / retract landing gear / reload sidearm on foot |
 | Space (on ground) | Wheel brakes |
 | R | Sprint on foot / reset the test area after a crash |
@@ -48,7 +49,7 @@ The art and rendering lean into a low-poly late-90s look: nearest-filtered pixel
 | Left / Right (hangar) | Select an unlocked aircraft |
 | Enter / Space (hangar) | Start flight |
 
-The control layout follows the broad Normal-mode pattern of AC04: pitch and roll are the primary flight axes, while yaw is reserved for slower corrections. Control authority and animated control-surface deflection have been increased for sharper manoeuvres. During a turn, the velocity vector is steered toward the aircraft's nose while preserving its magnitude, preventing the aircraft from continuing backwards and losing all its speed. Automatic lift trim and the low-altitude recovery assist help maintain flight during pull-ups. The stall system remains disabled while the flight model is being tuned. The chase camera sits closer to the aircraft, and high-G manoeuvres produce a stronger camera shake.
+The control layout follows the broad Normal-mode pattern of AC04: pitch and roll are the primary flight axes, while yaw is reserved for slower corrections. Roll input now builds angular speed progressively and opposite input actively brakes the current spin. Control authority and animated control-surface deflection have been increased for sharper manoeuvres. During a turn, the velocity vector is steered toward the aircraft's nose while preserving its magnitude, preventing the aircraft from continuing backwards and losing all its speed. Automatic lift trim and the low-altitude recovery assist help maintain flight during pull-ups. The stall system remains disabled while the flight model is being tuned. The chase camera sits closer to the aircraft, and high-G manoeuvres produce a stronger camera shake.
 
 ## Build
 
@@ -84,7 +85,7 @@ Aircraft and mission data will remain in the shared Java core so desktop and web
 
 ## Downtown ground sandbox
 
-The free-flight world includes the low-poly downtown district with a street grid, mid-rise blocks, a civic park, sidewalk lamps, civilian traffic and a dense pedestrian population. Farther out, six biome-selected rural settlements—Breakwater, Pinewatch, Dry Creek, Eagle Pass, Ashford Camp and Riverbend—use distinct house palettes, dirt roads, small water towers, residents and parked cars. The wider countryside has roaming deer, foxes/coyotes, wild boar, mountain goats/bighorn sheep and beavers/river otters, selected for forest, plains, coastal, volcanic, highland and riverland habitats. Each village has a distinct landmark silhouette: lighthouse, fire lookout, windmill, stone pass arch, mining smelter or footbridge. Terrain streaming follows the on-foot character or driven car instead of remaining centred on the parked aircraft. The 3D world is rendered internally at 480×270 and enlarged with nearest-neighbour filtering for a chunky early-2000s console look; the flight and ground HUD remains sharp at the display resolution.
+The free-flight world includes the low-poly downtown district with a street grid, mid-rise blocks, a civic park, sidewalk lamps, civilian traffic and a dense pedestrian population. Farther out, six biome-selected rural settlements—Breakwater, Pinewatch, Dry Creek, Eagle Pass, Ashford Camp and Riverbend—use distinct house palettes, dirt roads, small water towers, residents and parked cars. The wider countryside has roaming deer, foxes/coyotes, wild boar, mountain goats/bighorn sheep and beavers/river otters, selected for forest, plains, coastal, volcanic, highland and riverland habitats. Each village has a distinct landmark silhouette: lighthouse, fire lookout, windmill, stone pass arch, mining smelter or footbridge. Terrain streaming follows the on-foot character or driven car instead of remaining centred on the parked aircraft. The 3D world uses a smooth, high-resolution framebuffer while keeping the world geometry intentionally low-poly.
 
 Land the aircraft and press **T** to get out. Downtown is marked in purple on the flight radar. On foot, use **W/S** to walk, **A/D** to turn, **Q/E** to strafe, hold **R** to sprint (Left Shift also works), hold **Ctrl** to crouch and press **Space** to jump. Press **V** near a pedestrian to talk; hold the right mouse button to aim the sidearm with a tighter over-the-shoulder camera and reduced spread. The camera has movement bob, animated player limbs and a sidearm aiming reticle. Press **F** beside a civilian car to take it, then use **W/S** to accelerate/reverse, **A/D** to steer, and **Space** to brake. Press **F** again to leave the car, or walk back to the parked aircraft and press **F** to return to flying.
 
@@ -103,7 +104,7 @@ and are dedicated under **CC0 1.0 Universal**. The license is included at
 
 The title hangar now offers **Free Flight** and **Operation 01: Hydraulic Front** (press Tab to switch the selected operation). The mission takes place in a valley scarred by Meridian Mineral's hydraulic mining: washed-out channels, tailings berms, settling ponds and abandoned high-pressure monitor rigs replace the normal forested ground. Fly the cut corridors, stay clear of the spoil ridges, and destroy the five armed gun emplacements.
 
-Aircraft keys in development builds: 1–8, 9, 0 and F; the arrow keys cycle the full roster. The repository includes distinct CC0 aircraft meshes for the F-16, F-14, F-15, F-22, F-35, F/A-18, MiG-29, Typhoon, Rafale, Gripen and Su-27. Procedural livery tiles add panel seams and subtle service/camouflage markings; the stock fixed gear meshes are hidden in favour of the animated custom landing gear.
+Aircraft keys in development builds: 1–8, 9, 0, F, H, J, K, L, U and O; the arrow keys cycle the full roster. The roster includes distinct meshes for the F-16, F-14, F-15, F-22, F-35, F/A-18, MiG-29, Typhoon, Rafale, Gripen, Su-27, Mirage 2000, Saab 35 Draken and F-106 Delta Dart, plus the P-40, T-6 and SR-71. Procedural livery tiles add panel seams and subtle service/camouflage markings; the stock fixed gear meshes are hidden in favour of the animated custom landing gear.
 
 Runway controls: after touchdown the throttle is reduced and the aircraft rolls out. Hold **S** to add takeoff power and rotate once there is enough runway speed; hold **Space** to brake. **G** still controls gear deployment.
 
