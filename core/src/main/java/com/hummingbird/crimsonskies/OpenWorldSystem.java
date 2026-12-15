@@ -21,8 +21,10 @@ import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Disposable;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 
 /**
@@ -44,6 +46,7 @@ public final class OpenWorldSystem implements Disposable {
     private final List<Pedestrian> pedestrians = new ArrayList<>();
     private final List<Animal> animals = new ArrayList<>();
     private final List<FootBullet> footBullets = new ArrayList<>();
+    private final Map<String, RemoteAvatar> remoteAvatars = new HashMap<>();
     private final List<CashPickup> cashPickups = new ArrayList<>();
     private final List<ModelInstance> gasStationInstances = new ArrayList<>();
     private final List<Vector3> gasStationPositions = new ArrayList<>();
@@ -62,6 +65,10 @@ public final class OpenWorldSystem implements Disposable {
     private final Vector3 temporary2 = new Vector3();
     private final Vector3 footVelocity = new Vector3();
     private final Vector3 bulletSegment = new Vector3();
+    private final Vector3 lastPistolShotOrigin = new Vector3();
+    private final Vector3 lastPistolShotDirection = new Vector3();
+    private final Vector3 cameraForward = new Vector3();
+    private boolean pistolShotPending;
     private final Matrix4 transform = new Matrix4();
 
     private Model citySurfaceModel;
@@ -93,6 +100,8 @@ public final class OpenWorldSystem implements Disposable {
     private Car occupiedCar;
     private boolean onFoot;
     private float footYaw;
+    private float cameraYaw;
+    private float cameraPitch = 8f;
     private float footVerticalVelocity;
     private float footStamina = 100f;
     private float footStepPhase;
@@ -140,6 +149,24 @@ public final class OpenWorldSystem implements Disposable {
 
     public boolean isOnFoot() { return onFoot; }
     public boolean isDriving() { return occupiedCar != null; }
+    public int getNetworkMode() { return !onFoot ? 0 : (occupiedCar == null ? 1 : 2); }
+    public float getNetworkYaw() { return occupiedCar == null ? footYaw : occupiedCar.yaw; }
+    public void getNetworkPosition(Vector3 out) { out.set(onFoot ? actorPosition : footPosition); }
+    public boolean consumePistolShot(Vector3 origin, Vector3 direction) {
+        if (!pistolShotPending) return false;
+        origin.set(lastPistolShotOrigin);
+        direction.set(lastPistolShotDirection);
+        pistolShotPending = false;
+        return true;
+    }
+    public void addRemotePistolShot(Vector3 origin, Vector3 direction) {
+        Vector3 velocity = new Vector3(direction).nor().scl(175f);
+        FootBullet bullet = new FootBullet(origin, velocity);
+        bullet.visualOnly = true;
+        footBullets.add(bullet);
+        while (footBullets.size() > 48) footBullets.remove(0);
+    }
+    public void removeRemotePlayer(String id) { remoteAvatars.remove(id); }
     public int getWantedStars() { return MathUtils.clamp((int)Math.ceil(wantedLevel), 0, 5); }
     public int getCash() { return cash; }
     public float getHealth() { return footHealth; }
@@ -199,6 +226,8 @@ public final class OpenWorldSystem implements Disposable {
         pedestrians.clear();
         animals.clear();
         footBullets.clear();
+        remoteAvatars.clear();
+        pistolShotPending = false;
         footVelocity.setZero();
         footVerticalVelocity = 0f;
         footStamina = 100f;
@@ -223,10 +252,14 @@ public final class OpenWorldSystem implements Disposable {
         seedLocalCrowd(footPosition);
         seedLocalWildlife(footPosition);
         footYaw = MathUtils.atan2(forward.x, -forward.z) * MathUtils.radiansToDegrees;
+        cameraYaw = footYaw;
+        cameraPitch = 8f;
         occupiedCar = null;
         onFoot = true;
         cameraSmoothing = 1f;
-        showMessage("ON FOOT  /  W A S D MOVE  /  R SPRINT  /  F VEHICLE");
+        pistolShotPending = false;
+        Gdx.input.setCursorCatched(true);
+        showMessage("ON FOOT  /  MOUSE LOOK  /  W A S D MOVE  /  R SPRINT  /  F VEHICLE");
     }
 
     /**
@@ -267,6 +300,7 @@ public final class OpenWorldSystem implements Disposable {
                 } else if (planeDistance < 18f) {
                     onFoot = false;
                     occupiedCar = null;
+                    Gdx.input.setCursorCatched(false);
                     showMessage("BACK IN AIRCRAFT  /  TAXI OR TAKE OFF");
                     cameraSmoothing = 1f;
                     return false;
@@ -292,30 +326,43 @@ public final class OpenWorldSystem implements Disposable {
     }
 
     private void updatePlayerOnFoot(float delta) {
-        float turn = axis(Input.Keys.D, Input.Keys.A);
-        footYaw += turn * 142f * delta;
+        boolean aiming = Gdx.input.isButtonPressed(Input.Buttons.RIGHT);
+        boolean mouseLook = Gdx.input.isCursorCatched() || aiming;
+        if (mouseLook) {
+            cameraYaw -= Gdx.input.getDeltaX() * 0.18f;
+            cameraPitch = MathUtils.clamp(cameraPitch - Gdx.input.getDeltaY() * 0.16f, -22f, 48f);
+        }
+
+        // Modern third-person layout: WASD moves relative to the camera,
+        // while Q/E provide small manual facing corrections.
         float walk = axis(Input.Keys.W, Input.Keys.S);
-        float strafe = axis(Input.Keys.E, Input.Keys.Q);
+        float strafe = axis(Input.Keys.D, Input.Keys.A);
+        footYaw += axis(Input.Keys.E, Input.Keys.Q) * 118f * delta;
         boolean sprintHeld = Gdx.input.isKeyPressed(Input.Keys.R)
             || Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT)
             || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT);
         boolean crouching = Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT)
             || Gdx.input.isKeyPressed(Input.Keys.CONTROL_RIGHT);
-        boolean sprinting = sprintHeld && !crouching && footStamina > 1f && (walk != 0f || strafe != 0f);
-        float maxSpeed = crouching ? 1.65f : (sprinting ? 8.4f : 3.9f);
+        boolean sprinting = sprintHeld && !crouching && footStamina > 1f
+            && (walk != 0f || strafe != 0f);
+        float maxSpeed = crouching ? 1.75f : (sprinting ? 9.8f : 4.9f);
 
-        float radians = footYaw * MathUtils.degreesToRadians;
+        float radians = cameraYaw * MathUtils.degreesToRadians;
         forward.set(MathUtils.sin(radians), 0f, -MathUtils.cos(radians));
         right.set(MathUtils.cos(radians), 0f, MathUtils.sin(radians));
         movement.set(forward).scl(walk).mulAdd(right, strafe);
         if (movement.len2() > 1f) movement.nor();
         movement.scl(maxSpeed);
+        if (movement.len2() > 0.02f) {
+            footYaw = MathUtils.atan2(movement.x, -movement.z) * MathUtils.radiansToDegrees;
+        } else if (aiming) {
+            footYaw = cameraYaw;
+        }
 
-        float acceleration = movement.len2() > 0.01f ? 18.5f : 11.5f;
-        footVelocity.x = MathUtils.lerp(footVelocity.x, movement.x,
-            1f - (float)Math.exp(-acceleration * delta));
-        footVelocity.z = MathUtils.lerp(footVelocity.z, movement.z,
-            1f - (float)Math.exp(-acceleration * delta));
+        float acceleration = movement.len2() > 0.01f ? (sprinting ? 25f : 21f) : 15f;
+        float response = 1f - (float)Math.exp(-acceleration * delta);
+        footVelocity.x = MathUtils.lerp(footVelocity.x, movement.x, response);
+        footVelocity.z = MathUtils.lerp(footVelocity.z, movement.z, response);
 
         // Separate axis checks preserve wall-sliding instead of stopping the
         // character dead when only one side of the capsule meets a corner.
@@ -328,10 +375,10 @@ public final class OpenWorldSystem implements Disposable {
 
         float groundY = TerrainWorld.surfaceHeightAt(footPosition.x, footPosition.z) + 0.08f;
         if (Gdx.input.isKeyJustPressed(Input.Keys.SPACE) && Math.abs(footPosition.y - groundY) < 0.16f) {
-            footVerticalVelocity = 7.2f;
+            footVerticalVelocity = 8.0f;
             showMessage("JUMP");
         }
-        footVerticalVelocity -= 18f * delta;
+        footVerticalVelocity -= 20f * delta;
         footPosition.y += footVerticalVelocity * delta;
         if (footPosition.y <= groundY) {
             footPosition.y = groundY;
@@ -424,16 +471,24 @@ public final class OpenWorldSystem implements Disposable {
             return;
         }
         pistolAmmo--;
-        float yaw = footYaw * MathUtils.degreesToRadians;
-        forward.set(MathUtils.sin(yaw), 0f, -MathUtils.cos(yaw)).nor();
+        float yaw = cameraYaw * MathUtils.degreesToRadians;
+        float pitch = cameraPitch * MathUtils.degreesToRadians;
+        float horizontal = MathUtils.cos(pitch);
+        forward.set(MathUtils.sin(yaw) * horizontal, MathUtils.sin(pitch),
+            -MathUtils.cos(yaw) * horizontal).nor();
         right.set(MathUtils.cos(yaw), 0f, MathUtils.sin(yaw)).nor();
         Vector3 origin = new Vector3(footPosition).mulAdd(right, 0.47f)
             .add(0f, 1.18f, 0f).mulAdd(forward, 0.65f);
-        float spread = Gdx.input.isButtonPressed(Input.Buttons.RIGHT) ? 0.12f : 0.45f;
-        Vector3 velocity = new Vector3(forward).scl(145f)
-            .add(MathUtils.random(-spread, spread), MathUtils.random(-spread * 0.72f, spread * 0.72f),
-                MathUtils.random(-spread, spread));
+        float spread = Gdx.input.isButtonPressed(Input.Buttons.RIGHT) ? 0.035f : 0.16f;
+        Vector3 velocity = new Vector3(forward).scl(175f)
+            .mulAdd(right, MathUtils.random(-spread, spread))
+            .add(MathUtils.random(-spread * 0.42f, spread * 0.42f),
+                MathUtils.random(-spread * 0.42f, spread * 0.42f),
+                MathUtils.random(-spread * 0.42f, spread * 0.42f));
         footBullets.add(new FootBullet(origin, velocity));
+        lastPistolShotOrigin.set(origin);
+        lastPistolShotDirection.set(forward);
+        pistolShotPending = true;
         while (footBullets.size() > 42) footBullets.remove(0);
         muzzleFlashTimer = 0.075f;
         pistolRecoilTimer = 0.14f;
@@ -451,6 +506,7 @@ public final class OpenWorldSystem implements Disposable {
                 iterator.remove();
                 continue;
             }
+            if (bullet.visualOnly) continue;
             boolean hit = false;
             for (Pedestrian pedestrian : pedestrians) {
                 if (pedestrian.knockdownTimer > 0f) continue;
@@ -1848,19 +1904,74 @@ public final class OpenWorldSystem implements Disposable {
         }
     }
 
+    public void renderRemotePlayer(ModelBatch batch, Environment environment, String id,
+                                   Vector3 position, float yaw, int mode) {
+        if (id == null || id.isEmpty()) return;
+        RemoteAvatar avatar = remoteAvatars.get(id);
+        if (avatar == null) {
+            avatar = new RemoteAvatar();
+            remoteAvatars.put(id, avatar);
+        }
+        avatar.render(batch, environment, position, yaw, mode == 2);
+    }
+
+    private final class RemoteAvatar {
+        final ModelInstance body = new ModelInstance(pedestrianModels[5]);
+        final ModelInstance leftLeg = new ModelInstance(pedestrianLegModels[5]);
+        final ModelInstance rightLeg = new ModelInstance(pedestrianLegModels[5]);
+        final ModelInstance leftArm = new ModelInstance(pedestrianArmModels[5]);
+        final ModelInstance rightArm = new ModelInstance(pedestrianArmModels[5]);
+        final ModelInstance car = new ModelInstance(vehicleModels[0]);
+        final ModelInstance[] wheels = {
+            new ModelInstance(wheelModel), new ModelInstance(wheelModel),
+            new ModelInstance(wheelModel), new ModelInstance(wheelModel)
+        };
+        float phase;
+        void render(ModelBatch batch, Environment environment, Vector3 position, float yaw, boolean driving) {
+            if (driving) {
+                car.transform.idt().translate(position).rotate(Vector3.Y, -yaw);
+                batch.render(car, environment);
+                float[] wx = {-1.04f, 1.04f, -1.04f, 1.04f};
+                float[] wz = {-1.48f, -1.48f, 1.48f, 1.48f};
+                for (int i = 0; i < wheels.length; i++) {
+                    wheels[i].transform.idt().translate(position).rotate(Vector3.Y, -yaw)
+                        .translate(wx[i], 0.47f, wz[i]).rotate(Vector3.Z, 90f);
+                    batch.render(wheels[i], environment);
+                }
+                return;
+            }
+            phase += Gdx.graphics.getDeltaTime() * 5f;
+            float stride = MathUtils.sin(phase) * 18f;
+            body.transform.idt().translate(position).rotate(Vector3.Y, -yaw);
+            leftLeg.transform.idt().translate(position).rotate(Vector3.Y, -yaw)
+                .translate(-0.19f, 0.57f, 0f).rotate(Vector3.X, stride);
+            rightLeg.transform.idt().translate(position).rotate(Vector3.Y, -yaw)
+                .translate(0.19f, 0.57f, 0f).rotate(Vector3.X, -stride);
+            leftArm.transform.idt().translate(position).rotate(Vector3.Y, -yaw)
+                .translate(-0.50f, 1.40f, 0f).rotate(Vector3.X, -stride * 0.45f);
+            rightArm.transform.idt().translate(position).rotate(Vector3.Y, -yaw)
+                .translate(0.50f, 1.40f, 0f).rotate(Vector3.X, stride * 0.45f);
+            batch.render(body, environment);
+            batch.render(leftLeg, environment);
+            batch.render(rightLeg, environment);
+            batch.render(leftArm, environment);
+            batch.render(rightArm, environment);
+        }
+    }
+
     public void updateCamera(PerspectiveCamera camera, float delta) {
         actorPosition.set(occupiedCar == null ? footPosition : occupiedCar.position);
-        float yaw = occupiedCar == null ? footYaw : occupiedCar.yaw;
+        float yaw = occupiedCar == null ? cameraYaw : occupiedCar.yaw;
         float radians = yaw * MathUtils.degreesToRadians;
         forward.set(MathUtils.sin(radians), 0f, -MathUtils.cos(radians));
         right.set(MathUtils.cos(radians), 0f, MathUtils.sin(radians));
         boolean crouching = Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT)
             || Gdx.input.isKeyPressed(Input.Keys.CONTROL_RIGHT);
         boolean aiming = occupiedCar == null && Gdx.input.isButtonPressed(Input.Buttons.RIGHT);
-        float distance = occupiedCar == null ? (aiming ? 4.85f : 6.4f) : 12.2f;
-        float height = occupiedCar == null ? (crouching ? 2.65f : (aiming ? 2.65f : 3.0f)) : 5.0f;
+        float distance = occupiedCar == null ? (aiming ? 4.25f : 5.8f) : 12.2f;
+        float height = occupiedCar == null ? (crouching ? 2.25f : (aiming ? 2.55f : 3.0f)) : 5.0f;
         desiredCameraPosition.set(actorPosition).mulAdd(forward, -distance)
-            .mulAdd(right, occupiedCar == null ? (aiming ? 0.58f : 0.85f) : 0f).add(0f, height, 0f);
+            .mulAdd(right, occupiedCar == null ? (aiming ? 0.62f : 0.78f) : 0f).add(0f, height, 0f);
 
         // Keep the shoulder camera out of walls and below steep terrain lips.
         temporary.set(actorPosition).add(0f, occupiedCar == null ? 1.35f : 1.65f, 0f);
@@ -1887,8 +1998,11 @@ public final class OpenWorldSystem implements Disposable {
         } else {
             camera.position.lerp(desiredCameraPosition, 1f - (float)Math.exp(-6.2f * delta));
         }
-        cameraTarget.set(actorPosition).mulAdd(forward, occupiedCar == null ? 2.0f : 4.0f)
-            .add(0f, occupiedCar == null ? (crouching ? 1.0f : 1.48f) : 1.35f, 0f);
+        float pitchRadians = (occupiedCar == null ? cameraPitch : 4f) * MathUtils.degreesToRadians;
+        cameraForward.set(forward).scl(MathUtils.cos(pitchRadians))
+            .add(0f, MathUtils.sin(pitchRadians), 0f).nor();
+        cameraTarget.set(actorPosition).mulAdd(cameraForward, occupiedCar == null ? 9.0f : 14.0f)
+            .add(0f, occupiedCar == null ? (crouching ? 1.35f : 1.65f) : 1.35f, 0f);
         if (occupiedCar == null) {
             float bob = Math.abs(MathUtils.sin(footStepPhase)) * 0.035f;
             cameraTarget.add(0f, bob, 0f);
@@ -1897,7 +2011,7 @@ public final class OpenWorldSystem implements Disposable {
         camera.up.set(Vector3.Y);
         camera.fieldOfView = occupiedCar == null ? (aiming ? 54f : 70f) : 76f;
         camera.near = 0.1f;
-        camera.far = 8200f;
+        camera.far = 16000f;
         camera.update();
     }
 
@@ -2049,6 +2163,7 @@ public final class OpenWorldSystem implements Disposable {
         final Quaternion orientation = new Quaternion();
         final ModelInstance instance;
         final ModelInstance glowInstance;
+        boolean visualOnly;
         float life = 1.05f;
 
         FootBullet(Vector3 origin, Vector3 velocity) {
