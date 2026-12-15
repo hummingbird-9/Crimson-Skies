@@ -108,14 +108,30 @@ Aircraft keys in development builds: 1–8, 9, 0 and F; the arrow keys cycle the
 Runway controls: after touchdown the throttle is reduced and the aircraft rolls out. Hold **S** to add takeoff power and rotate once there is enough runway speed; hold **Space** to brake. **G** still controls gear deployment.
 
 
+## Game modes
+
+The title screen cycles between three modes with **Tab**:
+
+- **Free Flight** — the open flight range with enemy aircraft and CRAM sites.
+- **Missions** — Operation 01 and its existing hydraulic-mining objectives.
+- **Multiplayer** — a shared Cloudflare room with player-versus-player combat.
+
+Press **Enter** or **Space** to start the selected mode. Aircraft can still be changed with the arrow keys or the number / letter shortcuts shown on the hangar screen.
+
 ## Multiplayer (WebAssembly GC)
 
-The browser build auto-joins a Cloudflare Durable Object WebSocket room when you enter the game. The default room is `public`; use a different room code in the page URL to create a separate session:
+The browser build connects to a Cloudflare Durable Object WebSocket room when Multiplayer is selected. The default room is `public`; choose a private room code in the page URL:
 
 ```text
 https://YOUR-GAME-URL/?room=RED-SQUAD
 ```
 
-Share the exact same URL (including the room code) with friends. Room codes accept letters, numbers, underscores and hyphens, up to 32 characters. Rooms currently allow up to 16 connected pilots. The first multiplayer pass synchronizes aircraft selection, position and attitude at 20 updates per second so other pilots appear in the same world. Ground-mode avatars, weapon replication, authoritative hit detection and matchmaking are not part of this first pass yet.
+Share the exact same URL (including the room code) with friends. Room codes accept letters, numbers, underscores and hyphens, up to 32 characters. Rooms support up to 16 connected pilots.
 
-The multiplayer relay is deployed as `crimson-skies-multiplayer.humming6ird-9.workers.dev`. Its Worker source and Wrangler configuration live under `cloudflare/`. The WebAssembly GC client uses TeaVM JSO to access the browser's native WebSocket API; the desktop launcher remains offline by default.
+Multiplayer synchronizes aircraft and ground-player movement, selected aircraft, health, and pilot names. The room validates aircraft gunfire, pistol hits, and missile locks, broadcasts tracers and missiles, tracks kills and deaths, and supports automatic respawns. Aircraft target selection uses **Tab** to cycle other pilots and **Y** to cycle local AI. The radar can scale to 20 km with **M**; remote pilots receive screen brackets and range/name labels to make distant contacts easier to find. Long-range gun lead assistance and wider missile lock cones help with distant targets.
+
+On foot, movement is camera-relative: **W/S** move forward/back, **A/D** strafe, and the mouse controls the camera. Hold **R** or **Shift** to sprint, **Ctrl** to crouch, **Space** to jump, **right mouse** to aim, and **Z** to fire. **Q/E** turn, **G** reloads, **X** punches, and **F** interacts with cars or the parked aircraft. The on-foot camera uses a shoulder view and mouse-look; click the game canvas and allow pointer lock when the browser asks.
+
+The multiplayer relay is deployed at `crimson-skies-multiplayer.humming6ird-9.workers.dev`. Its Worker source and Wrangler configuration live under `cloudflare/`. The WebAssembly GC client uses TeaVM JSO to access the browser's native WebSocket API. The desktop launcher remains offline by default.
+
+The current room relay is authoritative for hit validation, health and score changes, but movement snapshots are client-reported rather than a fully server-simulated flight model. This is a lightweight multiplayer dogfight foundation, not a cheat-proof competitive server.
