@@ -1415,12 +1415,17 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         speed = selectedStats.initialSpeed;
         throttle = selectedStats.initialThrottle;
         playerVelocity.set(0f, 0f, -speed);
+        if (multiplayerMode && multiplayerSpawnAssigned) applyMultiplayerSpawnOffset();
         stalled = false;
         cameraMode = 0;
         autopilot = false;
         selectedTarget = null;
         missileLockTarget = null;
         missileLockTimer = 0f;
+        missileLockRemote = null;
+        remoteMissileLockTimer = 0f;
+        selectedRemotePilot = null;
+        multiplayerRespawnTimer = -1f;
         weaponMessageTimer = 0f;
         weaponMessage = "";
         missiles = selectedStats.armed && selectedStats != AircraftStats.P40
@@ -1709,6 +1714,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         gunCooldown -= delta;
         weaponMessageTimer = Math.max(0f, weaponMessageTimer - delta);
         if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
+            Gdx.input.setCursorCatched(false);
             started = false;
             menuMessage = "";
             startSandbox();
@@ -2528,6 +2534,20 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             : (target != null ? "LOCKED MISSILE AWAY" : "UNGUIDED MISSILE AWAY"));
     }
 
+    private void applyMultiplayerSpawnOffset() {
+        if (player == null || multiplayerPlayerId == null || multiplayerPlayerId.isEmpty()) return;
+        int hash = multiplayerPlayerId.hashCode() & 0x7fffffff;
+        int column = (hash % 9) - 4;
+        int row = ((hash / 9) % 9) - 4;
+        float x = column * 245f;
+        float z = row * 330f;
+        float ground = TerrainWorld.surfaceHeightAt(x, z);
+        player.position.set(x, Math.max(player.stats.initialAltitude, ground + 420f), z);
+        playerVelocity.set(0f, 0f, -speed);
+        cameraInitialized = false;
+        cameraPositionVelocity.setZero();
+    }
+
     private void showWeaponMessage(String message) {
         weaponMessage = message;
         weaponMessageTimer = 1.6f;
@@ -2563,6 +2583,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     }
 
     private void cycleTarget() {
+        selectedRemotePilot = null;
+        missileLockRemote = null;
+        remoteMissileLockTimer = 0f;
         if (activeEnemyCount() == 0) { selectedTarget = null; return; }
         int current = enemies.indexOf(selectedTarget());
         for (int offset = 1; offset <= enemies.size(); offset++) {
@@ -3426,6 +3449,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         if ("welcome".equals(type)) {
             multiplayerPlayerId = message.getString("id", "");
             multiplayerSpawnAssigned = true;
+            applyMultiplayerSpawnOffset();
             JsonValue players = message.get("players");
             if (players != null) {
                 for (JsonValue playerValue = players.child; playerValue != null; playerValue = playerValue.next) {
@@ -3465,10 +3489,20 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             String targetId = message.getString("targetId", "");
             float health = message.getFloat("health", 100f);
             if (targetId.equals(multiplayerPlayerId)) {
-                playerHealth = MathUtils.clamp(health, 0f, playerMaxHealth);
-                showWeaponMessage("HIT  /  " + message.getString("weapon", "WEAPON").toUpperCase(java.util.Locale.ROOT)
-                    + "  /  " + (int)playerHealth + "% HEALTH");
-                if (playerHealth <= 0f) multiplayerRespawnTimer = 3.0f;
+                String weaponName = message.getString("weapon", "WEAPON").toUpperCase(java.util.Locale.ROOT);
+                float damage = message.getFloat("damage", 0f);
+                if (openWorld != null && openWorld.isOnFoot()) {
+                    openWorld.applyRemoteDamage(damage);
+                } else {
+                    playerHealth = MathUtils.clamp(health, 0f, playerMaxHealth);
+                    showWeaponMessage("HIT BY PLAYER  /  " + weaponName
+                        + "  /  " + (int)playerHealth + "% HEALTH");
+                    if (playerHealth <= 0f && multiplayerRespawnTimer < 0f) {
+                        playerCrashed = true;
+                        spawnExplosion(player.position, 1.8f);
+                        multiplayerRespawnTimer = 3.0f;
+                    }
+                }
             } else {
                 RemotePilot target = remotePilots.get(targetId);
                 if (target != null) target.health = health;
@@ -4081,7 +4115,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         font.setColor(new Color(0.88f, 0.89f, 0.84f, 0.96f));
         font.draw(spriteBatch, openWorld.isDriving()
             ? "W / S  DRIVE     A / D  STEER     SPACE  BRAKE     B  REFUEL $50     F  EXIT VEHICLE"
-            : "W / S  WALK     A / D  TURN     Q / E  STRAFE     R  SPRINT     CTRL  CROUCH     SPACE  JUMP     V  TALK     RMB  AIM     X  PUNCH     Z  FIRE     G  RELOAD     F  VEHICLE",
+            : "MOUSE  LOOK     W / S  FORWARD / BACK     A / D  STRAFE     R  SPRINT     Q / E  TURN     CTRL  CROUCH     SPACE  JUMP     RMB  AIM     Z  FIRE     G  RELOAD     F  VEHICLE",
             22f, 28f);
         if (!openWorld.getMessage().isEmpty()) {
             font.setColor(new Color(1f, 0.70f, 0.35f, 1f));
