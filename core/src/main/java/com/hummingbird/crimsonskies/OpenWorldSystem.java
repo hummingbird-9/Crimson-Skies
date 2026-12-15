@@ -2183,7 +2183,7 @@ public final class OpenWorldSystem implements Disposable {
         final ModelInstance instance;
         final ModelInstance glowInstance;
         boolean visualOnly;
-        float life = 1.05f;
+        float life = 6.0f;
 
         FootBullet(Vector3 origin, Vector3 velocity) {
             position.set(origin);
