@@ -111,7 +111,7 @@ export class GameRoom extends DurableObject {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  webSocketMessage(socket, message) {
+  async webSocketMessage(socket, message) {
     if (typeof message !== "string" || message.length > 2048) return;
 
     let packet;
@@ -136,7 +136,7 @@ export class GameRoom extends DurableObject {
       return;
     }
     if (packet?.type === "fire") {
-      this.handleFire(socket, player, packet, now);
+      await this.handleFire(socket, player, packet, now);
       return;
     }
     if (packet?.type === "respawn") {
@@ -170,7 +170,7 @@ export class GameRoom extends DurableObject {
     this.broadcast({ type: "state", player: publicPlayer(player) }, socket);
   }
 
-  handleFire(socket, player, packet, now) {
+  async handleFire(socket, player, packet, now) {
     if (!isAlive(player)) return;
     const weapon = packet.weapon === "missile" ? "missile"
       : (packet.weapon === "pistol" ? "pistol" : "gun");
@@ -209,6 +209,7 @@ export class GameRoom extends DurableObject {
     let hitTarget = null;
     let hitTargetSocket = null;
     let bestAlong = maxRange + 1;
+    let missileDistance = 0;
 
     if (weapon === "missile") {
       const targetId = typeof packet.targetId === "string" ? packet.targetId : "";
@@ -222,6 +223,7 @@ export class GameRoom extends DurableObject {
         const tz = candidate.z - origin.z;
         const distance = Math.hypot(tx, ty, tz);
         if (distance < 1 || distance > maxRange) continue;
+        missileDistance = distance;
         const alignment = (tx * dx + ty * dy + tz * dz) / distance;
         if (alignment < 0.42) continue;
         hitTarget = candidate;
@@ -259,30 +261,117 @@ export class GameRoom extends DurableObject {
 
     if (!hitTarget || !hitTargetSocket) return;
 
-    hitTarget.health = Math.max(0, hitTarget.health - damage);
-    hitTargetSocket.serializeAttachment(hitTarget);
-    this.broadcast({
-      type: "hit",
-      shooterId: player.id,
-      targetId: hitTarget.id,
-      weapon: weapon.toUpperCase(),
-      damage,
-      health: hitTarget.health,
-    });
-
-    if (hitTarget.health <= 0) {
-      hitTarget.deaths += 1;
-      hitTarget.deadAt = now;
-      player.kills += 1;
-      hitTargetSocket.serializeAttachment(hitTarget);
-      socket.serializeAttachment(player);
-      this.broadcast({
-        type: "kill",
+    if (weapon === "missile") {
+      // Resolve the impact after a distance-based flight time. The target may
+      // move far enough from its launch snapshot to evade before impact.
+      const flightMs = Math.max(450, Math.min(9000, missileDistance / 470 * 1000));
+      const dueAt = now + flightMs;
+      const pending = await this.ctx.storage.get("pendingMissiles") || [];
+      pending.push({
+        id: crypto.randomUUID(),
+        dueAt,
+        createdAt: now,
         shooterId: player.id,
         targetId: hitTarget.id,
-        shooterKills: player.kills,
-        targetDeaths: hitTarget.deaths,
+        targetLaunch: { x: hitTarget.x, y: hitTarget.y, z: hitTarget.z },
+        damage,
+        weapon: "MISSILE",
       });
+      await this.ctx.storage.put("pendingMissiles", pending);
+      const currentAlarm = await this.ctx.storage.getAlarm();
+      if (!currentAlarm || dueAt < currentAlarm) await this.ctx.storage.setAlarm(dueAt);
+      return;
+    }
+
+    this.applyDamage(player.id, hitTargetSocket, hitTarget, weapon.toUpperCase(), damage, now);
+  }
+
+  applyDamage(shooterId, targetSocket, target, weapon, damage, now) {
+    if (!isAlive(target)) return;
+    target.health = Math.max(0, target.health - damage);
+    targetSocket.serializeAttachment(target);
+    this.broadcast({
+      type: "hit",
+      shooterId,
+      targetId: target.id,
+      weapon,
+      damage,
+      health: target.health,
+    });
+
+    if (target.health <= 0) {
+      target.deaths += 1;
+      target.deadAt = now;
+      targetSocket.serializeAttachment(target);
+      let shooterSocket = null;
+      let shooter = null;
+      for (const socket of this.ctx.getWebSockets()) {
+        try {
+          const candidate = socket.deserializeAttachment();
+          if (candidate?.id === shooterId) {
+            shooterSocket = socket;
+            shooter = candidate;
+            break;
+          }
+        } catch {
+          // Ignore sockets whose attachment is no longer available.
+        }
+      }
+      if (shooter && shooterSocket) {
+        shooter.kills += 1;
+        shooterSocket.serializeAttachment(shooter);
+      }
+      this.broadcast({
+        type: "kill",
+        shooterId,
+        targetId: target.id,
+        shooterKills: shooter?.kills ?? 0,
+        targetDeaths: target.deaths,
+      });
+    }
+  }
+
+  async alarm() {
+    const now = Date.now();
+    const pending = await this.ctx.storage.get("pendingMissiles") || [];
+    const remaining = [];
+    for (const missile of pending) {
+      if (missile.dueAt > now) {
+        remaining.push(missile);
+        continue;
+      }
+      let targetSocket = null;
+      let target = null;
+      for (const socket of this.ctx.getWebSockets()) {
+        try {
+          const candidate = socket.deserializeAttachment();
+          if (candidate?.id === missile.targetId) {
+            targetSocket = socket;
+            target = candidate;
+            break;
+          }
+        } catch {
+          // Ignore closed or stale sockets.
+        }
+      }
+      if (!target || !targetSocket || !isAlive(target)) continue;
+      const movement = Math.hypot(
+        target.x - missile.targetLaunch.x,
+        target.y - missile.targetLaunch.y,
+        target.z - missile.targetLaunch.z
+      );
+      const flightSeconds = (missile.dueAt - missile.createdAt) / 1000;
+      const evadeRadius = 180 + flightSeconds * 95;
+      if (movement > evadeRadius) {
+        this.broadcast({ type: "miss", shooterId: missile.shooterId, targetId: missile.targetId });
+        continue;
+      }
+      this.applyDamage(missile.shooterId, targetSocket, target, missile.weapon, missile.damage, now);
+    }
+    await this.ctx.storage.put("pendingMissiles", remaining);
+    if (remaining.length > 0) {
+      const nextAlarm = Math.min(...remaining.map(missile => missile.dueAt));
+      await this.ctx.storage.setAlarm(nextAlarm);
     }
   }
 
