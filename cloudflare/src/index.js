@@ -17,6 +17,7 @@ function finiteNumber(value, min, max, fallback = 0) {
 function publicPlayer(player) {
   return {
     id: player.id,
+    name: player.name,
     x: player.x,
     y: player.y,
     z: player.z,
@@ -24,9 +25,29 @@ function publicPlayer(player) {
     qy: player.qy,
     qz: player.qz,
     qw: player.qw,
+    yaw: player.yaw,
     plane: player.plane,
     mode: player.mode,
+    health: player.health,
+    kills: player.kills,
+    deaths: player.deaths,
   };
+}
+
+function distanceToShot(point, origin, direction, maxRange) {
+  const px = point.x - origin.x;
+  const py = point.y - origin.y;
+  const pz = point.z - origin.z;
+  const along = Math.max(0, Math.min(maxRange,
+    px * direction.x + py * direction.y + pz * direction.z));
+  const dx = px - direction.x * along;
+  const dy = py - direction.y * along;
+  const dz = pz - direction.z * along;
+  return { distanceSquared: dx * dx + dy * dy + dz * dz, along };
+}
+
+function isAlive(player) {
+  return player && player.health > 0;
 }
 
 export class GameRoom extends DurableObject {
@@ -55,7 +76,7 @@ export class GameRoom extends DurableObject {
     for (const socket of current) {
       try {
         const attachment = socket.deserializeAttachment();
-        if (attachment) players.push(publicPlayer(attachment));
+        if (isAlive(attachment)) players.push(publicPlayer(attachment));
       } catch {
         // A socket without a restorable attachment is ignored.
       }
@@ -63,12 +84,23 @@ export class GameRoom extends DurableObject {
 
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
+    const id = crypto.randomUUID();
     const player = {
-      id: crypto.randomUUID(),
+      id,
+      name: "PILOT-" + id.slice(0, 4).toUpperCase(),
       x: 0, y: 0, z: 0,
       qx: 0, qy: 0, qz: 0, qw: 1,
-      plane: 0, mode: 0,
+      yaw: 0,
+      plane: 0,
+      mode: 0,
+      health: 100,
+      kills: 0,
+      deaths: 0,
       lastUpdate: 0,
+      lastGunAt: 0,
+      lastPistolAt: 0,
+      lastMissileAt: 0,
+      deadAt: 0,
     };
 
     this.ctx.acceptWebSocket(server);
@@ -88,7 +120,6 @@ export class GameRoom extends DurableObject {
     } catch {
       return;
     }
-    if (packet?.type !== "state") return;
 
     let player;
     try {
@@ -99,6 +130,23 @@ export class GameRoom extends DurableObject {
     if (!player) return;
 
     const now = Date.now();
+
+    if (packet?.type === "state") {
+      this.handleState(socket, player, packet, now);
+      return;
+    }
+    if (packet?.type === "fire") {
+      this.handleFire(socket, player, packet, now);
+      return;
+    }
+    if (packet?.type === "respawn") {
+      this.handleRespawn(socket, player, now);
+    }
+  }
+
+  handleState(socket, player, packet, now) {
+    if (!isAlive(player)) return;
+    // State snapshots are limited to 25 Hz per pilot.
     if (now - player.lastUpdate < 35) return;
 
     const qx = finiteNumber(packet.qx, -1, 1);
@@ -113,12 +161,144 @@ export class GameRoom extends DurableObject {
     player.qy = qy / qLength;
     player.qz = qz / qLength;
     player.qw = qw / qLength;
+    player.yaw = finiteNumber(packet.yaw, -360000, 360000);
     player.plane = Math.round(finiteNumber(packet.plane, 0, 13));
-    player.mode = Math.round(finiteNumber(packet.mode, 0, 1));
+    player.mode = Math.round(finiteNumber(packet.mode, 0, 2));
     player.lastUpdate = now;
 
     socket.serializeAttachment(player);
     this.broadcast({ type: "state", player: publicPlayer(player) }, socket);
+  }
+
+  handleFire(socket, player, packet, now) {
+    if (!isAlive(player)) return;
+    const weapon = packet.weapon === "missile" ? "missile"
+      : (packet.weapon === "pistol" ? "pistol" : "gun");
+
+    if (weapon === "gun" && now - player.lastGunAt < 55) return;
+    if (weapon === "pistol" && now - player.lastPistolAt < 190) return;
+    if (weapon === "missile" && now - player.lastMissileAt < 1150) return;
+
+    const origin = {
+      x: finiteNumber(packet.x, -50000, 50000),
+      y: finiteNumber(packet.y, -5000, 35000),
+      z: finiteNumber(packet.z, -50000, 50000),
+    };
+    let dx = finiteNumber(packet.dx, -1, 1);
+    let dy = finiteNumber(packet.dy, -1, 1);
+    let dz = finiteNumber(packet.dz, -1, 1);
+    const directionLength = Math.hypot(dx, dy, dz);
+    if (directionLength < 0.5 || directionLength > 1.5) return;
+    dx /= directionLength;
+    dy /= directionLength;
+    dz /= directionLength;
+    const direction = { x: dx, y: dy, z: dz };
+
+    // The firing point must be close to the sender's most recent snapshot.
+    const originDistance = Math.hypot(origin.x - player.x, origin.y - player.y, origin.z - player.z);
+    if (originDistance > (player.mode === 0 ? 85 : 12)) return;
+
+    if (weapon === "gun") player.lastGunAt = now;
+    else if (weapon === "pistol") player.lastPistolAt = now;
+    else player.lastMissileAt = now;
+    socket.serializeAttachment(player);
+
+    const maxRange = weapon === "missile" ? 12000 : (weapon === "pistol" ? 1050 : 7600);
+    const damage = weapon === "missile" ? 82 : (weapon === "pistol" ? 24 : 9);
+    const hitRadius = weapon === "missile" ? 0 : (weapon === "pistol" ? 3.8 : 40);
+    let hitTarget = null;
+    let hitTargetSocket = null;
+    let bestAlong = maxRange + 1;
+
+    if (weapon === "missile") {
+      const targetId = typeof packet.targetId === "string" ? packet.targetId : "";
+      for (const candidateSocket of this.ctx.getWebSockets()) {
+        if (candidateSocket === socket) continue;
+        let candidate;
+        try { candidate = candidateSocket.deserializeAttachment(); } catch { continue; }
+        if (!isAlive(candidate) || candidate.id !== targetId || candidate.mode !== 0) continue;
+        const tx = candidate.x - origin.x;
+        const ty = candidate.y - origin.y;
+        const tz = candidate.z - origin.z;
+        const distance = Math.hypot(tx, ty, tz);
+        if (distance < 1 || distance > maxRange) continue;
+        const alignment = (tx * dx + ty * dy + tz * dz) / distance;
+        if (alignment < 0.42) continue;
+        hitTarget = candidate;
+        hitTargetSocket = candidateSocket;
+        break;
+      }
+    } else {
+      for (const candidateSocket of this.ctx.getWebSockets()) {
+        if (candidateSocket === socket) continue;
+        let candidate;
+        try { candidate = candidateSocket.deserializeAttachment(); } catch { continue; }
+        if (!isAlive(candidate)) continue;
+        if (weapon === "gun" && candidate.mode !== 0) continue;
+        if (weapon === "pistol" && candidate.mode === 0) continue;
+        const closest = distanceToShot(candidate, origin, direction, maxRange);
+        if (closest.distanceSquared > hitRadius * hitRadius || closest.along >= bestAlong) continue;
+        bestAlong = closest.along;
+        hitTarget = candidate;
+        hitTargetSocket = candidateSocket;
+      }
+    }
+
+    // Every other pilot sees the same tracer/missile event.
+    this.broadcast({
+      type: "shot",
+      shooterId: player.id,
+      weapon,
+      x: origin.x, y: origin.y, z: origin.z,
+      dx, dy, dz,
+      targetId: typeof packet.targetId === "string" ? packet.targetId : "",
+    }, socket);
+
+    if (!hitTarget || !hitTargetSocket) return;
+
+    hitTarget.health = Math.max(0, hitTarget.health - damage);
+    hitTargetSocket.serializeAttachment(hitTarget);
+    this.broadcast({
+      type: "hit",
+      shooterId: player.id,
+      targetId: hitTarget.id,
+      weapon: weapon.toUpperCase(),
+      damage,
+      health: hitTarget.health,
+    });
+
+    if (hitTarget.health <= 0) {
+      hitTarget.deaths += 1;
+      hitTarget.deadAt = now;
+      player.kills += 1;
+      hitTargetSocket.serializeAttachment(hitTarget);
+      socket.serializeAttachment(player);
+      this.broadcast({
+        type: "kill",
+        shooterId: player.id,
+        targetId: hitTarget.id,
+        shooterKills: player.kills,
+        targetDeaths: hitTarget.deaths,
+      });
+    }
+  }
+
+  handleRespawn(socket, player, now) {
+    if (isAlive(player) || !player.deadAt || now - player.deadAt < 2200) return;
+    player.x = 0;
+    player.y = 1800;
+    player.z = 0;
+    player.qx = 0;
+    player.qy = 0;
+    player.qz = 0;
+    player.qw = 1;
+    player.yaw = 0;
+    player.mode = 0;
+    player.health = 100;
+    player.deadAt = 0;
+    player.lastUpdate = now;
+    socket.serializeAttachment(player);
+    this.broadcast({ type: "respawn", player: publicPlayer(player) });
   }
 
   webSocketClose(socket) {
