@@ -1604,6 +1604,12 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         if (cameraMode == 0) player.render(modelBatch);
         for (Enemy enemy : enemies) if (enemy.active) enemy.aircraft.render(modelBatch);
         for (RemotePilot pilot : remotePilots.values()) {
+            if (pilot.secondsSinceUpdate > 8f) continue;
+            if (pilot.mode == 0) pilot.aircraft.render(modelBatch);
+            else openWorld.renderRemotePlayer(modelBatch, environment, pilot.id,
+                pilot.aircraft.position, pilot.yaw, pilot.mode);
+        }
+        for (RemotePilot pilot : remotePilots.values()) {
             if (pilot.mode == 0 && pilot.secondsSinceUpdate < 8f) pilot.aircraft.render(modelBatch);
         }
         for (GroundGun gun : missionGroundGuns) if (gun.active) gun.render(modelBatch);
@@ -1731,6 +1737,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 cameraPositionVelocity.setZero();
                 return;
             }
+            if (openWorld.consumePistolShot(multiplayerNetworkOrigin, multiplayerNetworkDirection)) {
+                sendMultiplayerFire("pistol", multiplayerNetworkOrigin, multiplayerNetworkDirection, null);
+            }
             return;
         }
         if (Gdx.input.isKeyJustPressed(Input.Keys.G)) {
@@ -1786,8 +1795,12 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 showWeaponMessage("MISSILES REARMED");
             }
         }
-        if (Gdx.input.isKeyJustPressed(Input.Keys.TAB)) cycleTarget();
-        if (Gdx.input.isKeyJustPressed(Input.Keys.M)) radarScaleIndex = (radarScaleIndex + 1) % 3;
+        if (Gdx.input.isKeyJustPressed(Input.Keys.TAB)) {
+            if (multiplayerMode) cycleRemoteTarget();
+            else cycleTarget();
+        }
+        if (Gdx.input.isKeyJustPressed(Input.Keys.Y)) cycleTarget();
+        if (Gdx.input.isKeyJustPressed(Input.Keys.M)) radarScaleIndex = (radarScaleIndex + 1) % 4;
         if (playerLanded) {
             updateLandingRoll(delta);
             updateEnemies(delta);
@@ -2418,18 +2431,32 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         // it does not turn the gunsight into an off-axis auto-aim weapon.
         Vector3 firingDirection = new Vector3(forward);
         Enemy aimTarget = selectedTarget();
-        if (aimTarget != null && aimTarget.active
-            && player.position.dst(aimTarget.aircraft.position) < 5200f
+        if (selectedRemotePilot != null && selectedRemotePilot.secondsSinceUpdate < 8f
+            && selectedRemotePilot.health > 0f
+            && player.position.dst(selectedRemotePilot.aircraft.position) < 14000f
+            && calculateRemoteGunAimPoint(selectedRemotePilot)) {
+            gunAimRelativePosition.set(gunAimPoint).sub(player.position);
+            if (gunAimRelativePosition.len2() > 0.01f) {
+                gunAimRelativePosition.nor();
+                float alignment = forward.dot(gunAimRelativePosition);
+                float assist = MathUtils.clamp((alignment - 0.56f) / 0.38f, 0f, 1f) * 0.42f;
+                firingDirection.lerp(gunAimRelativePosition, assist).nor();
+            }
+        } else if (aimTarget != null && aimTarget.active
+            && player.position.dst(aimTarget.aircraft.position) < 12000f
             && calculateGunAimPoint(aimTarget)) {
             gunAimRelativePosition.set(gunAimPoint).sub(player.position);
             if (gunAimRelativePosition.len2() > 0.01f) {
                 gunAimRelativePosition.nor();
                 float alignment = forward.dot(gunAimRelativePosition);
-                float assist = MathUtils.clamp((alignment - 0.70f) / 0.30f, 0f, 1f) * 0.28f;
+                float assist = MathUtils.clamp((alignment - 0.65f) / 0.35f, 0f, 1f) * 0.34f;
                 firingDirection.lerp(gunAimRelativePosition, assist).nor();
             }
         }
 
+        multiplayerNetworkOrigin.set(player.position).mulAdd(firingDirection, 4.0f);
+        multiplayerNetworkDirection.set(firingDirection);
+        sendMultiplayerFire("gun", multiplayerNetworkOrigin, multiplayerNetworkDirection, null);
         Vector3 shotVelocity = new Vector3(firingDirection).scl(GUN_MUZZLE_SPEED)
             .mulAdd(playerVelocity, 0.78f);
 
@@ -2486,14 +2513,19 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     }
 
     private void fireMissile() {
-        Enemy target = findLockTarget();
+        RemotePilot remoteTarget = findRemoteLockTarget();
+        Enemy target = remoteTarget == null ? findLockTarget() : null;
         missiles--;
         player.getForward(forward);
         Vector3 origin = new Vector3(player.position).mulAdd(forward, 4f);
         Vector3 launchVelocity = new Vector3(forward).scl(250f).mulAdd(playerVelocity, 0.78f);
-        projectiles.add(new Projectile(origin, launchVelocity, true,
-            58f * player.stats.airToAir, target, true));
-        showWeaponMessage(target != null ? "LOCKED MISSILE AWAY" : "UNGUIDED MISSILE AWAY");
+        Projectile missile = new Projectile(origin, launchVelocity, true,
+            58f * player.stats.airToAir, target, true);
+        missile.remoteTarget = remoteTarget;
+        projectiles.add(missile);
+        sendMultiplayerFire("missile", origin, forward, remoteTarget == null ? null : remoteTarget.id);
+        showWeaponMessage(remoteTarget != null ? "PILOT LOCK  /  MISSILE AWAY"
+            : (target != null ? "LOCKED MISSILE AWAY" : "UNGUIDED MISSILE AWAY"));
     }
 
     private void showWeaponMessage(String message) {
@@ -2509,6 +2541,25 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             }
         }
         return selectedTarget;
+    }
+
+    private void cycleRemoteTarget() {
+        List<RemotePilot> available = new ArrayList<>();
+        for (RemotePilot pilot : remotePilots.values()) {
+            if (pilot.secondsSinceUpdate < 8f && pilot.health > 0f) available.add(pilot);
+        }
+        if (available.isEmpty()) {
+            selectedRemotePilot = null;
+            cycleTarget();
+            return;
+        }
+        available.sort((a, b) -> Float.compare(
+            player.position.dst2(a.aircraft.position), player.position.dst2(b.aircraft.position)));
+        int current = available.indexOf(selectedRemotePilot);
+        selectedRemotePilot = available.get((current + 1 + available.size()) % available.size());
+        remoteMissileLockTimer = 0f;
+        missileLockRemote = null;
+        showWeaponMessage("PILOT TARGET  /  " + selectedRemotePilot.name);
     }
 
     private void cycleTarget() {
@@ -2553,6 +2604,52 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         }
         if (candidate != null) missileLockTimer = Math.min(MISSILE_LOCK_SECONDS, missileLockTimer + delta);
         else missileLockTimer = 0f;
+
+        RemotePilot remoteCandidate = findRemoteLockCandidate();
+        if (remoteCandidate != missileLockRemote) {
+            missileLockRemote = remoteCandidate;
+            remoteMissileLockTimer = 0f;
+        }
+        if (remoteCandidate != null) {
+            remoteMissileLockTimer = Math.min(MISSILE_LOCK_SECONDS, remoteMissileLockTimer + delta);
+        } else remoteMissileLockTimer = 0f;
+    }
+
+    private RemotePilot findRemoteLockCandidate() {
+        RemotePilot pilot = selectedRemotePilot;
+        if (!multiplayerMode || pilot == null || pilot.secondsSinceUpdate > 8f || pilot.health <= 0f) return null;
+        player.getForward(forward);
+        Vector3 toTarget = new Vector3(pilot.aircraft.position).sub(player.position);
+        float distance = toTarget.len();
+        if (distance < 1f || distance > MISSILE_LOCK_RANGE * 1.55f) return null;
+        return toTarget.scl(1f / distance).dot(forward) >= 0.72f ? pilot : null;
+    }
+
+    private RemotePilot findRemoteLockTarget() {
+        return missileLockRemote != null && remoteMissileLockTimer >= MISSILE_LOCK_SECONDS
+            && findRemoteLockCandidate() == missileLockRemote ? missileLockRemote : null;
+    }
+
+    private boolean calculateRemoteGunAimPoint(RemotePilot pilot) {
+        Vector3 relativePosition = new Vector3(pilot.aircraft.position).sub(player.position);
+        Vector3 relativeVelocity = new Vector3(pilot.velocity).mulAdd(playerVelocity, -0.78f);
+        float a = relativeVelocity.len2() - GUN_MUZZLE_SPEED * GUN_MUZZLE_SPEED;
+        float b = 2f * relativePosition.dot(relativeVelocity);
+        float c = relativePosition.len2();
+        float discriminant = b * b - 4f * a * c;
+        float time = -1f;
+        if (Math.abs(a) < 0.0001f) {
+            if (Math.abs(b) > 0.0001f) time = -c / b;
+        } else if (discriminant >= 0f) {
+            float root = (float)Math.sqrt(discriminant);
+            float t1 = (-b - root) / (2f * a);
+            float t2 = (-b + root) / (2f * a);
+            if (t1 > 0f) time = t1;
+            if (t2 > 0f && (time < 0f || t2 < time)) time = t2;
+        }
+        if (time <= 0f || time > 12f) return false;
+        gunAimPoint.set(pilot.aircraft.position).mulAdd(pilot.velocity, time);
+        return true;
     }
 
     private Enemy findLockTarget() {
@@ -2875,13 +2972,48 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         Iterator<Projectile> iterator = projectiles.iterator();
         while (iterator.hasNext()) {
             Projectile projectile = iterator.next();
+            if (projectile.remoteVisualOnly) {
+                projectile.life -= delta;
+                if (projectile.missile && projectile.remoteTarget != null
+                    && projectile.remoteTarget.secondsSinceUpdate < 8f) {
+                    Vector3 homing = new Vector3(projectile.remoteTarget.aircraft.position)
+                        .sub(projectile.position).nor();
+                    Vector3 currentDirection = projectile.velocity.nor();
+                    Vector3 turnAxis = new Vector3(currentDirection).crs(homing);
+                    float angle = (float)Math.acos(MathUtils.clamp(currentDirection.dot(homing), -1f, 1f))
+                        * MathUtils.radiansToDegrees;
+                    if (turnAxis.len2() > 0.00001f && angle > 0.01f) {
+                        currentDirection.rotate(turnAxis.nor(), Math.min(angle, 110f * delta));
+                    }
+                    projectile.velocity.set(currentDirection).scl(MISSILE_SPEED);
+                }
+                projectile.previousPosition.set(projectile.position);
+                projectile.position.mulAdd(projectile.velocity, delta);
+                if (projectile.life <= 0f) iterator.remove();
+                continue;
+            }
             if (!projectile.playerOwned && playerAboveClouds()) {
                 iterator.remove();
                 continue;
             }
             projectile.life -= delta;
 
-            if (projectile.missile && projectile.target != null && projectile.target.active) {
+            if (projectile.missile && projectile.remoteTarget != null
+                && projectile.remoteTarget.secondsSinceUpdate < 8f && projectile.remoteTarget.health > 0f) {
+                float timeToTarget = Math.min(2.2f,
+                    projectile.position.dst(projectile.remoteTarget.aircraft.position) / MISSILE_SPEED * 0.62f);
+                Vector3 predictedTarget = new Vector3(projectile.remoteTarget.aircraft.position)
+                    .mulAdd(projectile.remoteTarget.velocity, timeToTarget);
+                Vector3 homing = predictedTarget.sub(projectile.position).nor();
+                Vector3 currentDirection = projectile.velocity.nor();
+                Vector3 turnAxis = new Vector3(currentDirection).crs(homing);
+                float angle = (float)Math.acos(MathUtils.clamp(currentDirection.dot(homing), -1f, 1f))
+                    * MathUtils.radiansToDegrees;
+                if (turnAxis.len2() > 0.00001f && angle > 0.01f) {
+                    currentDirection.rotate(turnAxis.nor(), Math.min(angle, 165f * delta));
+                }
+                projectile.velocity.set(currentDirection).scl(MISSILE_SPEED);
+            } else if (projectile.missile && projectile.target != null && projectile.target.active) {
                 float timeToTarget = Math.min(1.8f, projectile.position.dst(projectile.target.aircraft.position) / MISSILE_SPEED * 0.58f);
                 Vector3 predictedTarget = new Vector3(projectile.target.aircraft.position)
                     .mulAdd(projectile.target.velocity, timeToTarget);
@@ -2896,6 +3028,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 }
                 projectile.velocity.set(currentDirection).scl(MISSILE_SPEED);
             } else if (projectile.missile && projectile.target != null) {
+                projectile.life = 0f;
+            } else if (projectile.missile && projectile.remoteTarget != null
+                && (projectile.remoteTarget.health <= 0f || projectile.remoteTarget.secondsSinceUpdate > 8f)) {
                 projectile.life = 0f;
             }
 
@@ -2933,7 +3068,13 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             }
 
             if (!remove && projectile.playerOwned) {
-                if (projectile.target != null) {
+                if (projectile.remoteTarget != null) {
+                    if (distanceSquaredToSegment(projectile.remoteTarget.aircraft.position,
+                        projectile.previousPosition, projectile.position) < 34f * 34f) {
+                        remove = true;
+                        spawnExplosion(projectile.remoteTarget.aircraft.position, 0.78f);
+                    }
+                } else if (projectile.target != null) {
                     float hitRadius = projectile.missile ? 14f : 19.5f;
                     if (projectile.target.active && distanceSquaredToSegment(
                         projectile.target.aircraft.position, projectile.previousPosition, projectile.position)
@@ -4477,6 +4618,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
         final boolean missile;
         boolean cramShot;
+        boolean remoteVisualOnly;
+        RemotePilot remoteTarget;
         float trailAccumulator;
 
         Projectile(Vector3 position, Vector3 velocity, boolean playerOwned, float damage,
