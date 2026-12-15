@@ -236,7 +236,10 @@ export class GameRoom extends DurableObject {
         if (!isAlive(candidate)) continue;
         if (weapon === "gun" && candidate.mode !== 0) continue;
         if (weapon === "pistol" && candidate.mode === 0) continue;
-        const closest = distanceToShot(candidate, origin, direction, maxRange);
+        const aimPoint = candidate.mode === 1
+          ? { ...candidate, y: candidate.y + 1.12 }
+          : (candidate.mode === 2 ? { ...candidate, y: candidate.y + 0.95 } : candidate);
+        const closest = distanceToShot(aimPoint, origin, direction, maxRange);
         if (closest.distanceSquared > hitRadius * hitRadius || closest.along >= bestAlong) continue;
         bestAlong = closest.along;
         hitTarget = candidate;
