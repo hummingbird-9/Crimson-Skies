@@ -3338,11 +3338,11 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private void sendMultiplayerFire(String weapon, Vector3 origin, Vector3 direction, String targetId) {
         if (!multiplayerMode || multiplayer == null || !multiplayer.isConnected()) return;
         Vector3 normalized = new Vector3(direction).nor();
-        String message = "{\\"type\\":\\"fire\\",\\"weapon\\":\\"" + weapon
-            + "\\" ,\\"x\\":" + origin.x + ",\\"y\\":" + origin.y
-            + ",\\"z\\":" + origin.z + ",\\"dx\\":" + normalized.x
-            + ",\\"dy\\":" + normalized.y + ",\\"dz\\":" + normalized.z
-            + (targetId == null ? "" : ",\\"targetId\\":\\"" + targetId + "\\"") + "}";
+        String message = "{\"type\":\"fire\",\"weapon\":\"" + weapon
+            + "\" ,\"x\":" + origin.x + ",\"y\":" + origin.y
+            + ",\"z\":" + origin.z + ",\"dx\":" + normalized.x
+            + ",\"dy\":" + normalized.y + ",\"dz\":" + normalized.z
+            + (targetId == null ? "" : ",\"targetId\":\"" + targetId + "\"") + "}";
         multiplayer.send(message);
     }
 
@@ -3391,7 +3391,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         if (multiplayerRespawnTimer >= 0f) {
             multiplayerRespawnTimer -= delta;
             if (multiplayerRespawnTimer <= 0f && multiplayer.isConnected()) {
-                multiplayer.send("{\\"type\\":\\"respawn\\"}");
+                multiplayer.send("{\"type\":\"respawn\"}");
                 multiplayerRespawnTimer = -1f;
             }
         }
@@ -3411,11 +3411,11 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 yaw = openWorld.getNetworkYaw();
                 q.setFromAxis(Vector3.Y, yaw);
             }
-            String state = "{\\"type\\":\\"state\\",\\"x\\":" + multiplayerNetworkPosition.x
-                + ",\\"y\\":" + multiplayerNetworkPosition.y + ",\\"z\\":" + multiplayerNetworkPosition.z
-                + ",\\"qx\\":" + q.x + ",\\"qy\\":" + q.y + ",\\"qz\\":" + q.z
-                + ",\\"qw\\":" + q.w + ",\\"plane\\":" + playerAircraftIndex
-                + ",\\"mode\\":" + mode + ",\\"yaw\\":" + yaw + "}";
+            String state = "{\"type\":\"state\",\"x\":" + multiplayerNetworkPosition.x
+                + ",\"y\":" + multiplayerNetworkPosition.y + ",\"z\":" + multiplayerNetworkPosition.z
+                + ",\"qx\":" + q.x + ",\"qy\":" + q.y + ",\"qz\":" + q.z
+                + ",\"qw\":" + q.w + ",\"plane\":" + playerAircraftIndex
+                + ",\"mode\":" + mode + ",\"yaw\":" + yaw + "}";
             multiplayer.send(state);
             multiplayerSendTimer = 0.05f;
         }
