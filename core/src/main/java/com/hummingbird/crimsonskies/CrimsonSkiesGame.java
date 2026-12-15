@@ -1119,6 +1119,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 multiplayer.close();
                 remotePilots.clear();
                 selectedRemotePilot = null;
+                missileLockRemote = null;
+                multiplayerPlayerId = "";
+                multiplayerSpawnAssigned = false;
             }
             menuMessage = selectedGameMode == 1
                 ? "MISSION SELECTED  /  OPERATION 01"
@@ -1164,6 +1167,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 multiplayer.close();
                 remotePilots.clear();
                 selectedRemotePilot = null;
+                missileLockRemote = null;
+                multiplayerPlayerId = "";
+                multiplayerSpawnAssigned = false;
             }
             started = true;
             menuMessage = "";
@@ -1716,6 +1722,12 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         weaponMessageTimer = Math.max(0f, weaponMessageTimer - delta);
         if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
             Gdx.input.setCursorCatched(false);
+            if (multiplayer != null && multiplayerMode) multiplayer.close();
+            remotePilots.clear();
+            selectedRemotePilot = null;
+            missileLockRemote = null;
+            multiplayerPlayerId = "";
+            multiplayerSpawnAssigned = false;
             started = false;
             menuMessage = "";
             startSandbox();
