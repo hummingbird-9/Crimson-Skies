@@ -264,7 +264,7 @@ export class GameRoom extends DurableObject {
     if (weapon === "missile") {
       // Resolve the impact after a distance-based flight time. The target may
       // move far enough from its launch snapshot to evade before impact.
-      const flightMs = Math.max(450, Math.min(9000, missileDistance / 470 * 1000));
+      const flightMs = Math.max(450, Math.min(25000, missileDistance / 470 * 1000));
       const dueAt = now + flightMs;
       const pending = await this.ctx.storage.get("pendingMissiles") || [];
       pending.push({
