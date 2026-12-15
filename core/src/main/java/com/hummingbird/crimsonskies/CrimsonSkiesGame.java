@@ -3237,11 +3237,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                     }
                 }
                 if (unlocked != null) {
-                    showWeaponMessage("NEW AIRCRAFT UNLOCKED  /  " + unlocked);
+                    showWeaponMessage("PLANE HIT  /  NEW AIRCRAFT UNLOCKED  /  " + unlocked);
                 } else {
-                    showWeaponMessage(enemy.lastHitWasGun
-                        ? "BULLSEYE!  /  BANDIT DOWN"
-                        : "SPLASH ONE  /  BANDIT DOWN");
+                    showWeaponMessage("PLANE HIT");
                 }
                 score += 150;
             }
@@ -3649,7 +3647,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             String targetId = message.getString("targetId", "");
             if (shooterId.equals(multiplayerPlayerId)) {
                 multiplayerKills++;
-                showWeaponMessage("SPLASH ONE  /  PLAYER DOWN");
+                showWeaponMessage("PLANE HIT");
             }
             if (targetId.equals(multiplayerPlayerId)) {
                 multiplayerDeaths++;
