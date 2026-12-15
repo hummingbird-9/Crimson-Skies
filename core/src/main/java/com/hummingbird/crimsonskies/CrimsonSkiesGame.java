@@ -3271,13 +3271,83 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         spriteBatch.begin();
         font.setColor(new Color(0.68f, 0.94f, 0.78f, 1f));
         font.draw(spriteBatch, "MULTIPLAYER  " + multiplayerStatus + "  /  ROOM  "
-            + multiplayerRoom + "  /  OTHER PILOTS  " + remotePilots.size(),
+            + multiplayerRoom + "  /  PILOTS  " + (remotePilots.size() + 1)
+            + "  /  K " + multiplayerKills + "  D " + multiplayerDeaths,
             22f, height - 24f);
+        spriteBatch.end();
+        drawMultiplayerContacts(width, height);
+    }
+
+    private void drawMultiplayerContacts(float width, float height) {
+        if (!multiplayerMode || remotePilots.isEmpty()) return;
+        shapes.setProjectionMatrix(cameraProjection(width, height));
+        shapes.begin(ShapeRenderer.ShapeType.Line);
+        for (RemotePilot pilot : remotePilots.values()) {
+            if (pilot.secondsSinceUpdate > 8f || pilot.health <= 0f) continue;
+            targetScreen.set(pilot.aircraft.position);
+            targetScreen.add(0f, pilot.mode == 0 ? 4.5f : (pilot.mode == 2 ? 2.0f : 2.0f), 0f);
+            radarContact.set(targetScreen).sub(camera.position);
+            if (radarContact.dot(camera.direction) <= 0f) continue;
+            camera.project(targetScreen);
+            float px = MathUtils.clamp(targetScreen.x, 22f, width - 22f);
+            float py = MathUtils.clamp(targetScreen.y, 22f, height - 22f);
+            float box = pilot == selectedRemotePilot ? 22f : 14f;
+            shapes.setColor(pilot == selectedRemotePilot
+                ? new Color(1f, 0.72f, 0.25f, 0.98f)
+                : new Color(0.32f, 0.90f, 1f, 0.78f));
+            if (targetScreen.x >= 12f && targetScreen.x <= width - 12f
+                && targetScreen.y >= 12f && targetScreen.y <= height - 12f
+                && targetScreen.z >= 0f && targetScreen.z <= 1f) {
+                shapes.line(px - box, py - box, px - box * 0.45f, py - box);
+                shapes.line(px - box, py - box, px - box, py - box * 0.45f);
+                shapes.line(px + box * 0.45f, py - box, px + box, py - box);
+                shapes.line(px + box, py - box, px + box, py - box * 0.45f);
+                shapes.line(px - box, py + box, px - box * 0.45f, py + box);
+                shapes.line(px - box, py + box, px - box, py + box * 0.45f);
+                shapes.line(px + box * 0.45f, py + box, px + box, py + box);
+                shapes.line(px + box, py + box, px + box, py + box * 0.45f);
+            } else {
+                shapes.line(px - 6f, py - 5f, px, py + 7f);
+                shapes.line(px, py + 7f, px + 6f, py - 5f);
+                shapes.line(px + 6f, py - 5f, px - 6f, py - 5f);
+            }
+        }
+        shapes.end();
+
+        spriteBatch.begin();
+        font.getData().setScale(0.82f);
+        for (RemotePilot pilot : remotePilots.values()) {
+            if (pilot.secondsSinceUpdate > 8f || pilot.health <= 0f) continue;
+            targetScreen.set(pilot.aircraft.position)
+                .add(0f, pilot.mode == 0 ? 5.5f : 2.5f, 0f);
+            radarContact.set(targetScreen).sub(camera.position);
+            if (radarContact.dot(camera.direction) <= 0f) continue;
+            camera.project(targetScreen);
+            float px = MathUtils.clamp(targetScreen.x + 20f, 5f, width - 145f);
+            float py = MathUtils.clamp(targetScreen.y + 18f, 18f, height - 5f);
+            if (pilot == selectedRemotePilot) font.setColor(new Color(1f, 0.78f, 0.36f, 1f));
+            else font.setColor(new Color(0.58f, 0.91f, 1f, 0.96f));
+            float range = player == null ? 0f : player.position.dst(pilot.aircraft.position) / 1000f;
+            font.draw(spriteBatch, pilot.name + "  " + String.format(java.util.Locale.ROOT, "%.1f KM", range)
+                + "  " + (int)pilot.health + "%", px, py);
+        }
+        font.getData().setScale(1.05f);
         spriteBatch.end();
     }
 
+    private void sendMultiplayerFire(String weapon, Vector3 origin, Vector3 direction, String targetId) {
+        if (!multiplayerMode || multiplayer == null || !multiplayer.isConnected()) return;
+        Vector3 normalized = new Vector3(direction).nor();
+        String message = "{\\"type\\":\\"fire\\",\\"weapon\\":\\"" + weapon
+            + "\\" ,\\"x\\":" + origin.x + ",\\"y\\":" + origin.y
+            + ",\\"z\\":" + origin.z + ",\\"dx\\":" + normalized.x
+            + ",\\"dy\\":" + normalized.y + ",\\"dz\\":" + normalized.z
+            + (targetId == null ? "" : ",\\"targetId\\":\\"" + targetId + "\\"") + "}";
+        multiplayer.send(message);
+    }
+
     private void updateMultiplayer(float delta) {
-        if (multiplayer == null) return;
+        if (multiplayer == null || !multiplayerMode) return;
 
         if (!multiplayer.isConnected()) {
             multiplayerReconnectTimer -= delta;
@@ -3295,7 +3365,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 try {
                     handleMultiplayerMessage(multiplayerJsonReader.parse(message));
                 } catch (RuntimeException ignored) {
-                    // Ignore malformed or stale packets; keep the local flight running.
+                    // Malformed or stale packets never interrupt local simulation.
                 }
             }
         }
@@ -3306,25 +3376,46 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             RemotePilot pilot = iterator.next().getValue();
             pilot.secondsSinceUpdate += delta;
             if (pilot.secondsSinceUpdate > 8f) {
+                if (selectedRemotePilot == pilot) selectedRemotePilot = null;
+                if (missileLockRemote == pilot) missileLockRemote = null;
+                openWorld.removeRemotePlayer(pilot.id);
                 iterator.remove();
                 continue;
             }
-            if (pilot.mode == 0) {
-                float blend = 1f - (float)Math.exp(-12f * delta);
-                pilot.aircraft.position.lerp(pilot.targetPosition, blend);
-                pilot.aircraft.orientation.slerp(pilot.targetOrientation, blend).nor();
+            float blend = 1f - (float)Math.exp(-13f * delta);
+            pilot.aircraft.position.lerp(pilot.targetPosition, blend);
+            pilot.aircraft.orientation.slerp(pilot.targetOrientation, blend).nor();
+            pilot.yaw = MathUtils.lerpAngleDeg(pilot.yaw, pilot.targetYaw, blend);
+        }
+
+        if (multiplayerRespawnTimer >= 0f) {
+            multiplayerRespawnTimer -= delta;
+            if (multiplayerRespawnTimer <= 0f && multiplayer.isConnected()) {
+                multiplayer.send("{\\"type\\":\\"respawn\\"}");
+                multiplayerRespawnTimer = -1f;
             }
         }
 
         multiplayerSendTimer -= delta;
         if (multiplayer.isConnected() && multiplayerSendTimer <= 0f && player != null) {
-            Quaternion q = player.orientation;
-            int mode = openWorld != null && openWorld.isOnFoot() ? 1 : 0;
-            String state = "{\"type\":\"state\",\"x\":" + player.position.x
-                + ",\"y\":" + player.position.y + ",\"z\":" + player.position.z
-                + ",\"qx\":" + q.x + ",\"qy\":" + q.y + ",\"qz\":" + q.z
-                + ",\"qw\":" + q.w + ",\"plane\":" + playerAircraftIndex
-                + ",\"mode\":" + mode + "}";
+            int mode = openWorld.getNetworkMode();
+            Quaternion q = new Quaternion();
+            float yaw = 0f;
+            if (mode == 0) {
+                multiplayerNetworkPosition.set(player.position);
+                q.set(player.orientation);
+                player.getForward(forward);
+                yaw = MathUtils.atan2(forward.x, -forward.z) * MathUtils.radiansToDegrees;
+            } else {
+                openWorld.getNetworkPosition(multiplayerNetworkPosition);
+                yaw = openWorld.getNetworkYaw();
+                q.setFromAxis(Vector3.Y, yaw);
+            }
+            String state = "{\\"type\\":\\"state\\",\\"x\\":" + multiplayerNetworkPosition.x
+                + ",\\"y\\":" + multiplayerNetworkPosition.y + ",\\"z\\":" + multiplayerNetworkPosition.z
+                + ",\\"qx\\":" + q.x + ",\\"qy\\":" + q.y + ",\\"qz\\":" + q.z
+                + ",\\"qw\\":" + q.w + ",\\"plane\\":" + playerAircraftIndex
+                + ",\\"mode\\":" + mode + ",\\"yaw\\":" + yaw + "}";
             multiplayer.send(state);
             multiplayerSendTimer = 0.05f;
         }
@@ -3334,6 +3425,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         String type = message.getString("type", "");
         if ("welcome".equals(type)) {
             multiplayerPlayerId = message.getString("id", "");
+            multiplayerSpawnAssigned = true;
             JsonValue players = message.get("players");
             if (players != null) {
                 for (JsonValue playerValue = players.child; playerValue != null; playerValue = playerValue.next) {
@@ -3344,7 +3436,64 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             JsonValue remote = message.get("player");
             if (remote != null) updateRemotePilot(remote);
         } else if ("leave".equals(type)) {
-            remotePilots.remove(message.getString("id", ""));
+            String id = message.getString("id", "");
+            remotePilots.remove(id);
+            openWorld.removeRemotePlayer(id);
+            if (selectedRemotePilot != null && selectedRemotePilot.id.equals(id)) selectedRemotePilot = null;
+            if (missileLockRemote != null && missileLockRemote.id.equals(id)) missileLockRemote = null;
+        } else if ("shot".equals(type)) {
+            String weapon = message.getString("weapon", "gun");
+            Vector3 origin = new Vector3(message.getFloat("x", 0f),
+                message.getFloat("y", 0f), message.getFloat("z", 0f));
+            Vector3 direction = new Vector3(message.getFloat("dx", 0f),
+                message.getFloat("dy", 0f), message.getFloat("dz", -1f)).nor();
+            if ("pistol".equals(weapon)) {
+                openWorld.addRemotePistolShot(origin, direction);
+            } else {
+                boolean missile = "missile".equals(weapon);
+                float projectileSpeed = missile ? MISSILE_SPEED : GUN_MUZZLE_SPEED;
+                Projectile visual = new Projectile(origin,
+                    new Vector3(direction).scl(projectileSpeed), false, 0f, null, missile);
+                visual.remoteVisualOnly = true;
+                visual.life = missile ? 7f : 5.6f;
+                String targetId = message.getString("targetId", "");
+                visual.remoteTarget = remotePilots.get(targetId);
+                projectiles.add(visual);
+                while (projectiles.size() > 180) projectiles.remove(0);
+            }
+        } else if ("hit".equals(type)) {
+            String targetId = message.getString("targetId", "");
+            float health = message.getFloat("health", 100f);
+            if (targetId.equals(multiplayerPlayerId)) {
+                playerHealth = MathUtils.clamp(health, 0f, playerMaxHealth);
+                showWeaponMessage("HIT  /  " + message.getString("weapon", "WEAPON").toUpperCase(java.util.Locale.ROOT)
+                    + "  /  " + (int)playerHealth + "% HEALTH");
+                if (playerHealth <= 0f) multiplayerRespawnTimer = 3.0f;
+            } else {
+                RemotePilot target = remotePilots.get(targetId);
+                if (target != null) target.health = health;
+            }
+        } else if ("kill".equals(type)) {
+            String shooterId = message.getString("shooterId", "");
+            String targetId = message.getString("targetId", "");
+            if (shooterId.equals(multiplayerPlayerId)) {
+                multiplayerKills++;
+                showWeaponMessage("SPLASH ONE  /  PLAYER DOWN");
+            }
+            if (targetId.equals(multiplayerPlayerId)) {
+                multiplayerDeaths++;
+                showWeaponMessage("AIRCRAFT LOST  /  RESPAWNING");
+            }
+        } else if ("respawn".equals(type)) {
+            JsonValue respawned = message.get("player");
+            if (respawned != null) {
+                String id = respawned.getString("id", "");
+                if (id.equals(multiplayerPlayerId)) {
+                    multiplayerRespawnTimer = -1f;
+                    startSandbox();
+                    showWeaponMessage("RESPAWNED  /  RETURN TO THE FIGHT");
+                } else updateRemotePilot(respawned);
+            }
         }
     }
 
@@ -3367,15 +3516,24 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         if (pilot == null) {
             pilot = new RemotePilot(id, plane, x, y, z);
             remotePilots.put(id, pilot);
+            if (selectedRemotePilot == null) selectedRemotePilot = pilot;
         } else if (pilot.planeIndex != plane) {
             pilot.aircraft.changeModel(playerAircraftModels[plane], playerAircraftProfiles[plane]);
             pilot.planeIndex = plane;
         }
+        float sampleTime = MathUtils.clamp(pilot.secondsSinceUpdate, 0.05f, 0.50f);
+        pilot.velocity.set(x, y, z).sub(pilot.targetPosition).scl(1f / sampleTime);
+        pilot.velocity.limit(1100f);
         pilot.targetPosition.set(x, y, z);
         pilot.targetOrientation.set(qx, qy, qz, qw);
         if (pilot.targetOrientation.len2() < 0.0001f) pilot.targetOrientation.idt();
         else pilot.targetOrientation.nor();
         pilot.mode = value.getInt("mode", 0);
+        pilot.targetYaw = value.getFloat("yaw", 0f);
+        pilot.health = MathUtils.clamp(value.getFloat("health", pilot.health), 0f, 100f);
+        pilot.kills = value.getInt("kills", pilot.kills);
+        pilot.deaths = value.getInt("deaths", pilot.deaths);
+        pilot.name = value.getString("name", pilot.name);
         pilot.secondsSinceUpdate = 0f;
     }
 
@@ -3383,14 +3541,22 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         final String id;
         final Aircraft aircraft;
         final Vector3 targetPosition = new Vector3();
+        final Vector3 velocity = new Vector3();
         final Quaternion targetOrientation = new Quaternion();
+        String name;
+        float health = 100f;
+        int kills;
+        int deaths;
         int planeIndex;
         int mode;
+        float yaw;
+        float targetYaw;
         float secondsSinceUpdate;
 
         RemotePilot(String id, int planeIndex, float x, float y, float z) {
             this.id = id;
             this.planeIndex = planeIndex;
+            this.name = "PILOT-" + id.substring(0, Math.min(4, id.length())).toUpperCase(java.util.Locale.ROOT);
             targetPosition.set(x, y, z);
             aircraft = new Aircraft(false, new Vector3(x, y, z),
                 playerAircraftModels[planeIndex], 1f, playerAircraftProfiles[planeIndex]);
