@@ -340,6 +340,11 @@ public final class OpenWorldSystem implements Disposable {
     }
 
     private void updatePlayerOnFoot(float delta) {
+        if (footHealth <= 0f) {
+            footVelocity.setZero();
+            footVerticalVelocity = 0f;
+            return;
+        }
         boolean aiming = Gdx.input.isButtonPressed(Input.Buttons.RIGHT);
         boolean mouseLook = Gdx.input.isCursorCatched() || aiming;
         if (mouseLook) {
