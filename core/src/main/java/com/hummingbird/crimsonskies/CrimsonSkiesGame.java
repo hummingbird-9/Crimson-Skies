@@ -49,8 +49,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private static final float[] MISSION_TUNNEL_Z = {-900f, -2200f, -3450f};
     private static final float PLAYER_MAX_HEALTH = 100f;
     private static final int STARTING_MISSILES = 6;
-    private static final float MISSILE_LOCK_RANGE = 2600f;
-    private static final float MISSILE_LOCK_DOT = 0.88f;
+    private static final float MISSILE_LOCK_RANGE = 6200f;
+    private static final float MISSILE_LOCK_DOT = 0.80f;
     private static final float ENEMY_DETECTION_RANGE = 9000f;
     private static final int[] PLANE_UNLOCK_KILLS = {0, 3, 7, 32, 24, 10, 14, 18, 20, 23, 26, 0, 0, 0};
     private static final float MISSILE_LOCK_SECONDS = 0.60f;
@@ -144,6 +144,19 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private String multiplayerStatus = "OFFLINE";
     private float multiplayerSendTimer;
     private float multiplayerReconnectTimer;
+    private boolean multiplayerMode;
+    private int selectedGameMode;
+    private RemotePilot selectedRemotePilot;
+    private RemotePilot missileLockRemote;
+    private float remoteMissileLockTimer;
+    private float multiplayerRespawnTimer = -1f;
+    private int multiplayerKills;
+    private int multiplayerDeaths;
+    private boolean multiplayerSpawnAssigned;
+    private final Vector3 multiplayerNetworkPosition = new Vector3();
+    private final Vector3 multiplayerNetworkOrigin = new Vector3();
+    private final Vector3 multiplayerNetworkDirection = new Vector3();
+    private final Vector3 multiplayerAimPoint = new Vector3();
     private TerrainWorld terrainWorld;
     private OpenWorldSystem openWorld;
     private Model playerBulletModel;
@@ -1098,10 +1111,19 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         }
 
         if (Gdx.input.isKeyJustPressed(Input.Keys.TAB)) {
-            missionOneSelected = !missionOneSelected;
-            menuMessage = missionOneSelected
-                ? "OPERATION 01 SELECTED  /  JARBENDELLER MINING"
-                : "FREE FLIGHT TEST RANGE SELECTED";
+            selectedGameMode = (selectedGameMode + 1) % 3;
+            missionOneSelected = selectedGameMode == 1;
+            boolean wasMultiplayer = multiplayerMode;
+            multiplayerMode = selectedGameMode == 2;
+            if (wasMultiplayer && !multiplayerMode && multiplayer != null) {
+                multiplayer.close();
+                remotePilots.clear();
+                selectedRemotePilot = null;
+            }
+            menuMessage = selectedGameMode == 1
+                ? "MISSION SELECTED  /  OPERATION 01"
+                : (selectedGameMode == 2 ? "MULTIPLAYER COMBAT  /  ROOM " + multiplayerRoom
+                    : "FREE FLIGHT TEST RANGE SELECTED");
             startSandbox();
         }
         if (Gdx.input.isKeyJustPressed(Input.Keys.LEFT)) selectMenuPlane(-1);
@@ -1135,6 +1157,14 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
         if (Gdx.input.isKeyJustPressed(Input.Keys.ENTER)
             || Gdx.input.isKeyJustPressed(Input.Keys.SPACE)) {
+            missionOneSelected = selectedGameMode == 1;
+            boolean wasMultiplayer = multiplayerMode;
+            multiplayerMode = selectedGameMode == 2;
+            if (wasMultiplayer && !multiplayerMode && multiplayer != null) {
+                multiplayer.close();
+                remotePilots.clear();
+                selectedRemotePilot = null;
+            }
             started = true;
             menuMessage = "";
             startSandbox();
@@ -1233,21 +1263,23 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
         font.getData().setScale(1.08f);
         font.setColor(new Color(0.42f, 0.85f, 0.93f, 1f));
-        font.draw(spriteBatch, missionOneSelected
-            ? "MISSION SELECT  /  OPERATION 01"
-            : "FREE FLIGHT  /  TACTICAL AIRCRAFT TEST",
-            width * 0.068f, height * 0.815f);
+        String modeHeading = selectedGameMode == 1 ? "MISSIONS  /  OPERATION 01"
+            : (selectedGameMode == 2 ? "MULTIPLAYER  /  DOGFIGHT ROOMS"
+                : "FREE FLIGHT  /  TACTICAL AIRCRAFT TEST");
+        font.draw(spriteBatch, modeHeading, width * 0.068f, height * 0.815f);
 
         font.setColor(new Color(0.82f, 0.88f, 0.91f, 1f));
         font.draw(spriteBatch, "DEVELOPMENT BUILD  /  ALL 14 AIRCRAFT AVAILABLE",
             width * 0.068f, height * 0.765f);
         font.setColor(new Color(0.58f, 0.70f, 0.76f, 1f));
-        font.draw(spriteBatch, missionOneSelected
+        font.draw(spriteBatch, selectedGameMode == 1
             ? "JARBENDELLER MINING CO.  /  ILLEGAL HYDRAULIC EXTRACTION"
-            : "CAREER KILLS  " + totalKills + "     /     FREE FLIGHT TEST RANGE",
+            : (selectedGameMode == 2
+                ? "CLOUD ROOM  " + multiplayerRoom + "   /   " + multiplayerStatus
+                : "CAREER KILLS  " + totalKills + "     /     FREE FLIGHT TEST RANGE"),
             width * 0.068f, height * 0.725f);
 
-        if (missionOneSelected) {
+        if (selectedGameMode == 1) {
             font.getData().setScale(0.86f);
             font.setColor(new Color(0.80f, 0.85f, 0.87f, 1f));
             font.draw(spriteBatch, "JARBENDELLER IS ILLEGALLY USING HIGH-PRESSURE",
@@ -1271,6 +1303,24 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             font.draw(spriteBatch, "STAY LOW. BANK THROUGH THE CUTS. WATCH THE ROCK.",
                 width * 0.068f, height * 0.421f);
             font.getData().setScale(0.98f);
+        } else if (selectedGameMode == 2) {
+            font.getData().setScale(0.94f);
+            font.setColor(new Color(0.82f, 0.88f, 0.91f, 1f));
+            font.draw(spriteBatch, "JOIN THE SAME ROOM CODE TO FLY AND FIGHT TOGETHER.",
+                width * 0.068f, height * 0.678f);
+            font.draw(spriteBatch, "GUNS, LOCK-ON MISSILES, DAMAGE AND RESPAWNS ARE", 
+                width * 0.068f, height * 0.646f);
+            font.draw(spriteBatch, "SYNCHRONIZED THROUGH A CLOUDFLARE ROOM.",
+                width * 0.068f, height * 0.614f);
+            font.setColor(new Color(0.43f, 0.88f, 0.84f, 1f));
+            font.draw(spriteBatch, "ROOM CODE: " + multiplayerRoom.toUpperCase(java.util.Locale.ROOT),
+                width * 0.068f, height * 0.555f);
+            font.setColor(new Color(0.72f, 0.78f, 0.81f, 1f));
+            font.draw(spriteBatch, "SHARE THE GAME URL WITH ?room=" + multiplayerRoom,
+                width * 0.068f, height * 0.521f);
+            font.draw(spriteBatch, "TAB CHANGES GAME MODE  /  ENTER JOINS THE ROOM",
+                width * 0.068f, height * 0.487f);
+            font.getData().setScale(0.98f);
         }
 
         font.setColor(new Color(0.75f, 0.84f, 0.88f, 1f));
@@ -1285,7 +1335,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         font.draw(spriteBatch, "ENTER  /  SPACE     START FLIGHT", width * 0.068f, height * 0.145f);
         font.getData().setScale(0.98f);
         font.setColor(new Color(0.63f, 0.76f, 0.81f, 1f));
-        font.draw(spriteBatch, "ARROWS OR 1-9, 0, F, H, J, K  SELECT AIRCRAFT   /   TAB  SELECT OPERATION",
+        font.draw(spriteBatch, "ARROWS OR 1-9, 0, F, H, J, K  SELECT AIRCRAFT   /   TAB  SELECT MODE",
             width * 0.068f, height * 0.105f);
         if (!menuMessage.isEmpty()) {
             font.setColor(new Color(1f, 0.55f, 0.35f, 1f));
