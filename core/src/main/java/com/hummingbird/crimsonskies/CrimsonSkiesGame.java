@@ -3493,6 +3493,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 float damage = message.getFloat("damage", 0f);
                 if (openWorld != null && openWorld.isOnFoot()) {
                     openWorld.applyRemoteDamage(damage);
+                    if (openWorld.getHealth() <= 0f && multiplayerRespawnTimer < 0f) {
+                        multiplayerRespawnTimer = 3.0f;
+                    }
                 } else {
                     playerHealth = MathUtils.clamp(health, 0f, playerMaxHealth);
                     showWeaponMessage("HIT BY PLAYER  /  " + weaponName
