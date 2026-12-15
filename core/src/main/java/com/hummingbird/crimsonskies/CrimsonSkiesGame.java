@@ -3584,12 +3584,19 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         boolean pullUpWarning = !playerCrashed && (altitudeAgl < 55f
             || (altitudeAgl < 165f && playerVelocity.y < -8f));
         Enemy target = selectedTarget();
-        float targetDistance = target == null ? -1f : player.position.dst(target.aircraft.position);
-        boolean locked = findLockTarget() != null;
-        String targetName = target == null ? "NONE" : target.aircraft.stats.name;
+        RemotePilot remoteTarget = multiplayerMode && selectedRemotePilot != null
+            && selectedRemotePilot.secondsSinceUpdate < 8f && selectedRemotePilot.health > 0f
+            ? selectedRemotePilot : null;
+        float targetDistance = remoteTarget != null ? player.position.dst(remoteTarget.aircraft.position)
+            : (target == null ? -1f : player.position.dst(target.aircraft.position));
+        boolean locked = findLockTarget() != null || findRemoteLockTarget() != null;
+        String targetName = remoteTarget != null ? remoteTarget.name
+            : (target == null ? "NONE" : target.aircraft.stats.name);
         String cameraName = cameraMode == 0 ? "CHASE" : (cameraMode == 1 ? "COCKPIT" : "HUD");
-        float radarRange = radarScaleIndex == 0 ? 1000f : (radarScaleIndex == 1 ? 4000f : 10000f);
-        String radarRangeLabel = radarScaleIndex == 0 ? "1.0" : (radarScaleIndex == 1 ? "4.0" : "10.0");
+        float radarRange = radarScaleIndex == 0 ? 1000f : (radarScaleIndex == 1 ? 4000f
+            : (radarScaleIndex == 2 ? 10000f : 20000f));
+        String radarRangeLabel = radarScaleIndex == 0 ? "1.0" : (radarScaleIndex == 1 ? "4.0"
+            : (radarScaleIndex == 2 ? "10.0" : "20.0"));
 
         if (steamVisionOpacity > 0.01f) {
             Gdx.gl.glEnable(GL20.GL_BLEND);
@@ -3606,7 +3613,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         spriteBatch.begin();
         font.setColor(Color.WHITE);
         font.draw(spriteBatch, "CRIMSON SKIES  /  " + player.stats.name + "  /  "
-            + (missionOneActive ? "MISSION 01 - JARBENDELLER" : "FREE FLIGHT TEST AREA"),
+            + (multiplayerMode ? "MULTIPLAYER DOGFIGHT" : (missionOneActive
+                ? "MISSION 01 - JARBENDELLER" : "FREE FLIGHT TEST AREA")),
             22f, height - 24f);
         font.setColor(new Color(0.65f, 0.86f, 0.96f, 1f));
         font.draw(spriteBatch, missionOneActive
@@ -3617,10 +3625,13 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 + "      CRAM SITES  " + activeCramCount()
                 + "      DESTROYED  " + destroyed + "      CAREER KILLS  " + totalKills,
             22f, height - 49f);
-        font.setColor(new Color(0.68f, 0.94f, 0.78f, 1f));
-        font.draw(spriteBatch, "MULTIPLAYER  " + multiplayerStatus + "  /  ROOM  "
-            + multiplayerRoom + "  /  OTHER PILOTS  " + remotePilots.size(),
-            22f, height - 96f);
+        if (multiplayerMode) {
+            font.setColor(new Color(0.68f, 0.94f, 0.78f, 1f));
+            font.draw(spriteBatch, "ROOM  " + multiplayerRoom + "  /  " + multiplayerStatus
+                + "  /  PILOTS  " + (remotePilots.size() + 1) + "  /  K " + multiplayerKills
+                + "  D " + multiplayerDeaths,
+                22f, height - 96f);
+        }
         if (playerAboveClouds()) {
             font.setColor(new Color(0.95f, 0.84f, 0.62f, 1f));
             font.draw(spriteBatch, "ABOVE CLOUD DECK  /  RADAR SHADOW  /  HOSTILE FIGHTERS CANNOT TRACK YOU",
@@ -3652,7 +3663,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             : (!player.stats.armed ? "UNARMED AIRCRAFT  /  RECON OR TRAINING PROFILE"
                 : "GUN  X     MSL  Z / " + missiles + "     REARM  B");
         font.draw(spriteBatch, weaponControls
-            + "     TARGET  TAB     RADAR  M [" + radarRangeLabel + "]     LEVEL  P     VIEW  C [" + cameraName + "]",
+            + "     TARGET  " + (multiplayerMode ? "TAB PILOT / Y AI" : "TAB")
+            + "     RADAR  M [" + radarRangeLabel + "]     LEVEL  P     VIEW  C [" + cameraName + "]",
             22f, 27f);
         font.setColor(new Color(0.58f, 0.76f, 0.84f, 1f));
         font.draw(spriteBatch, playerLanded
@@ -3673,6 +3685,13 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 22f, 76f);
         } else if (stalled) {
             font.draw(spriteBatch, "STALL WARNING  /  EASE THE NOSE DOWN AND RECOVER AIRSPEED", 22f, 76f);
+        } else if (remoteTarget != null) {
+            String lockText = findRemoteLockTarget() != null ? "MISSILE LOCK"
+                : (missileLockRemote == remoteTarget
+                    ? "ACQUIRING  " + (int)(100f * remoteMissileLockTimer / MISSILE_LOCK_SECONDS) + "%"
+                    : "LEAD ASSIST  /  TAB NEXT PILOT");
+            font.draw(spriteBatch, "PILOT  " + targetName + "   RNG  " + (int)targetDistance
+                + " M   HEALTH  " + (int)remoteTarget.health + "%   " + lockText, 22f, 76f);
         } else if (target == null) {
             font.draw(spriteBatch, "NO HOSTILE CONTACTS  /  SCANNING", 22f, 76f);
         } else {
@@ -3710,7 +3729,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         shapes.rect(width - 350f, height - 69f, 180f, 7f);
         shapes.setColor(new Color(0.95f, 0.72f, 0.28f, 1f));
         shapes.rect(width - 350f, height - 69f, 180f * (throttle / 80f), 7f);
-        float targetFill = targetDistance < 0f ? 0f : MathUtils.clamp(1f - targetDistance / MISSILE_LOCK_RANGE, 0f, 1f);
+        float targetFill = targetDistance < 0f ? 0f : MathUtils.clamp(1f - targetDistance / (MISSILE_LOCK_RANGE * 1.55f), 0f, 1f);
         shapes.setColor(new Color(0.08f, 0.12f, 0.16f, 0.82f));
         shapes.rect(width * 0.5f - 90f, 28f, 180f, 5f);
         shapes.setColor(locked ? new Color(0.3f, 1f, 0.65f, 1f) : new Color(0.95f, 0.62f, 0.25f, 1f));
@@ -3818,6 +3837,26 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 shapes.circle(rx, ry, enemy == target ? 4.5f : 3.2f, 10);
             }
         }
+        if (multiplayerMode) {
+            for (RemotePilot pilot : remotePilots.values()) {
+                if (pilot.secondsSinceUpdate > 8f || pilot.health <= 0f) continue;
+                radarContact.set(pilot.aircraft.position).sub(player.position).rot(inverseAircraftRotation);
+                float dx = radarContact.x / radarRange * radarRadius;
+                float dy = -radarContact.z / radarRange * radarRadius;
+                float distance = (float)Math.sqrt(dx * dx + dy * dy);
+                if (distance > radarRadius - 6f) {
+                    float scale = (radarRadius - 6f) / Math.max(0.001f, distance);
+                    dx *= scale;
+                    dy *= scale;
+                }
+                float px = radarX + dx, py = radarY + dy;
+                shapes.setColor(pilot == remoteTarget ? new Color(1f, 0.74f, 0.26f, 1f)
+                    : new Color(0.32f, 0.90f, 1f, 0.98f));
+                shapes.circle(px, py, pilot == remoteTarget ? 5.8f : 4.1f, 10);
+                shapes.line(px - 6f, py, px + 6f, py);
+                shapes.line(px, py - 6f, px, py + 6f);
+            }
+        }
 
         if (missionOneActive) {
             // Draw the three low-level flight gates and connect the remaining
@@ -3910,9 +3949,11 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         spriteBatch.end();
 
         drawMissionTargetBoxes(width, height);
+        if (multiplayerMode) drawMultiplayerContacts(width, height);
 
         // Keep the lead/boresight reticle visible in all three camera modes.
-        boolean hasLeadSolution = calculateGunAimPoint(target);
+        boolean hasLeadSolution = remoteTarget != null
+            ? calculateRemoteGunAimPoint(remoteTarget) : calculateGunAimPoint(target);
         targetScreen.set(gunAimPoint);
         camera.project(targetScreen);
         if (targetScreen.z > 0f && targetScreen.x > 8f && targetScreen.x < width - 8f
@@ -3933,7 +3974,26 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         }
 
         // Box the selected hostile when it is in front of the camera.
-        if (target != null) {
+        if (remoteTarget != null) {
+            targetScreen.set(remoteTarget.aircraft.position).add(0f, 8f, 0f);
+            radarContact.set(targetScreen).sub(camera.position);
+            if (radarContact.dot(camera.direction) > 0f) {
+                camera.project(targetScreen);
+                if (targetScreen.x > 10f && targetScreen.x < width - 10f
+                    && targetScreen.y > 10f && targetScreen.y < height - 10f) {
+                    shapes.begin(ShapeRenderer.ShapeType.Line);
+                    shapes.setColor(locked ? new Color(1f, 0.72f, 0.22f, 0.98f)
+                        : new Color(0.34f, 0.92f, 1f, 0.96f));
+                    float box = locked ? 34f : 25f;
+                    shapes.rect(targetScreen.x - box, targetScreen.y - box, box * 2f, box * 2f);
+                    shapes.line(targetScreen.x - box - 6f, targetScreen.y,
+                        targetScreen.x - box + 2f, targetScreen.y);
+                    shapes.line(targetScreen.x + box - 2f, targetScreen.y,
+                        targetScreen.x + box + 6f, targetScreen.y);
+                    shapes.end();
+                }
+            }
+        } else if (target != null) {
             radarContact.set(target.aircraft.position).sub(camera.position);
             if (radarContact.dot(camera.direction) > 0f) {
                 targetScreen.set(target.aircraft.position);
