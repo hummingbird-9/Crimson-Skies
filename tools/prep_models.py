@@ -209,7 +209,7 @@ def part_name(cx, cy, cz):
 
 
 def prep_mint(stage_dir):
-    for name in ['f15', 'f22', 'f35', 'p40', 'sr71', 't6']:
+    for name in ['f15', 'f22', 'f35', 'p40', 't6']:
         js, binc = read_glb(os.path.join(stage_dir, name + '.glb'))
         mat = js['materials'][0]
         subs = []

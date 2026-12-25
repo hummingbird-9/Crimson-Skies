@@ -8,7 +8,8 @@ The project shares one Java game core between a desktop LWJGL3 launcher and brow
 
 The game opens in a career hangar. Choose an unlocked aircraft and press Enter to launch an endless free-flight combat sortie; Escape returns to the hangar.
 
-- Seventeen flyable aircraft cover modern multirole fighters, variable-sweep and stealth jets, classic prop aircraft, the SR-71 and three dedicated delta-wing interceptors: Mirage 2000, Saab 35 Draken and F-106 Delta Dart. The delta aircraft have distinct triangular / double-delta wing planforms and different speed, roll and agility profiles.
+- Seventeen flyable aircraft cover modern multirole fighters, variable-sweep and stealth jets, classic prop aircraft, the SR-71 and three dedicated delta-wing interceptors: Mirage 2000, Saab 35 Draken and F-106 Delta Dart. The delta aircraft have distinct triangular / double-delta wing planforms and different speed, roll and agility profiles. The SR-71 is a dedicated procedural Blackbird with twin engine nacelles, canted fins and a tandem two-seat canopy.
+- A radio chatter overlay sits above the lower HUD and serves lines from OVERLORD (mission control) and from enemy pilots with their own callsigns. Lines cover takeoff, landings, crashes, pull-up warnings, gun and missile fire, hits, wing and tail shears, engine fires, kills, kill chains, CRAM fire, new aircraft unlocks, on-foot antics, car drifts and jumps, occasional ambient banter, and enemies taunting you when you get close. Many lines are deliberately ridiculous.
 - The enemy roster rotates through fourteen fighter types, including the Mirage 2000, Draken and F-106, with individual aircraft performance profiles.
 - Player and enemy fighters use quaternion attitude, velocity, thrust, aerodynamic lift and drag, gravity, wind and throttle response. Aerodynamic stall penalties remain temporarily disabled. Flight speed and control rates are deliberately restrained, while the air-velocity direction turns smoothly toward the nose without throwing away speed. Automatic lift trim keeps the slower cruise speed airborne; the F-16 also animates its aileron/elevon, stabilator and rudder controls.
 - Fourteen hostile aircraft enter each free-flight or mission engagement instead of the old three-plane skirmish. They perform lead-pursuit attack passes, extend after firing and recycle through the distinct enemy roster after being destroyed, crashing or drifting out of range.
@@ -96,10 +97,10 @@ Pedestrians stroll locally around their home blocks and settlements with animate
 
 All bundled models are dedicated under **CC0 1.0 Universal** and are loaded by a small custom GLB reader in `core/src/main/java/com/hummingbird/crimsonskies/ModelLoader.java`, so the desktop and TeaVM browser builds share the same assets.
 
-- **mint.gg** free 3D models (`https://mint.gg/free-3d-models`): F-15, F-22, F-35, SR-71, P-40 and T-6. Each realistic single-mesh model was resized to 512×512 textures and simplified with gltf-transform, then split into body, wing and tail parts for modular damage.
+- **mint.gg** free 3D models (`https://mint.gg/free-3d-models`): F-15 (`modern-fighter-jet`), F-22 (`low-poly-fighter-jet`), F-35 (`stealth-fighter-jet`), P-40 and T-6. Each realistic single-mesh model was resized to 512×512 textures and simplified with gltf-transform, then split into body, wing and tail parts for modular damage.
 - **Zuujis CC0 aircraft pack** (`https://github.com/zuujis-cc0/free-game-assets-aircraft`): F-14, F-16, F/A-18, MiG-29, Rafale, Gripen, Su-27 and Typhoon, rewritten into body, wing and tail parts.
 - **Zuujis CC0 cars and vehicles pack** (`https://github.com/zuujis-cc0/free-game-assets`): six cars (`bluehour`, `broadside`, `longnote`, `quickstep`, `skipjack`, `windshift`), simplified with gltf-transform and split into a body and four wheel parts with pivots.
-- The Mirage 2000, Draken and F-106 remain procedural. The rebuild pipeline lives in `tools/prep_models.py`; simplify and resize steps are documented at the top of that script.
+- The SR-71 Blackbird, Mirage 2000, Draken and F-106 remain procedural. The rebuild pipeline lives in `tools/prep_models.py`; simplify and resize steps are documented at the top of that script.
 
 Licenses: `assets/licenses/AIRCRAFT-MODELS-CC0.txt` and `assets/licenses/CAR-MODELS-CC0.txt`.
 

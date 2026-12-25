@@ -2,9 +2,8 @@ Aircraft model sources (all CC0 1.0 Universal):
 
 mint.gg free 3D models: https://mint.gg/free-3d-models
   - F-15: https://mint.gg/free-3d-models/modern-fighter-jet
-  - F-22: https://mint.gg/free-3d-models/stealth-fighter-jet
-  - F-35: https://mint.gg/free-3d-models/vertical-takeoff-jump-jet
-  - SR-71: https://mint.gg/free-3d-models/high-altitude-reconnaissance-jet
+  - F-22: https://mint.gg/free-3d-models/low-poly-fighter-jet
+  - F-35: https://mint.gg/free-3d-models/stealth-fighter-jet
   - P-40: https://mint.gg/free-3d-models/vintage-propeller-fighter-plane
   - T-6: https://mint.gg/free-3d-models/classic-taildragger-airplane
   Each mint.gg model was resized to 512x512 textures and simplified with
@@ -15,7 +14,8 @@ zuujis CC0 aircraft pack: https://github.com/zuujis-cc0/free-game-assets-aircraf
   Eurofighter Typhoon. They were rewritten into body, wing and tail parts and
   lightened so they read clearly under the sunset lighting.
 
-The Mirage 2000, Saab 35 Draken and F-106 Delta Dart remain procedural models.
+The SR-71 Blackbird, Mirage 2000, Saab 35 Draken and F-106 Delta Dart
+remain procedural models.
 The upstream authors dedicate all listed models under CC0 1.0 Universal.
 
 The complete CC0 1.0 legal text follows.

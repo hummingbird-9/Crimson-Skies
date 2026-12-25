@@ -29,6 +29,7 @@ import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.JsonReader;
 import com.badlogic.gdx.utils.JsonValue;
@@ -53,6 +54,234 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private static final float CHAIN_WINDOW_SECONDS = 6.5f;
     private static final int MAX_CHAIN = 8;
     private static final int MAX_PARTICLES = 280;
+    private static final String[] ENEMY_CALLSIGNS = {
+        "TOASTER 1", "PICKLE 2", "MUFFIN 3", "WALRUS 4", "NUGGET 5", "GOOSE 6",
+        "RAISIN 7", "PIGEON 8", "MAGPIE 9", "PANCAKE 2", "BISCUIT 5", "PUDDING 7"
+    };
+    private static final String[] CHATTER_START = {
+        "Radar is clean! ...No wait, fourteen bandits. My bad.",
+        "Welcome to the free flight range! Please do not feed the hostiles.",
+        "All aircraft, this is Overlord. Try not to crash before the fun part.",
+        "Launch complete! The enemy has been notified and is mildly annoyed."
+    };
+    private static final String[] CHATTER_ENEMY_OPENING = {
+        "Bandit on your tail! Wait, that's me. I'm the bandit.",
+        "Radar says you're a fighter. My eyes say you're a flying toaster.",
+        "Today's forecast: 100% chance of me winning. Tomorrow: mild embarrassment.",
+        "I woke up at 0400 for this. Somebody is going to pay.",
+        "You! Yes, you! Your paint job offends me!",
+        "Control said engage the enemy. They didn't say you'd be this ugly.",
+        "I have snacks in the cockpit and I'm not afraid to use them.",
+        "Prepare to be mildly inconvenienced!",
+        "I flew through a cloud for this. It smelled like a wet dog.",
+        "Fun fact: my jet costs more than my house. Please aim carefully.",
+        "Let's make this quick. I left soup on the stove.",
+        "I see you! You're the one with the suspiciously shiny plane!"
+    };
+    private static final String[] CHATTER_ENEMY_HIT = {
+        "Ow! That was my good wing!",
+        "Hey! That's coming out of my paycheck!",
+        "Who taught you to shoot? Good form. Stop it.",
+        "You scratched the paint! You monster!",
+        "My insurance does NOT cover 'got shot at'.",
+        "Oh, so we're doing this for real now?",
+        "That's fine. I didn't need that antenna anyway.",
+        "I felt that in my teeth.",
+        "Rude! Very rude!",
+        "Control, he hit me! ...Yes, I know I started it."
+    };
+    private static final String[] CHATTER_ENEMY_WING_LOST = {
+        "I'm a glider now! Look ma, no wings!",
+        "Oh great, now I'm steering with my thoughts!",
+        "Left wing? Never heard of her.",
+        "This is fine. Everything is fine. Wheeeee!",
+        "Tell my goldfish I loved him!",
+        "I always wanted to be a paper airplane!",
+        "Banking is optional anyway, right?",
+        "I meant to do that! It's a new maneuver!"
+    };
+    private static final String[] CHATTER_ENEMY_TAIL_LOST = {
+        "I don't need a tail! I have... vibes!",
+        "Who needs stability? Stability is for cargo planes!",
+        "Control, I'm having a slight directional issue. Also all the issues.",
+        "I'm a dart now! A very scared dart!",
+        "The back fell off! That's not supposed to happen!"
+    };
+    private static final String[] CHATTER_ENEMY_ENGINE_FIRE = {
+        "Engine's on fire. That's fine. Everything is fine.",
+        "Who put a campfire in my turbine?!",
+        "Smells like victory! Or burning jet fuel. Same thing.",
+        "Mayday, mayday, I'm slightly on fire!",
+        "I said I wanted a HOT meal, not a hot jet!",
+        "The engine light is on. I'm sure it's nothing."
+    };
+    private static final String[] CHATTER_ENEMY_FIRING = {
+        "Peekaboo! Eat lead!",
+        "Say hello to my little bullets!",
+        "I've got you in my sights! Wait, no, that's a cloud.",
+        "Dodge this! Or don't. Your call.",
+        "Take that! And that! Mostly that!",
+        "Stop moving! It's rude!",
+        "This one is for my soup!"
+    };
+    private static final String[] CHATTER_DEAD_PILOT = {
+        "I regret nothing! Except this!",
+        "Tell my base commander he smells!",
+        "AAAAAAaaaaa... I'm okay!",
+        "This is the worst vacation ever!",
+        "I should have stayed in accounting!",
+        "I'll be back! Probably. Maybe. Bye!"
+    };
+    private static final String[] CHATTER_SPLASH = {
+        "Splash one! Somebody tell his goldfish.",
+        "He's fine. He's just doing a very fast impression of a lawn dart.",
+        "That's a kill. I'd say he'll walk it off, but...",
+        "Bandit down! Physics remains undefeated!",
+        "Good hit! Somebody collect his snacks.",
+        "Target destroyed. His soup is getting cold.",
+        "One bandit turned into many small pieces. Efficient!",
+        "Bandit down! He has left the chat."
+    };
+    private static final String[] CHATTER_PLAYER_HIT = {
+        "You've been hit! That was a warning shot. Probably.",
+        "They're shooting at you! How rude.",
+        "Damage on your jet. Try not to take it personally.",
+        "Ouch. That's going to leave a dent in both of you.",
+        "You're leaking! Not fuel, just confidence.",
+        "Hey, you got mail! It was lead.",
+        "That's gonna need a bucket of duct tape."
+    };
+    private static final String[] CHATTER_PULL_UP = {
+        "PULL UP! The ground is not a runway. Usually.",
+        "PULL UP! The terrain called. It wants a hug. Don't hug it.",
+        "PULL UP! Trees are not soft, I checked.",
+        "Terrain! Terrain! Pull up before you become landscaping!",
+        "PULL UP! Gravity is very excited to meet you."
+    };
+    private static final String[] CHATTER_GUN = {
+        "Guns, guns, guns! Brrrrt, as the professionals say.",
+        "Careful, those bullets are expensive! Actually they're free. Fire away.",
+        "Gunfire! That's the sound of diplomacy!",
+        "Remember: aim at the other plane, not at the sky."
+    };
+    private static final String[] CHATTER_MISSILE_LOCKED = {
+        "Fox two! That one cost more than my car.",
+        "Missile away! It's got a mind of its own, mostly.",
+        "Locked and launched! Somebody's having a bad day.",
+        "Fox two! Please enjoy this very fast gift.",
+        "Missile gone! I'm sure it read the instructions."
+    };
+    private static final String[] CHATTER_MISSILE_FREE = {
+        "Unguided missile away! It's more of a suggestion than a missile.",
+        "Throwing a very fast rock in their general direction!",
+        "No lock, no problem! Probably.",
+        "Free-range missile deployed! It roams wild and free."
+    };
+    private static final String[] CHATTER_CHAIN = {
+        "The bandits are lining up like it's a drive-through!",
+        "Keep going! They're basically serving themselves!",
+        "Somebody check the enemy respawn button. It's stuck!",
+        "This is turning into a bird strike simulator!",
+        "Chain kill! They should really stop parking there!"
+    };
+    private static final String[] CHATTER_CRAM_FIRE = {
+        "CRAM battery is firing! The sky is spicy today!",
+        "Anti-air guns are awake! They bite, by the way.",
+        "Somebody woke up the CRAM! It's very grumpy!",
+        "That's the anti-air alarm! It means 'duck', but louder!"
+    };
+    private static final String[] CHATTER_CRAM_DOWN = {
+        "CRAM site down! Air defense is now just 'defense'.",
+        "The anti-air gun is toast! Literally, it's on fire.",
+        "CRAM destroyed! Somebody tell the locals it was a sky-quake.",
+        "Air defense silenced! I'm sure nobody heard that."
+    };
+    private static final String[] CHATTER_CRASH = {
+        "The ground won. Rematch?",
+        "Well. That's one way to meet the locals.",
+        "Aircraft destroyed! Press R. The ground accepts apologies.",
+        "You have successfully converted a jet into a crater!",
+        "That's a write-off! The paperwork will be tremendous.",
+        "Gravity: still undefeated!",
+        "On the bright side, you've saved on landing gear!"
+    };
+    private static final String[] CHATTER_HARD_LANDING = {
+        "That wasn't a landing, that was an argument with the ground.",
+        "Any landing you can complain about is still a landing.",
+        "The landing gear would like a word with you.",
+        "The runway called. It says 'ow'."
+    };
+    private static final String[] CHATTER_LAND = {
+        "Gear-down touchdown! Smooth as a very fast brick.",
+        "Welcome to the ground! Keep all limbs inside the aircraft.",
+        "He landed it! Somebody write that down.",
+        "Beautiful landing! Dignity optional.",
+        "Wheels on the ground! T is the magic 'get out' button."
+    };
+    private static final String[] CHATTER_TAKEOFF = {
+        "Liftoff! Absolutely nothing is beeping! ...Wait.",
+        "You're airborne! The sky is yours. Well, partly.",
+        "Takeoff complete! The tower is mildly impressed.",
+        "And he's off! Somebody open a window."
+    };
+    private static final String[] CHATTER_AUTOPILOT = {
+        "Autopilot engaged. Time for a nap!",
+        "Level flight achieved! The plane is driving itself, as usual.",
+        "Autopilot on! You're now a passenger with a nice view.",
+        "Let the plane handle it. Press P again to take credit."
+    };
+    private static final String[] CHATTER_ON_FOOT = {
+        "You walked away from a perfectly good jet. For a walk.",
+        "On foot now! Try not to get run over.",
+        "Left the aircraft! The car keys are... somewhere.",
+        "A pilot, on foot. Nature is healing."
+    };
+    private static final String[] CHATTER_BACK_IN_AIRCRAFT = {
+        "Back in the cockpit! The jet missed you.",
+        "Welcome back! Your seat is still warm, which is concerning.",
+        "The jet forgives you for leaving. Now fly.",
+        "Cockpit occupied! Taxi carefully."
+    };
+    private static final String[] CHATTER_AMBIENT_ENEMY = {
+        "I can't see him! Wait, he's right there. He's always right there!",
+        "Control, permission to do a barrel roll? No? Doing it anyway.",
+        "Anyone else smell burning toast? Just me?",
+        "I ate a whole pizza before this mission. Regrets: many.",
+        "My seat is vibrating. Is that the engine or fear?",
+        "Reminder: the red button is NOT the radio.",
+        "Does anyone know what this switch does? ...Oh no.",
+        "I'm not saying I'm lost, but the ocean looks familiar.",
+        "Somebody in this formation is farting and it's not me.",
+        "You ever think about how clouds are just sky soup?",
+        "Control, I'm bored. Can I go home? No? Rude.",
+        "If I go down, delete my browser history!",
+        "All I wanted was a quiet patrol and maybe a sandwich.",
+        "I went to flight school for this. Three years. For this.",
+        "That's not a cloud, that's a mountain. Copy that.",
+        "My callsign is on the nose of my jet and I have a fear of heights.",
+        "Radar shows a small bird. Or the enemy. Hard to tell.",
+        "I asked for a raise. They gave me more missiles.",
+        "Control, permission to sing on an open channel? Denied. Understood.",
+        "The ejection seat is broken. Good to know. Great.",
+        "Did anybody else see that? No? Cool. Cool cool cool.",
+        "I'm telling my mom about this. She's on the radio, actually.",
+        "Remember: if you're on fire, smile. It confuses the enemy.",
+        "My wingman is a pigeon and honestly he's doing great."
+    };
+    private static final String[] CHATTER_AMBIENT_CONTROL = {
+        "Radar is quiet. Suspiciously quiet. Like a surprise party.",
+        "Friendly reminder: the ground is down. Very down.",
+        "This is Overlord. I'm legally required to wish you luck.",
+        "If you get lost, follow the giant red glow on the horizon. That's the sun.",
+        "Mission update: nobody knows what's happening.",
+        "I'd tell you a joke, but you're flying into a war zone. Read the room.",
+        "Overlord to all aircraft: the snack bar is closed.",
+        "Reminder: the enemy is the one shooting at you. Usually.",
+        "If this were easy, they'd have sent somebody taller.",
+        "Everything is under control. Control is a strong word.",
+        "The weather today is sunset with a chance of explosions.",
+        "You're doing great! I have no way to verify that."
+    };
     private static final float MISSILE_COOLDOWN_SECONDS = 1.25f;
     private static final float MISSILE_LOCK_RANGE = 7600f;
     private static final float MISSILE_LOCK_DOT = 0.72f;
@@ -136,6 +365,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private int lowResolutionHeight = 270;
     private BitmapFont font;
     private Environment environment;
+    private Environment showroomEnvironment;
     private Preferences progress;
 
     private AircraftModel[] playerAircraftModels;
@@ -230,6 +460,12 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private String weaponMessage = "";
     private int chain;
     private float chainTimer;
+    private final Array<RadioLine> radioQueue = new Array<>();
+    private String radioSpeaker = "";
+    private String radioText = "";
+    private float radioTimer;
+    private float ambientRadioTimer = 7f;
+    private boolean pullUpSpoken;
     private float missionTime;
     private float currentMach;
     private float vaporSpawnAccumulator;
@@ -280,6 +516,12 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         environment.set(new ColorAttribute(ColorAttribute.AmbientLight, 0.49f, 0.34f, 0.43f, 1f));
         environment.set(new ColorAttribute(ColorAttribute.Fog, 0.74f, 0.31f, 0.32f, 1f));
         environment.add(new DirectionalLight().set(1.0f, 0.57f, 0.38f, -0.48f, -0.30f, -0.62f));
+
+        // Neutral showroom light so the hangar preview shows true paint colours.
+        showroomEnvironment = new Environment();
+        showroomEnvironment.set(new ColorAttribute(ColorAttribute.AmbientLight, 0.52f, 0.52f, 0.54f, 1f));
+        showroomEnvironment.add(new DirectionalLight().set(0.92f, 0.88f, 0.80f, -0.45f, -0.55f, -0.70f));
+        showroomEnvironment.add(new DirectionalLight().set(0.36f, 0.42f, 0.52f, 0.55f, 0.20f, 0.60f));
 
         buildModels();
         buildAircraftModels();
@@ -647,7 +889,6 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         if (stats == AircraftStats.SU27) return "su27.glb";
         if (stats == AircraftStats.P40) return "p40.glb";
         if (stats == AircraftStats.T6) return "t6.glb";
-        if (stats == AircraftStats.SR71) return "sr71.glb";
         return null;
     }
 
@@ -925,7 +1166,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             { halfLength,radius*0.88f,radius*0.75f,y}
         };
         addLoft(mesh, x, sections, 12, blackbird
-            ? new Color(0.055f,0.065f,0.075f,1f)
+            ? new Color(0.085f,0.10f,0.115f,1f)
             : shape.paint.cpy().mul(0.75f,0.78f,0.82f,1f));
     }
 
@@ -1232,9 +1473,12 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
         // The hangar preview contains only the selected aircraft: no live terrain,
         // enemies, weapons, radar contacts or flight HUD are rendered on this screen.
+        Environment previousEnvironment = environment;
+        environment = showroomEnvironment;
         modelBatch.begin(camera);
         if (player != null) player.render(modelBatch);
         modelBatch.end();
+        environment = previousEnvironment;
         drawStartScreen();
     }
 
@@ -1243,11 +1487,14 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
         // A fixed three-quarter showroom angle keeps the preview composed while
         // the aircraft slowly rotates on its display position.
-        camera.position.set(player.position).add(18f, 7f, 20f);
+        // Longer aircraft such as the SR-71 are framed from farther away.
+        float airframeLength = player.modelAsset.glb ? 16f : player.modelAsset.shape.length;
+        float zoom = airframeLength / 16f;
+        camera.position.set(player.position).add(18f * zoom, 7f * zoom, 20f * zoom);
         camera.direction.set(player.position).sub(camera.position).nor();
         camera.up.set(Vector3.Y);
         cameraRight.set(camera.direction).crs(camera.up).nor();
-        cameraTarget.set(player.position).mulAdd(cameraRight, 7.5f);
+        cameraTarget.set(player.position).mulAdd(cameraRight, 7.5f * zoom);
         camera.direction.set(cameraTarget).sub(camera.position).nor();
         camera.fieldOfView = 45f;
         camera.near = 0.1f;
@@ -1486,6 +1733,12 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         multiplayerRespawnTimer = -1f;
         weaponMessageTimer = 0f;
         weaponMessage = "";
+        radioQueue.clear();
+        radioSpeaker = "";
+        radioText = "";
+        radioTimer = 0f;
+        ambientRadioTimer = 6f;
+        pullUpSpoken = false;
         missiles = selectedStats.armed && selectedStats != AircraftStats.P40
             ? STARTING_MISSILES : 0;
         destroyed = 0;
@@ -1549,6 +1802,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             addEnemy(-2050f, startingAltitude + 145f, -2460f);
             addEnemy(1850f, startingAltitude + 165f, 1680f);
         }
+        sayFrom("OVERLORD", CHATTER_START);
         addCramBatteries();
     }
 
@@ -1784,6 +2038,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             chainTimer -= delta;
             if (chainTimer <= 0f) chain = 0;
         }
+        updateRadio(delta);
         if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
             Gdx.input.setCursorCatched(false);
             if (multiplayer != null && multiplayerMode) multiplayer.close();
@@ -1810,6 +2065,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             cameraMode = 0;
             cameraInitialized = false;
             showWeaponMessage("LEFT AIRCRAFT  /  F ENTER CARS");
+            sayFrom("OVERLORD", CHATTER_ON_FOOT);
             return;
         }
         if (openWorld.isOnFoot()) {
@@ -1818,8 +2074,11 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 speed = 0f;
                 cameraInitialized = false;
                 cameraPositionVelocity.setZero();
+                sayFrom("OVERLORD", CHATTER_BACK_IN_AIRCRAFT);
                 return;
             }
+            String groundRadio = openWorld.consumeRadioLine();
+            if (!groundRadio.isEmpty()) say("OVERLORD", groundRadio);
             if (openWorld.consumePistolShot(multiplayerNetworkOrigin, multiplayerNetworkDirection)) {
                 sendMultiplayerFire("pistol", multiplayerNetworkOrigin, multiplayerNetworkDirection, null);
             }
@@ -1872,7 +2131,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         }
         float rollInput = axis(Input.Keys.D, Input.Keys.A);
         float yawInput = axis(Input.Keys.E, Input.Keys.Q);
-        if (Gdx.input.isKeyJustPressed(Input.Keys.P)) autopilot = !autopilot;
+        if (Gdx.input.isKeyJustPressed(Input.Keys.P)) {
+            autopilot = !autopilot;
+            if (autopilot) sayFrom("OVERLORD", CHATTER_AUTOPILOT);
+        }
         if (Gdx.input.isKeyJustPressed(Input.Keys.B)) {
             showWeaponMessage("MISSILES UNLIMITED  /  AUTO-RELOAD COOLDOWN");
         }
@@ -2086,8 +2348,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         updateVolcanicHazard(delta);
         if (playerCrashed) return;
         if (Gdx.input.isKeyPressed(Input.Keys.X) && gunCooldown <= 0f) {
-            if (player.stats.armed) fireGun();
-            else showWeaponMessage("UNARMED AIRCRAFT  /  RECON OR TRAINING ROLE");
+            if (player.stats.armed) {
+                fireGun();
+                if (MathUtils.random() < 0.008f) sayFrom("OVERLORD", CHATTER_GUN);
+            } else showWeaponMessage("UNARMED AIRCRAFT  /  RECON OR TRAINING ROLE");
             gunCooldown = 0.095f;
         }
         if (Gdx.input.isKeyJustPressed(Input.Keys.Z)) {
@@ -2113,6 +2377,12 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             1f - (float)Math.exp(-7.0f * delta));
         cameraShakeClock += delta * (15f + 30f * cameraShakeIntensity);
 
+        float chatAgl = player.position.y - TerrainWorld.surfaceHeightAt(player.position.x, player.position.z);
+        if (chatAgl > 150f) pullUpSpoken = false;
+        else if (chatAgl < 58f && !playerLanded && !pullUpSpoken && !playerCrashed) {
+            pullUpSpoken = true;
+            sayFrom("OVERLORD", CHATTER_PULL_UP);
+        }
         updateAircraftDamage(delta);
         updateVaporEffects(delta);
         updateExplosions(delta);
@@ -2189,6 +2459,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 throttle = Math.min(throttle, 24f);
                 pitchRate = 0f;
                 showWeaponMessage("GEAR-DOWN TOUCHDOWN  /  ROLLING OUT");
+                sayFrom("OVERLORD", CHATTER_LAND);
             } else {
                 float damage = gearReady
                     ? MathUtils.clamp(10f + impactSpeed * 0.9f, 10f, 28f)
@@ -2217,6 +2488,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 showWeaponMessage(gearReady
                     ? "HARD LANDING  /  AIRFRAME DAMAGED"
                     : "BELLY LANDING  /  FUSELAGE SCRAPE DAMAGE");
+                sayFrom("OVERLORD", CHATTER_HARD_LANDING);
                 if (impactSpeed > 25f || (totalImpactSpeed > 180f && impactSpeed > 15f)
                     || playerHealth <= 0f) {
                     crashPlayer(impactSpeed, collisionPoint);
@@ -2306,6 +2578,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             player.position.y += 0.55f;
             blockPitchUntilSReleased = takeoffInput && Gdx.input.isKeyPressed(Input.Keys.S);
             showWeaponMessage("LIFTOFF  /  CLIMB AWAY");
+            sayFrom("OVERLORD", CHATTER_TAKEOFF);
         }
     }
 
@@ -2324,6 +2597,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         cameraShakeIntensity = 0.18f;
         cameraShakeClock += 4f;
         spawnExplosion(explosionOrigin, 1.25f);
+        sayFrom("OVERLORD", CHATTER_CRASH);
     }
 
     private void applyAircraftImpactDamage(Aircraft aircraft, Vector3 worldPoint,
@@ -2357,14 +2631,22 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 showWeaponMessage("TAIL DAMAGE  /  PITCH AND YAW DEGRADED");
             }
         } else if (z > 0.6f && Math.abs(x) < 3.0f && y < 1.2f) {
+            boolean engineWasCool = aircraft.engineDamage <= 0.5f;
             aircraft.engineDamage = MathUtils.clamp(aircraft.engineDamage + amount / 55f, 0f, 1f);
             aircraft.fuselageDamage = MathUtils.clamp(aircraft.fuselageDamage + amount / 140f, 0f, 1f);
             if (aircraft == player && aircraft.engineDamage > 0.5f) {
                 showWeaponMessage(aircraft.engineDamage > 0.75f
                     ? "ENGINE FIRE  /  THRUST FALLING" : "ENGINE HIT  /  SMOKE TRAIL");
+            } else if (aircraft != player && engineWasCool && aircraft.engineDamage > 0.5f) {
+                sayFrom(callsignOf(aircraft), CHATTER_ENEMY_ENGINE_FIRE);
             }
         } else {
             aircraft.fuselageDamage = MathUtils.clamp(aircraft.fuselageDamage + amount / 120f, 0f, 1f);
+        }
+        if (aircraft != player && MathUtils.random() < 0.32f) {
+            sayFrom(callsignOf(aircraft), CHATTER_ENEMY_HIT);
+        } else if (aircraft == player && MathUtils.random() < 0.30f) {
+            sayFrom("OVERLORD", CHATTER_PLAYER_HIT);
         }
         if (aircraft.leftWingDamage >= 0.88f && !aircraft.leftWingDetached) shearWing(aircraft, true);
         if (aircraft.rightWingDamage >= 0.88f && !aircraft.rightWingDetached) shearWing(aircraft, false);
@@ -2401,6 +2683,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             showWeaponMessage(left ? "LEFT WING SHEARED OFF  /  CONTROLS FAILING"
                 : "RIGHT WING SHEARED OFF  /  CONTROLS FAILING");
             if (aircraft.leftWingDetached && aircraft.rightWingDetached && !playerCrashed) crashPlayer(0f);
+        } else {
+            sayFrom(callsignOf(aircraft), CHATTER_ENEMY_WING_LOST);
         }
     }
 
@@ -2412,6 +2696,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             spawnPartDebris(aircraft, aircraft.modelAsset.glbTail, new Vector3(0f, 1.2f, 5.6f), true);
         }
         if (aircraft == player) showWeaponMessage("TAIL SECTION LOST  /  STABILITY FAILING");
+        else sayFrom(callsignOf(aircraft), CHATTER_ENEMY_TAIL_LOST);
     }
 
     private void velocityOfAircraft(Aircraft aircraft, Vector3 out) {
@@ -2810,6 +3095,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         sendMultiplayerFire("missile", origin, forward, remoteTarget == null ? null : remoteTarget.id);
         showWeaponMessage(remoteTarget != null ? "PILOT LOCK  /  MISSILE AWAY"
             : (target != null ? "LOCKED MISSILE AWAY" : "UNGUIDED MISSILE AWAY"));
+        sayFrom("OVERLORD", target != null || remoteTarget != null
+            ? CHATTER_MISSILE_LOCKED : CHATTER_MISSILE_FREE);
     }
 
     private void applyMultiplayerSpawnOffset() {
@@ -2829,6 +3116,85 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private void showWeaponMessage(String message) {
         weaponMessage = message;
         weaponMessageTimer = 1.6f;
+    }
+
+    private static float radioDuration(String text) {
+        return MathUtils.clamp(2.6f + text.length() * 0.05f, 3.0f, 6.5f);
+    }
+
+    private void say(String speaker, String text) {
+        radioQueue.add(new RadioLine(speaker, text, radioDuration(text)));
+        while (radioQueue.size > 5) radioQueue.removeIndex(0);
+    }
+
+    private void sayFrom(String speaker, String[] pool) {
+        if (pool == null || pool.length == 0) return;
+        String text = pool[MathUtils.random(pool.length - 1)];
+        if (text.equals(radioText) && pool.length > 1) {
+            text = pool[(MathUtils.random(pool.length - 2) + 1) % pool.length];
+        }
+        say(speaker, text);
+    }
+
+    private Enemy randomActiveEnemy() {
+        Enemy chosen = null;
+        int count = 0;
+        for (Enemy enemy : enemies) {
+            if (!enemy.active || enemy.health <= 0f) continue;
+            count++;
+            if (MathUtils.random(count - 1) == 0) chosen = enemy;
+        }
+        return chosen;
+    }
+
+    private String callsignOf(Aircraft aircraft) {
+        for (Enemy enemy : enemies) {
+            if (enemy.aircraft == aircraft) return enemy.callsign;
+        }
+        return "BANDIT";
+    }
+
+    private void updateRadio(float delta) {
+        if (radioTimer > 0f) radioTimer -= delta;
+        if (radioTimer <= 0f && radioQueue.size > 0) {
+            RadioLine next = radioQueue.removeIndex(0);
+            radioSpeaker = next.speaker;
+            radioText = next.text;
+            radioTimer = next.seconds;
+        }
+        if (!started || playerCrashed || (openWorld != null && openWorld.isOnFoot())) return;
+        ambientRadioTimer -= delta;
+        if (ambientRadioTimer > 0f) return;
+        ambientRadioTimer = MathUtils.random(9f, 17f);
+        Enemy enemy = randomActiveEnemy();
+        if (enemy != null && MathUtils.random() < 0.74f) sayFrom(enemy.callsign, CHATTER_AMBIENT_ENEMY);
+        else sayFrom("OVERLORD", CHATTER_AMBIENT_CONTROL);
+    }
+
+    private void drawRadioBackdrop(float width, float height) {
+        if (radioTimer <= 0f || radioText.isEmpty()) return;
+        float boxW = Math.min(700f, width - 40f);
+        float boxY = height * 0.20f;
+        shapes.setColor(0.03f, 0.05f, 0.07f, 0.70f);
+        shapes.rect(width * 0.5f - boxW * 0.5f, boxY, boxW, 72f);
+        if (radioSpeaker.equals("OVERLORD")) shapes.setColor(0.30f, 0.80f, 1f, 0.95f);
+        else shapes.setColor(1f, 0.60f, 0.24f, 0.95f);
+        shapes.rect(width * 0.5f - boxW * 0.5f, boxY, 4f, 72f);
+    }
+
+    private void drawRadio(float width, float height) {
+        if (radioTimer <= 0f || radioText.isEmpty()) return;
+        boolean friendly = radioSpeaker.equals("OVERLORD");
+        float boxW = Math.min(700f, width - 40f);
+        float boxY = height * 0.20f;
+        float x = width * 0.5f - boxW * 0.5f + 16f;
+        float previousScale = font.getData().scaleX;
+        font.getData().setScale(0.90f);
+        font.setColor(friendly ? new Color(0.55f, 0.88f, 1f, 0.98f) : new Color(1f, 0.72f, 0.34f, 0.98f));
+        font.draw(spriteBatch, "RADIO  /  " + radioSpeaker, x, boxY + 57f);
+        font.setColor(new Color(0.96f, 0.95f, 0.90f, 1f));
+        font.draw(spriteBatch, "\"" + radioText + "\"", x, boxY + 42f, boxW - 30f, Align.left, true);
+        font.getData().setScale(previousScale);
     }
 
     private Enemy selectedTarget() {
@@ -2967,6 +3333,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             }
             Aircraft aircraft = enemy.aircraft;
             enemy.extendTimer = Math.max(0f, enemy.extendTimer - delta);
+            if (!enemy.taunted && aircraft.position.dst2(player.position) < 850f * 850f) {
+                enemy.taunted = true;
+                if (MathUtils.random() < 0.7f) sayFrom(enemy.callsign, CHATTER_ENEMY_OPENING);
+            }
 
             // Each fighter alternates between a lead pursuit and a brief
             // straight extension after its firing pass, rather than orbiting.
@@ -3166,6 +3536,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                     enemy.extendTimer = enemy.tactic == 2
                         ? 3.6f + MathUtils.random(1.1f)
                         : 2.55f + MathUtils.random(1.0f);
+                    if (MathUtils.random() < 0.18f) sayFrom(enemy.callsign, CHATTER_ENEMY_FIRING);
                 }
             }
         }
@@ -3229,6 +3600,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 battery.burstShots = 18;
                 battery.burstTimer = 0f;
                 battery.cooldown = 1.05f + MathUtils.random(0.25f);
+                if (MathUtils.random() < 0.22f) sayFrom("OVERLORD", CHATTER_CRAM_FIRE);
             }
 
             if (battery.burstTimer <= 0f && battery.burstShots > 0) {
@@ -3442,6 +3814,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                             int cramMultiplier = registerChain();
                             int cramPoints = 450 * cramMultiplier;
                             score += cramPoints;
+                            if (MathUtils.random() < 0.6f) sayFrom("OVERLORD", CHATTER_CRAM_DOWN);
                             showWeaponMessage("CRAM DESTROYED  /  AIR DEFENSE SILENCED  +" + cramPoints
                                 + (cramMultiplier >= 2 ? "  /  CHAIN x" + cramMultiplier : ""));
                         } else {
@@ -3484,6 +3857,13 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 boolean gunKill = enemy.lastHitWasGun;
                 int points = 150 * multiplier + (gunKill ? 60 : 0);
                 score += points;
+                if (MathUtils.random() < 0.7f) sayFrom("OVERLORD", CHATTER_SPLASH);
+                if (MathUtils.random() < 0.4f) sayFrom(enemy.callsign, CHATTER_DEAD_PILOT);
+                if (multiplier >= 2 && MathUtils.random() < 0.45f) sayFrom("OVERLORD", CHATTER_CHAIN);
+                if (unlocked != null) {
+                    say("OVERLORD", "New aircraft unlocked: " + unlocked
+                        + "! It still has the last pilot's snacks in it.");
+                }
                 String chainText = multiplier >= 2 ? "  /  CHAIN x" + multiplier : "";
                 if (unlocked != null) {
                     showWeaponMessage("PLANE HIT" + chainText + "  +" + points + "  /  NEW AIRCRAFT UNLOCKED  /  " + unlocked);
@@ -4026,6 +4406,12 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             Gdx.gl.glDisable(GL20.GL_BLEND);
         }
 
+        if (radioTimer > 0f && !radioText.isEmpty()) {
+            shapes.setProjectionMatrix(cameraProjection(width, height));
+            shapes.begin(ShapeRenderer.ShapeType.Filled);
+            drawRadioBackdrop(width, height);
+            shapes.end();
+        }
         spriteBatch.setProjectionMatrix(cameraProjection(width, height));
         spriteBatch.begin();
         font.setColor(Color.WHITE);
@@ -4135,6 +4521,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             font.setColor(new Color(1f, 0.35f, 0.30f, 1f));
             font.draw(spriteBatch, "RED SQUARES  MONITORS    RED BOXES  TUNNELS", 22f, 245f);
         }
+        drawRadio(width, height);
         spriteBatch.end();
 
         shapes.setProjectionMatrix(cameraProjection(width, height));
@@ -4561,6 +4948,11 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private void drawOpenWorldHud(float width, float height) {
         shapes.setProjectionMatrix(cameraProjection(width, height));
         openWorld.drawMinimap(shapes, width, height);
+        if (radioTimer > 0f && !radioText.isEmpty()) {
+            shapes.begin(ShapeRenderer.ShapeType.Filled);
+            drawRadioBackdrop(width, height);
+            shapes.end();
+        }
 
         spriteBatch.setProjectionMatrix(cameraProjection(width, height));
         spriteBatch.begin();
@@ -4599,6 +4991,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             font.setColor(new Color(0.62f, 0.83f, 0.91f, 0.94f));
             font.draw(spriteBatch, "STAMINA", 22f, height - 128f);
         }
+        drawRadio(width, height);
         font.setColor(Color.WHITE);
         font.getData().setScale(1.05f);
         spriteBatch.end();
@@ -4836,7 +5229,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         static final AircraftStats SR71 = new AircraftStats("SR-71 BLACKBIRD",6.10f,0f,0f,0.28f,1.15f,1.35f,
             0.23f,0.15f,0.18f,0.22f,0.82f,1080f,0.90f,7200f,520f,55f,26000f,false,true,
             new AirframeShape(32.7f,16.94f,12.2f,2.25f,10.3f,-0.08f,4.8f,2.1f,4.1f,5.3f,2,2,false,false,false,1.22f,0.56f,0.68f,true,
-                new Color(0.035f,0.043f,0.052f,1f),new Color(0.24f,0.28f,0.32f,1f)));
+                new Color(0.105f,0.12f,0.14f,1f),new Color(0.30f,0.34f,0.38f,1f)));
         // Pure delta-wing French interceptor: broad root chord and near-zero
         // tip chord create a strong triangular planform from the top view.
         static final AircraftStats MIRAGE2000 = new AircraftStats("MIRAGE 2000",1.02f,1.08f,0.96f,1.08f,0.98f,0.98f,
@@ -5327,6 +5720,18 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         }
     }
 
+    private static final class RadioLine {
+        final String speaker;
+        final String text;
+        final float seconds;
+
+        RadioLine(String speaker, String text, float seconds) {
+            this.speaker = speaker;
+            this.text = text;
+            this.seconds = seconds;
+        }
+    }
+
     private final class DebrisPiece {
         final ModelInstance instance;
         final Vector3 position = new Vector3();
@@ -5424,6 +5829,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         final Quaternion bankRotation = new Quaternion();
         final float orbitSide;
         final int tactic;
+        final String callsign;
         float health;
         float fireTimer = 0.8f + MathUtils.random(0.8f);
         float extendTimer;
@@ -5432,12 +5838,14 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         boolean active = true;
         boolean stalled;
         boolean lastHitWasGun;
+        boolean taunted;
 
         Enemy(Aircraft aircraft, int index) {
             this.aircraft = aircraft;
             modelIndex = index % enemyAircraftModels.length;
             orbitSide = (index % 2 == 0) ? -1f : 1f;
             tactic = Math.floorMod(index, 4);
+            callsign = ENEMY_CALLSIGNS[index % ENEMY_CALLSIGNS.length];
             health = 100f;
         }
 

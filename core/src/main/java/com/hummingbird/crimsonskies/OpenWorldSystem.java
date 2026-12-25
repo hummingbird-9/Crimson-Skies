@@ -47,6 +47,18 @@ public final class OpenWorldSystem implements Disposable {
     private static final float[] CAR_ROOF_HEIGHTS = {1.27f, 1.18f, 1.35f, 1.49f, 1.29f};
     private static final String[] CAR_MODEL_PARTS = {"wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"};
     private static final float WHEEL_RADIUS_FALLBACK = 0.36f;
+    private static final String[] DRIFT_RADIO = {
+        "Sideways is still technically forward!",
+        "That's not driving, that's interpretive dance!",
+        "Tires are optional. Style is not.",
+        "Smooth! Smooth-ish. Smooth adjacent."
+    };
+    private static final String[] AIR_RADIO = {
+        "Gravity has been notified of your absence.",
+        "The car flew! Briefly. Beautifully.",
+        "Air time! The road missed you.",
+        "And we're back on the ground! Mostly in one piece."
+    };
 
     private final Random random = new Random(CITY_SEED);
     private final List<Building> buildings = new ArrayList<>();
@@ -126,6 +138,7 @@ public final class OpenWorldSystem implements Disposable {
     private float worldClock;
     private float messageTimer;
     private String message = "DOWNTOWN  /  CIVILIAN DISTRICT";
+    private String pendingRadio = "";
     private int cash = 500;
 
     public OpenWorldSystem() {
@@ -157,6 +170,11 @@ public final class OpenWorldSystem implements Disposable {
 
     public boolean isOnFoot() { return onFoot; }
     public boolean isDriving() { return occupiedCar != null; }
+    public String consumeRadioLine() {
+        String line = pendingRadio;
+        pendingRadio = "";
+        return line;
+    }
     public int getNetworkMode() { return !onFoot ? 0 : (occupiedCar == null ? 1 : 2); }
     public float getNetworkYaw() { return occupiedCar == null ? footYaw : occupiedCar.yaw; }
     public void getNetworkPosition(Vector3 out) { out.set(onFoot ? actorPosition : footPosition); }
@@ -324,6 +342,7 @@ public final class OpenWorldSystem implements Disposable {
                     footPosition.set(occupiedCar.position);
                     raiseWanted(0.85f);
                     showMessage("VEHICLE TAKEN  /  POLICE ARE WATCHING");
+                    pendingRadio = "Grand theft auto? In this economy? Bold.";
                 } else if (planeDistance < 18f) {
                     onFoot = false;
                     occupiedCar = null;
@@ -713,6 +732,7 @@ public final class OpenWorldSystem implements Disposable {
                     int bonus = Math.min(150, 25 + (int)(car.airTime * 35f));
                     cash += bonus;
                     showMessage("AIR TIME  /  +$" + bonus);
+                    pendingRadio = AIR_RADIO[random.nextInt(AIR_RADIO.length)];
                 }
                 if (landingSpeed < -3f) car.bodyLiftVelocity += landingSpeed * 0.085f;
                 car.airTime = 0f;
@@ -749,6 +769,7 @@ public final class OpenWorldSystem implements Disposable {
                 car.driftTime = 0f;
                 cash += 25;
                 showMessage("DRIFT  /  +$25");
+                pendingRadio = DRIFT_RADIO[random.nextInt(DRIFT_RADIO.length)];
             }
         } else {
             car.driftTime = Math.max(0f, car.driftTime - delta * 1.5f);
