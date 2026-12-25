@@ -29,6 +29,7 @@ import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.JsonReader;
 import com.badlogic.gdx.utils.JsonValue;
 import java.util.ArrayList;
@@ -49,6 +50,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private static final float[] MISSION_TUNNEL_Z = {-900f, -2200f, -3450f};
     private static final float PLAYER_MAX_HEALTH = 100f;
     private static final int STARTING_MISSILES = 6;
+    private static final float CHAIN_WINDOW_SECONDS = 6.5f;
+    private static final int MAX_CHAIN = 8;
+    private static final int MAX_PARTICLES = 280;
     private static final float MISSILE_COOLDOWN_SECONDS = 1.25f;
     private static final float MISSILE_LOCK_RANGE = 7600f;
     private static final float MISSILE_LOCK_DOT = 0.72f;
@@ -119,6 +123,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private final List<Projectile> projectiles = new ArrayList<>();
     private final List<VaporParticle> vaporParticles = new ArrayList<>();
     private final List<ExplosionParticle> explosionParticles = new ArrayList<>();
+    private final List<DebrisPiece> debrisPieces = new ArrayList<>();
     private final List<GroundGun> missionGroundGuns = new ArrayList<>();
     private final List<CramBattery> cramBatteries = new ArrayList<>();
 
@@ -223,6 +228,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private float missileLockTimer;
     private float weaponMessageTimer;
     private String weaponMessage = "";
+    private int chain;
+    private float chainTimer;
     private float missionTime;
     private float currentMach;
     private float vaporSpawnAccumulator;
@@ -626,8 +633,41 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         }
     }
 
+    private static String glbFileFor(AircraftStats stats) {
+        if (stats == AircraftStats.F16) return "f16.glb";
+        if (stats == AircraftStats.F14) return "f14.glb";
+        if (stats == AircraftStats.F15) return "f15.glb";
+        if (stats == AircraftStats.F22) return "f22.glb";
+        if (stats == AircraftStats.F35) return "f35.glb";
+        if (stats == AircraftStats.FA18) return "fa18.glb";
+        if (stats == AircraftStats.MIG29) return "mig29.glb";
+        if (stats == AircraftStats.TYPHOON) return "typhoon.glb";
+        if (stats == AircraftStats.RAFALE) return "rafale.glb";
+        if (stats == AircraftStats.GRIPEN) return "gripen.glb";
+        if (stats == AircraftStats.SU27) return "su27.glb";
+        if (stats == AircraftStats.P40) return "p40.glb";
+        if (stats == AircraftStats.T6) return "t6.glb";
+        if (stats == AircraftStats.SR71) return "sr71.glb";
+        return null;
+    }
+
+    private static Model glbPart(Array<ModelLoader.Part> parts, String name) {
+        ModelLoader.Part part = ModelLoader.find(parts, name);
+        return part == null ? null : part.model;
+    }
+
     private AircraftModel buildAircraftModel(AircraftStats stats) {
         AirframeShape shape = stats.shape;
+        String glbName = glbFileFor(stats);
+        if (glbName != null) {
+            Array<ModelLoader.Part> parts = ModelLoader.load("aircraft/" + glbName);
+            Model glbBody = glbPart(parts, "body");
+            if (glbBody != null) {
+                return new AircraftModel(null, null, null, null, null, shape, false,
+                    glbBody, glbPart(parts, "wing_left"), glbPart(parts, "wing_right"),
+                    glbPart(parts, "tail"));
+            }
+        }
         ModelBuilder builder = new ModelBuilder();
         long attributes = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal;
         builder.begin();
@@ -709,7 +749,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         Model rudder = buildRudderModel(shape.trim);
         Model propeller = shape.propeller ? buildPropellerModel(shape.trim) : null;
         return new AircraftModel(airframe, aileron, tailControl, rudder, propeller,
-            shape, shape.propeller);
+            shape, shape.propeller, null, null, null, null);
     }
 
     /** Thin, translucent annular shell with a sharp apex and feathered widening aft. */
@@ -1226,6 +1266,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         float panelHeight = height * 0.87f;
         float rowGap = MathUtils.clamp(height * 0.037f, 26f, 40f);
         float listTop = panelY + panelHeight - 132f;
+        // Shrink the row pitch on short displays so all aircraft fit above the info block.
+        rowGap = Math.min(rowGap, (listTop - (panelY + 178f)) / Math.max(1, playerAircraftModels.length - 1));
         AircraftStats selected = playerAircraftProfiles[playerAircraftIndex];
 
         Gdx.gl.glEnable(GL20.GL_BLEND);
@@ -1407,6 +1449,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         projectiles.clear();
         vaporParticles.clear();
         explosionParticles.clear();
+        debrisPieces.clear();
         playerCrashed = false;
         crashImpactSpeed = 0f;
         landingGearDown = false;
@@ -1447,6 +1490,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             ? STARTING_MISSILES : 0;
         destroyed = 0;
         score = 0;
+        chain = 0;
+        chainTimer = 0f;
         radarScaleIndex = 2;
         pitchRate = rollRate = yawRate = 0f;
         stallSeverity = 0f;
@@ -1653,6 +1698,11 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         for (ExplosionParticle particle : explosionParticles) {
             modelBatch.render(particle.instance, environment);
         }
+        for (DebrisPiece piece : debrisPieces) {
+            piece.instance.transform.idt().translate(piece.position).rotate(piece.orientation)
+                .scale(piece.scale, piece.scale, piece.scale);
+            modelBatch.render(piece.instance, environment);
+        }
         for (Projectile projectile : projectiles) {
             projectile.direction.set(projectile.velocity).nor();
             projectile.orientation.setFromCross(Vector3.Y, projectile.direction);
@@ -1730,6 +1780,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         gunCooldown -= delta;
         missileCooldown = Math.max(0f, missileCooldown - delta);
         weaponMessageTimer = Math.max(0f, weaponMessageTimer - delta);
+        if (chainTimer > 0f) {
+            chainTimer -= delta;
+            if (chainTimer <= 0f) chain = 0;
+        }
         if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
             Gdx.input.setCursorCatched(false);
             if (multiplayer != null && multiplayerMode) multiplayer.close();
@@ -1830,6 +1884,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         if (Gdx.input.isKeyJustPressed(Input.Keys.M)) radarScaleIndex = (radarScaleIndex + 1) % 4;
         if (playerLanded) {
             updateLandingRoll(delta);
+            updateAircraftDamage(delta);
             updateEnemies(delta);
             updateMissionGuns(delta);
             updateCramBatteries(delta);
@@ -1890,10 +1945,15 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         player.orientation.mul(attitudeStep.setFromAxis(Vector3.Y, -yawRate * delta));
         float asymmetricWingDamage = player.leftWingDamage - player.rightWingDamage;
         if (Math.abs(asymmetricWingDamage) > 0.02f) {
+            float rollBias = player.hasWingDetached() ? 46f : 18f;
             player.orientation.mul(attitudeStep.setFromAxis(Vector3.Z,
-                -asymmetricWingDamage * 18f * delta));
+                -asymmetricWingDamage * rollBias * delta));
         }
         player.orientation.nor();
+        if (player.leftWingDetached && player.rightWingDetached && !playerCrashed) {
+            crashPlayer(0f);
+            return;
+        }
 
         // The F-16 exposes separate wing-control and stabilator-control meshes.
         // Animate them with a little actuator lag rather than proxy geometry.
@@ -1914,7 +1974,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         speed = playerVelocity.len();
         float forwardSpeed = playerVelocity.dot(forward);
         // Keep the sandbox at a slower, more manageable airspeed.
-        float commandedSpeed = throttle * 2.10f * player.stats.speed;
+        float commandedSpeed = throttle * 2.10f * player.stats.speed
+            * (1f - player.engineDamage * 0.22f - (player.hasWingDetached() ? 0.10f : 0f));
         playerVelocity.mulAdd(forward,
             MathUtils.clamp((commandedSpeed - forwardSpeed) * 0.62f, -12f, 18f) * delta);
         airVelocity.set(playerVelocity).sub(wind);
@@ -1974,8 +2035,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         // the current airspeed, so slowing the whole game does not make the
         // aircraft sink before the pilot can recover.
         float density = airDensityFactor(player.position.y);
+        float wingLoss = (player.leftWingDetached ? 1f : 0f) + (player.rightWingDetached ? 1f : 0f);
+        float effectiveLift = player.stats.liftScale * (1f - wingLoss * 0.30f);
         float trimLiftCoefficient = 9.8f / Math.max(1f,
-            airspeed * airspeed * 0.00084f * player.stats.liftScale * density);
+            airspeed * airspeed * 0.00084f * effectiveLift * density);
         float liftCoefficient = MathUtils.clamp(
             effectiveAngleOfAttack * 4.8f + trimLiftCoefficient + pullUpAssist,
             -1.80f, 2.55f);
@@ -1989,13 +2052,13 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         if (liftDirection.len2() > 0.0001f) liftDirection.nor();
         velocityBeforePhysics.set(playerVelocity);
         playerVelocity.mulAdd(liftDirection,
-            airspeed * airspeed * 0.00084f * liftCoefficient * player.stats.liftScale * density * delta);
+            airspeed * airspeed * 0.00084f * liftCoefficient * effectiveLift * density * delta);
 
         // Lower parasite drag preserves energy in a sustained turn; induced
         // drag still rises with lift coefficient, so hard pulls cost speed.
         float drag = (0.00004f * airspeed * airspeed
             + 0.000018f * airspeed * airspeed * liftCoefficient * liftCoefficient)
-            * player.stats.dragScale * density * (1f + player.fuselageDamage * 0.75f);
+            * player.stats.dragScale * density * (1f + player.fuselageDamage * 0.75f + wingLoss * 0.55f);
         playerVelocity.mulAdd(airVelocity, -drag / Math.max(1f, airspeed) * delta);
         playerVelocity.y -= 9.8f * delta;
         // Vertical-tail stability damps sideslip relative to the air mass.
@@ -2050,6 +2113,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             1f - (float)Math.exp(-7.0f * delta));
         cameraShakeClock += delta * (15f + 30f * cameraShakeIntensity);
 
+        updateAircraftDamage(delta);
         updateVaporEffects(delta);
         updateExplosions(delta);
         updateEnemies(delta);
@@ -2141,8 +2205,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                     if (Math.abs(forward.dot(groundNormal)) > 0.48f) {
                         player.tailDamage = MathUtils.clamp(player.tailDamage + damage / 170f, 0f, 1f);
                     }
-                    if (player.leftWingDamage >= 0.68f) player.detachWing(true);
-                    if (player.rightWingDamage >= 0.68f) player.detachWing(false);
+                    if (player.leftWingDamage >= 0.88f) shearWing(player, true);
+                    if (player.rightWingDamage >= 0.88f) shearWing(player, false);
+                    if (player.tailDamage >= 0.92f) shearTail(player);
                 }
                 playerHealth = Math.max(0f, playerHealth - damage);
                 bellyLanding = !gearReady;
@@ -2253,8 +2318,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         playerCrashed = true;
         crashImpactSpeed = impactSpeed;
         playerHealth = 0f;
-        playerVelocity.setZero();
         autopilot = false;
+        breakApart(player);
+        playerVelocity.setZero();
         cameraShakeIntensity = 0.18f;
         cameraShakeClock += 4f;
         spawnExplosion(explosionOrigin, 1.25f);
@@ -2263,44 +2329,207 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private void applyAircraftImpactDamage(Aircraft aircraft, Vector3 worldPoint,
                                            Vector3 incomingDirection, float amount) {
         if (aircraft == null || amount <= 0f) return;
+        // Hit points are classified in a normalised 16-unit model space so GLB
+        // parts and procedural airframes share the same component thresholds.
+        float unitScale = aircraft.modelScale * aircraft.modelAsset.glbScale;
         inverseAircraftRotation.idt().rotate(aircraft.orientation).inv();
         localHitPoint.set(worldPoint).sub(aircraft.position)
-            .rot(inverseAircraftRotation).scl(1f / aircraft.modelScale);
+            .rot(inverseAircraftRotation).scl(1f / unitScale);
+        float x = localHitPoint.x, y = localHitPoint.y, z = localHitPoint.z;
 
-        if (Math.abs(localHitPoint.x) > 1.35f && localHitPoint.z > -5.5f
-            && localHitPoint.z < 5.5f) {
-            float componentDamage = amount / 78f;
-            if (localHitPoint.x < 0f) {
-                aircraft.leftWingDamage = MathUtils.clamp(
-                    aircraft.leftWingDamage + componentDamage, 0f, 1f);
+        if (Math.abs(x) > 2.0f && z < 5.6f) {
+            float componentDamage = amount / 62f;
+            if (x < 0f) {
+                aircraft.leftWingDamage = MathUtils.clamp(aircraft.leftWingDamage + componentDamage, 0f, 1f);
             } else {
-                aircraft.rightWingDamage = MathUtils.clamp(
-                    aircraft.rightWingDamage + componentDamage, 0f, 1f);
+                aircraft.rightWingDamage = MathUtils.clamp(aircraft.rightWingDamage + componentDamage, 0f, 1f);
             }
-        } else if (localHitPoint.z > 4.2f) {
-            aircraft.tailDamage = MathUtils.clamp(aircraft.tailDamage + amount / 70f, 0f, 1f);
+            if (aircraft == player && componentDamage > 0.05f) {
+                if (aircraft.leftWingDamage > 0.55f && aircraft.leftWingDamage < 0.88f && x < 0f) {
+                    showWeaponMessage("LEFT WING DAMAGED  /  ROLL RESPONSE LOST");
+                } else if (aircraft.rightWingDamage > 0.55f && aircraft.rightWingDamage < 0.88f && x > 0f) {
+                    showWeaponMessage("RIGHT WING DAMAGED  /  ROLL RESPONSE LOST");
+                }
+            }
+        } else if (z > 4.2f) {
+            aircraft.tailDamage = MathUtils.clamp(aircraft.tailDamage + amount / 64f, 0f, 1f);
+            if (aircraft == player && aircraft.tailDamage > 0.55f && aircraft.tailDamage < 0.92f) {
+                showWeaponMessage("TAIL DAMAGE  /  PITCH AND YAW DEGRADED");
+            }
+        } else if (z > 0.6f && Math.abs(x) < 3.0f && y < 1.2f) {
+            aircraft.engineDamage = MathUtils.clamp(aircraft.engineDamage + amount / 55f, 0f, 1f);
+            aircraft.fuselageDamage = MathUtils.clamp(aircraft.fuselageDamage + amount / 140f, 0f, 1f);
+            if (aircraft == player && aircraft.engineDamage > 0.5f) {
+                showWeaponMessage(aircraft.engineDamage > 0.75f
+                    ? "ENGINE FIRE  /  THRUST FALLING" : "ENGINE HIT  /  SMOKE TRAIL");
+            }
         } else {
-            aircraft.fuselageDamage = MathUtils.clamp(
-                aircraft.fuselageDamage + amount / 110f, 0f, 1f);
+            aircraft.fuselageDamage = MathUtils.clamp(aircraft.fuselageDamage + amount / 120f, 0f, 1f);
         }
-        if (aircraft.leftWingDamage >= 0.68f) {
-            aircraft.leftWingDamage = 1f;
-            aircraft.detachWing(true);
-        }
-        if (aircraft.rightWingDamage >= 0.68f) {
-            aircraft.rightWingDamage = 1f;
-            aircraft.detachWing(false);
-        }
+        if (aircraft.leftWingDamage >= 0.88f && !aircraft.leftWingDetached) shearWing(aircraft, true);
+        if (aircraft.rightWingDamage >= 0.88f && !aircraft.rightWingDetached) shearWing(aircraft, false);
+        if (aircraft.tailDamage >= 0.92f && !aircraft.tailDetached) shearTail(aircraft);
 
-        localHitPoint.x = MathUtils.clamp(localHitPoint.x, -6.2f, 6.2f);
-        localHitPoint.y = MathUtils.clamp(localHitPoint.y, -4.8f, 4.8f);
-        localHitPoint.z = MathUtils.clamp(localHitPoint.z, -8.2f, 8.2f);
+        localHitPoint.x = MathUtils.clamp(x, -8.5f, 8.5f);
+        localHitPoint.y = MathUtils.clamp(y, -3.6f, 4.2f);
+        localHitPoint.z = MathUtils.clamp(z, -8.2f, 8.2f);
+        if (!aircraft.modelAsset.glb) localHitPoint.scl(aircraft.modelAsset.glbScale);
         localHitNormal.set(incomingDirection).scl(-1f).rot(inverseAircraftRotation);
         if (localHitNormal.len2() < 0.0001f) localHitNormal.set(0f, 1f, 0f);
         else localHitNormal.nor();
 
-        float markSize = MathUtils.clamp(0.23f + amount * 0.0032f, 0.23f, 0.55f);
+        float markSize = MathUtils.clamp(0.26f + amount * 0.0036f, 0.26f, 0.72f);
         aircraft.addDamageMark(localHitPoint, localHitNormal, markSize);
+    }
+
+    private void shearWing(Aircraft aircraft, boolean left) {
+        if (left) {
+            aircraft.leftWingDamage = 1f;
+            if (aircraft.leftWingDetached) return;
+            aircraft.detachWing(true);
+        } else {
+            aircraft.rightWingDamage = 1f;
+            if (aircraft.rightWingDetached) return;
+            aircraft.detachWing(false);
+        }
+        AircraftModel asset = aircraft.modelAsset;
+        if (asset.glb) {
+            spawnPartDebris(aircraft, left ? asset.glbWingLeft : asset.glbWingRight,
+                new Vector3(left ? -3.4f : 3.4f, 0.6f, 0.8f), true);
+        }
+        if (aircraft == player) {
+            showWeaponMessage(left ? "LEFT WING SHEARED OFF  /  CONTROLS FAILING"
+                : "RIGHT WING SHEARED OFF  /  CONTROLS FAILING");
+            if (aircraft.leftWingDetached && aircraft.rightWingDetached && !playerCrashed) crashPlayer(0f);
+        }
+    }
+
+    private void shearTail(Aircraft aircraft) {
+        aircraft.tailDamage = 1f;
+        if (aircraft.tailDetached) return;
+        aircraft.detachTail();
+        if (aircraft.modelAsset.glb) {
+            spawnPartDebris(aircraft, aircraft.modelAsset.glbTail, new Vector3(0f, 1.2f, 5.6f), true);
+        }
+        if (aircraft == player) showWeaponMessage("TAIL SECTION LOST  /  STABILITY FAILING");
+    }
+
+    private void velocityOfAircraft(Aircraft aircraft, Vector3 out) {
+        if (aircraft == player) {
+            out.set(playerVelocity);
+            return;
+        }
+        out.setZero();
+        for (Enemy enemy : enemies) {
+            if (enemy.aircraft == aircraft) { out.set(enemy.velocity); return; }
+        }
+    }
+
+    private void spawnPartDebris(Aircraft aircraft, Model partModel, Vector3 localPush, boolean burning) {
+        if (partModel == null) return;
+        Vector3 baseVelocity = new Vector3();
+        velocityOfAircraft(aircraft, baseVelocity);
+        float s = aircraft.modelScale * aircraft.modelAsset.glbScale;
+        Vector3 push = new Vector3(localPush).scl(7.5f)
+            .add(MathUtils.random(-5f, 5f), MathUtils.random(1f, 7f), MathUtils.random(-5f, 5f));
+        push.rot(new Matrix4().set(aircraft.orientation));
+        Vector3 velocity = new Vector3(baseVelocity).scl(0.84f).add(push);
+        Vector3 spawn = new Vector3(aircraft.position).add(0f, 0.4f, 0f);
+        debrisPieces.add(new DebrisPiece(partModel, spawn, velocity, aircraft.orientation, s, burning));
+        while (debrisPieces.size() > 24) debrisPieces.remove(0);
+        cameraShakeIntensity = Math.max(cameraShakeIntensity, 0.24f);
+    }
+
+    private void breakApart(Aircraft aircraft) {
+        if (aircraft.destroyedVisual) return;
+        AircraftModel asset = aircraft.modelAsset;
+        if (asset.glb) {
+            if (!aircraft.leftWingDetached) spawnPartDebris(aircraft, asset.glbWingLeft, new Vector3(-3.5f, 0.7f, 0.6f), true);
+            if (!aircraft.rightWingDetached) spawnPartDebris(aircraft, asset.glbWingRight, new Vector3(3.5f, 0.7f, 0.6f), true);
+            if (!aircraft.tailDetached) spawnPartDebris(aircraft, asset.glbTail, new Vector3(0f, 1.4f, 6.0f), true);
+            spawnPartDebris(aircraft, asset.glbBody, new Vector3(0f, 0.6f, 0f), true);
+        }
+        aircraft.destroyedVisual = true;
+    }
+
+    private void updateDebris(float delta) {
+        Iterator<DebrisPiece> iterator = debrisPieces.iterator();
+        while (iterator.hasNext()) {
+            DebrisPiece piece = iterator.next();
+            piece.life -= delta;
+            piece.velocity.y -= 16f * delta;
+            piece.velocity.scl((float)Math.exp(-0.12f * delta));
+            piece.position.mulAdd(piece.velocity, delta);
+            piece.orientation.mul(attitudeStep.setFromAxis(piece.spinAxis, piece.spinSpeed * delta)).nor();
+            piece.smokeTimer -= delta;
+            if (piece.burning && piece.smokeTimer <= 0f) {
+                piece.smokeTimer = 0.07f + MathUtils.random(0.05f);
+                Vector3 drift = new Vector3(piece.velocity).scl(0.14f)
+                    .add(MathUtils.random(-2f, 2f), MathUtils.random(0.5f, 3f), MathUtils.random(-2f, 2f));
+                explosionParticles.add(new ExplosionParticle(piece.position, drift, explosionSmokeModel,
+                    1.5f + MathUtils.random(0.6f), 1.5f + MathUtils.random(0.9f), 0.3f, 1));
+                if (MathUtils.random() < 0.7f) {
+                    explosionParticles.add(new ExplosionParticle(piece.position, new Vector3(drift).scl(0.5f),
+                        explosionFireModel, 0.28f + MathUtils.random(0.2f), 1.2f + MathUtils.random(0.8f), 0f, 0));
+                }
+                while (explosionParticles.size() > MAX_PARTICLES) explosionParticles.remove(0);
+            }
+            float ground = TerrainWorld.surfaceHeightAt(piece.position.x, piece.position.z);
+            if (piece.position.y < ground + 0.8f) {
+                spawnExplosion(piece.position, 0.42f);
+                iterator.remove();
+                continue;
+            }
+            if (piece.life <= 0f) iterator.remove();
+        }
+    }
+
+    private void updateAircraftDamage(float delta) {
+        if (player != null && !playerCrashed && !player.destroyedVisual) {
+            updateOneAircraftDamage(player, playerVelocity, delta);
+        }
+        for (Enemy enemy : enemies) {
+            if (enemy.active && !enemy.aircraft.destroyedVisual) {
+                updateOneAircraftDamage(enemy.aircraft, enemy.velocity, delta);
+            }
+        }
+    }
+
+    private void updateOneAircraftDamage(Aircraft aircraft, Vector3 velocity, float delta) {
+        float heavyWing = Math.max(aircraft.leftWingDamage, aircraft.rightWingDamage);
+        float smoke = Math.max(aircraft.engineDamage > 0.35f ? aircraft.engineDamage : 0f,
+            heavyWing > 0.7f || aircraft.tailDamage > 0.8f ? 0.85f : 0f);
+        if (aircraft.tailDetached || aircraft.leftWingDetached || aircraft.rightWingDetached) {
+            smoke = Math.max(smoke, 0.95f);
+        }
+        if (smoke <= 0f) { aircraft.damageSmokeTimer = 0f; return; }
+        aircraft.damageSmokeTimer -= delta;
+        if (aircraft.damageSmokeTimer > 0f) return;
+        aircraft.damageSmokeTimer = MathUtils.lerp(0.14f, 0.045f, smoke);
+        aircraft.getOrientation(aircraftRotation);
+        float s = aircraft.modelScale * aircraft.modelAsset.glbScale;
+        Vector3 offset = new Vector3(MathUtils.random(-0.5f, 0.5f), 0.15f + MathUtils.random(-0.3f, 0.3f), 6.6f)
+            .scl(s).rot(aircraftRotation);
+        Vector3 smokeOrigin = new Vector3(aircraft.position).add(offset);
+        Vector3 drift = new Vector3(velocity).scl(0.22f)
+            .add(MathUtils.random(-2.2f, 2.2f), MathUtils.random(0.8f, 3.4f), MathUtils.random(-2.2f, 2.2f));
+        explosionParticles.add(new ExplosionParticle(smokeOrigin, drift, explosionSmokeModel,
+            1.5f + MathUtils.random(0.7f), (1.1f + MathUtils.random(0.7f)) * Math.max(0.6f, s), 0.4f, 1));
+        if (smoke > 0.68f) {
+            Vector3 flameOffset = new Vector3(0f, 0.1f, 4.6f).scl(s).rot(aircraftRotation);
+            Vector3 flameOrigin = new Vector3(aircraft.position).add(flameOffset);
+            Vector3 flameDrift = new Vector3(velocity).scl(0.32f)
+                .add(MathUtils.random(-1.5f, 1.5f), MathUtils.random(0f, 2.5f), MathUtils.random(-1.5f, 1.5f));
+            explosionParticles.add(new ExplosionParticle(flameOrigin, flameDrift, explosionFireModel,
+                0.26f + MathUtils.random(0.18f), (0.95f + MathUtils.random(0.7f)) * Math.max(0.55f, s), 0f, 0));
+        }
+        while (explosionParticles.size() > MAX_PARTICLES) explosionParticles.remove(0);
+    }
+
+    private int registerChain() {
+        chain = chainTimer > 0f ? chain + 1 : 1;
+        chainTimer = CHAIN_WINDOW_SECONDS;
+        return Math.min(chain, MAX_CHAIN);
     }
 
     private void spawnExplosion(Vector3 origin, float scale) {
@@ -2373,6 +2602,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                     .rotate(particle.orientation).scale(size, size, size);
             }
         }
+        updateDebris(delta);
     }
 
     private void setParticleOpacity(ExplosionParticle particle, float opacity) {
@@ -2831,11 +3061,19 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             enemy.bankRotation.setFromAxis(Vector3.Z, commandedBank);
             enemy.desiredOrientation.mul(enemy.bankRotation);
             float damageControl = 1f - Math.max(aircraft.leftWingDamage, aircraft.rightWingDamage) * 0.30f
-                - aircraft.tailDamage * 0.24f;
+                - aircraft.tailDamage * 0.24f - (aircraft.hasWingDetached() ? 0.42f : 0f)
+                - (aircraft.tailDetached ? 0.40f : 0f);
             float turnResponse = (0.64f + Math.min(0.72f, enemy.velocity.len() * 0.008f))
                 * aircraft.stats.mobility * aircraft.stats.rollControl
                 * MathUtils.clamp(damageControl, 0.45f, 1f);
             aircraft.orientation.slerp(enemy.desiredOrientation, Math.min(1f, turnResponse * delta));
+            if (aircraft.hasWingDetached()) {
+                float spinDirection = aircraft.leftWingDetached ? -1f : 1f;
+                aircraft.orientation.mul(attitudeStep.setFromAxis(Vector3.Z, spinDirection * 115f * delta));
+            }
+            if (aircraft.tailDetached) {
+                aircraft.orientation.mul(attitudeStep.setFromAxis(Vector3.X, 55f * delta));
+            }
             aircraft.orientation.nor();
 
             // Each opponent now has its own flight state. Thrust regulates
@@ -2844,7 +3082,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             enemy.inverseOrientationMatrix.set(enemy.orientationMatrix).inv();
             enemy.forward.set(0f, 0f, -1f).rot(enemy.orientationMatrix).nor();
             float forwardSpeed = enemy.velocity.dot(enemy.forward);
-            float commandedSpeed = 44f * 2.25f * aircraft.stats.speed;
+            float commandedSpeed = 44f * 2.25f * aircraft.stats.speed
+                * (1f - aircraft.engineDamage * 0.25f - (aircraft.hasWingDetached() ? 0.20f : 0f));
             enemy.velocity.mulAdd(enemy.forward,
                 MathUtils.clamp((commandedSpeed - forwardSpeed) * 0.55f, -22f, 22f) * delta);
 
@@ -2870,8 +3109,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 -enemy.liftDirection.dot(enemy.airflowDirection));
             if (enemy.liftDirection.len2() > 0.0001f) enemy.liftDirection.nor();
             float enemyDensity = airDensityFactor(aircraft.position.y);
+            float enemyLift = aircraft.stats.liftScale * (aircraft.hasWingDetached() ? 0.55f : 1f);
             enemy.velocity.mulAdd(enemy.liftDirection,
-                airspeed * airspeed * 0.00072f * liftCoefficient * aircraft.stats.liftScale * enemyDensity * delta);
+                airspeed * airspeed * 0.00072f * liftCoefficient * enemyLift * enemyDensity * delta);
 
             float drag = (0.00004f * airspeed * airspeed
                 + 0.000052f * airspeed * airspeed * liftCoefficient * liftCoefficient)
@@ -3199,8 +3439,11 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                         if (battery.health <= 0f) {
                             battery.active = false;
                             spawnExplosion(battery.position, 1.55f);
-                            score += 450;
-                            showWeaponMessage("CRAM BATTERY DESTROYED  /  AIR DEFENSE SILENCED");
+                            int cramMultiplier = registerChain();
+                            int cramPoints = 450 * cramMultiplier;
+                            score += cramPoints;
+                            showWeaponMessage("CRAM DESTROYED  /  AIR DEFENSE SILENCED  +" + cramPoints
+                                + (cramMultiplier >= 2 ? "  /  CHAIN x" + cramMultiplier : ""));
                         } else {
                             showWeaponMessage("CRAM BATTERY DAMAGED");
                         }
@@ -3224,6 +3467,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 if (selectedTarget == enemy) selectedTarget = null;
                 if (missileLockTarget == enemy) { missileLockTarget = null; missileLockTimer = 0f; }
                 spawnExplosion(enemy.aircraft.position, 0.82f);
+                breakApart(enemy.aircraft);
                 enemy.active = false;
                 enemy.respawnTimer = 2.0f;
                 destroyed++;
@@ -3236,12 +3480,16 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                         break;
                     }
                 }
+                int multiplier = registerChain();
+                boolean gunKill = enemy.lastHitWasGun;
+                int points = 150 * multiplier + (gunKill ? 60 : 0);
+                score += points;
+                String chainText = multiplier >= 2 ? "  /  CHAIN x" + multiplier : "";
                 if (unlocked != null) {
-                    showWeaponMessage("PLANE HIT  /  NEW AIRCRAFT UNLOCKED  /  " + unlocked);
+                    showWeaponMessage("PLANE HIT" + chainText + "  +" + points + "  /  NEW AIRCRAFT UNLOCKED  /  " + unlocked);
                 } else {
-                    showWeaponMessage("PLANE HIT");
+                    showWeaponMessage("PLANE HIT" + (gunKill ? "  /  GUN KILL" : "") + chainText + "  +" + points);
                 }
-                score += 150;
             }
         }
         if (playerHealth <= 0f && !playerCrashed) crashPlayer(0f);
@@ -3792,7 +4040,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 + "    /    JARBENDELLER MINING CO."
             : "SCORE  " + score + "      HOSTILES  " + activeEnemyCount()
                 + "      CRAM SITES  " + activeCramCount()
-                + "      DESTROYED  " + destroyed + "      CAREER KILLS  " + totalKills,
+                + "      DESTROYED  " + destroyed + "      CAREER KILLS  " + totalKills
+                + (chain >= 2 ? "      CHAIN  x" + Math.min(chain, MAX_CHAIN) + "  "
+                    + String.format(java.util.Locale.ROOT, "%.1f", Math.max(0f, chainTimer)) + "S" : ""),
             22f, height - 49f);
         if (multiplayerMode) {
             font.setColor(new Color(0.68f, 0.94f, 0.78f, 1f));
@@ -4628,16 +4878,22 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
     private static final class AircraftModel {
         final Model airframe, aileron, tailControl, rudder, propeller;
+        final Model glbBody, glbWingLeft, glbWingRight, glbTail;
         final AirframeShape shape;
-        final float wingSpan, length, tailSpan;
-        final boolean hasPropeller;
+        final float wingSpan, length, tailSpan, glbScale;
+        final boolean hasPropeller, glb;
 
         AircraftModel(Model airframe,Model aileron,Model tailControl,Model rudder,Model propeller,
-                      AirframeShape shape,boolean hasPropeller) {
+                      AirframeShape shape,boolean hasPropeller,
+                      Model glbBody,Model glbWingLeft,Model glbWingRight,Model glbTail) {
             this.airframe=airframe; this.aileron=aileron; this.tailControl=tailControl;
             this.rudder=rudder; this.propeller=propeller; this.shape=shape;
             this.wingSpan=shape.wingSpan; this.length=shape.length; this.tailSpan=shape.tailSpan;
             this.hasPropeller=hasPropeller;
+            this.glbBody=glbBody; this.glbWingLeft=glbWingLeft;
+            this.glbWingRight=glbWingRight; this.glbTail=glbTail;
+            this.glb=glbBody!=null;
+            this.glbScale=shape.length/16f;
         }
 
         void dispose() {
@@ -4646,6 +4902,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             if(tailControl!=null)tailControl.dispose();
             if(rudder!=null)rudder.dispose();
             if(propeller!=null)propeller.dispose();
+            if(glbBody!=null)glbBody.dispose();
+            if(glbWingLeft!=null)glbWingLeft.dispose();
+            if(glbWingRight!=null)glbWingRight.dispose();
+            if(glbTail!=null)glbTail.dispose();
         }
     }
 
@@ -4677,6 +4937,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         final ModelInstance[] engineCores = new ModelInstance[2];
         AircraftModel modelAsset;
         ModelInstance visual;
+        ModelInstance glbBodyInstance;
+        ModelInstance glbWingLeftInstance;
+        ModelInstance glbWingRightInstance;
+        ModelInstance glbTailInstance;
         ModelInstance leftAileron;
         ModelInstance rightAileron;
         ModelInstance leftTailControl;
@@ -4692,8 +4956,12 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         float rightWingDamage;
         float tailDamage;
         float fuselageDamage;
+        float engineDamage;
+        float damageSmokeTimer;
         boolean leftWingDetached;
         boolean rightWingDetached;
+        boolean tailDetached;
+        boolean destroyedVisual;
 
         Aircraft(boolean hostile, Vector3 position, AircraftModel source,
                  float modelScale, AircraftStats stats) {
@@ -4722,14 +4990,34 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         void changeModel(AircraftModel source, AircraftStats replacementStats) {
             stats = replacementStats;
             configureVisual(source);
+            resetDamage();
+        }
+
+        void resetDamage() {
             damageMarks.clear();
             leftWingDamage = rightWingDamage = tailDamage = fuselageDamage = 0f;
+            engineDamage = 0f;
+            damageSmokeTimer = 0f;
             leftWingDetached = rightWingDetached = false;
+            tailDetached = false;
+            destroyedVisual = false;
         }
 
         private void configureVisual(AircraftModel source) {
             modelAsset = source;
+            if (source.glb) {
+                glbBodyInstance = new ModelInstance(source.glbBody);
+                glbWingLeftInstance = source.glbWingLeft == null ? null : new ModelInstance(source.glbWingLeft);
+                glbWingRightInstance = source.glbWingRight == null ? null : new ModelInstance(source.glbWingRight);
+                glbTailInstance = source.glbTail == null ? null : new ModelInstance(source.glbTail);
+                visual = null;
+                leftAileron = rightAileron = leftTailControl = rightTailControl = null;
+                rudder = null;
+                propeller = null;
+                return;
+            }
             visual = new ModelInstance(source.airframe);
+            glbBodyInstance = glbWingLeftInstance = glbWingRightInstance = glbTailInstance = null;
             leftAileron = new ModelInstance(source.aileron);
             rightAileron = new ModelInstance(source.aileron);
             leftTailControl = new ModelInstance(source.tailControl);
@@ -4741,6 +5029,14 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         void detachWing(boolean leftSide) {
             if (leftSide) leftWingDetached = true;
             else rightWingDetached = true;
+        }
+
+        void detachTail() {
+            tailDetached = true;
+        }
+
+        boolean hasWingDetached() {
+            return leftWingDetached || rightWingDetached;
         }
 
         void addDamageMark(Vector3 localPosition, Vector3 localNormal, float size) {
@@ -4854,28 +5150,54 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         }
 
         private void renderDamageMarks(ModelBatch batch) {
+            float markScale = modelScale * (modelAsset.glb ? modelAsset.glbScale : 1f);
             for (DamageMark mark : damageMarks) {
-                renderedPoint.set(mark.localPosition).scl(modelScale).rot(aircraftRotation).add(position);
+                renderedPoint.set(mark.localPosition).scl(markScale).rot(aircraftRotation).add(position);
                 renderedNormal.set(mark.localNormal).rot(aircraftRotation).nor();
-                renderedPoint.mulAdd(renderedNormal, 0.045f);
+                renderedPoint.mulAdd(renderedNormal, 0.045f * markScale);
                 if (renderedNormal.y < -0.999f) renderedRotation.setFromAxis(Vector3.X, 180f);
                 else renderedRotation.setFromCross(Vector3.Y, renderedNormal);
                 mark.instance.transform.idt().translate(renderedPoint)
                     .rotate(renderedRotation).rotate(Vector3.Y, mark.rotation)
-                    .scale(mark.size * modelScale, 0.24f * modelScale, mark.size * modelScale);
+                    .scale(mark.size * markScale, 0.24f * markScale, mark.size * markScale);
                 batch.render(mark.instance, environment);
             }
         }
 
         void render(ModelBatch batch) {
-            visual.transform.idt().translate(position).rotate(orientation)
-                .scale(modelScale, modelScale, modelScale);
-            batch.render(visual, environment);
+            if (destroyedVisual) return;
             getOrientation(aircraftRotation);
-            renderControlSurfaces(batch);
+            if (modelAsset.glb) {
+                renderGlbParts(batch);
+            } else {
+                visual.transform.idt().translate(position).rotate(orientation)
+                    .scale(modelScale, modelScale, modelScale);
+                batch.render(visual, environment);
+                renderControlSurfaces(batch);
+            }
             renderLandingGear(batch);
             renderDamageMarks(batch);
             renderEngineFlames(batch);
+        }
+
+        private void renderGlbParts(ModelBatch batch) {
+            float s = modelScale * modelAsset.glbScale;
+            if (glbBodyInstance != null) {
+                glbBodyInstance.transform.idt().translate(position).rotate(orientation).scale(s, s, s);
+                batch.render(glbBodyInstance, environment);
+            }
+            if (glbWingLeftInstance != null && !leftWingDetached) {
+                glbWingLeftInstance.transform.idt().translate(position).rotate(orientation).scale(s, s, s);
+                batch.render(glbWingLeftInstance, environment);
+            }
+            if (glbWingRightInstance != null && !rightWingDetached) {
+                glbWingRightInstance.transform.idt().translate(position).rotate(orientation).scale(s, s, s);
+                batch.render(glbWingRightInstance, environment);
+            }
+            if (glbTailInstance != null && !tailDetached) {
+                glbTailInstance.transform.idt().translate(position).rotate(orientation).scale(s, s, s);
+                batch.render(glbTailInstance, environment);
+            }
         }
 
         private void renderEngineFlames(ModelBatch batch) {
@@ -5002,6 +5324,33 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 .mulAdd(aimDirection, 3.3f);
             barrelInstance.transform.idt().translate(barrelCenter).rotate(barrelOrientation);
             batch.render(barrelInstance, environment);
+        }
+    }
+
+    private final class DebrisPiece {
+        final ModelInstance instance;
+        final Vector3 position = new Vector3();
+        final Vector3 velocity = new Vector3();
+        final Quaternion orientation = new Quaternion();
+        final Vector3 spinAxis = new Vector3();
+        final float scale;
+        final float spinSpeed;
+        final boolean burning;
+        float life = 5.5f;
+        float smokeTimer;
+
+        DebrisPiece(Model model, Vector3 position, Vector3 velocity, Quaternion orientation,
+                    float scale, boolean burning) {
+            instance = new ModelInstance(model);
+            this.position.set(position);
+            this.velocity.set(velocity);
+            this.orientation.set(orientation);
+            this.scale = scale;
+            this.burning = burning;
+            spinAxis.set(MathUtils.random(-1f, 1f), MathUtils.random(-1f, 1f), MathUtils.random(-1f, 1f));
+            if (spinAxis.len2() < 0.01f) spinAxis.set(1f, 0.4f, 0.2f);
+            spinAxis.nor();
+            spinSpeed = MathUtils.random(90f, 260f);
         }
     }
 

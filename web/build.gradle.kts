@@ -8,7 +8,7 @@ dependencies {
 }
 
 gdxTeaVM {
-    assets("assets")
+    assets(rootProject.file("assets").path)
 
     webDefaults {
         mainClass = "com.hummingbird.crimsonskies.web.WebLauncher"

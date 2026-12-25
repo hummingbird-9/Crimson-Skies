@@ -19,6 +19,7 @@ import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.Disposable;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -39,6 +40,13 @@ public final class OpenWorldSystem implements Disposable {
     private static final float CITY_EDGE = 980f;
     private static final float MAP_RADIUS_METRES = 780f;
     private static final long CITY_SEED = 0x4352494D534F4EL;
+    private static final String[] CAR_MODEL_FILES = {
+        "cars/longnote.glb", "cars/bluehour.glb", "cars/windshift.glb",
+        "cars/skipjack.glb", "cars/quickstep.glb"
+    };
+    private static final float[] CAR_ROOF_HEIGHTS = {1.27f, 1.18f, 1.35f, 1.49f, 1.29f};
+    private static final String[] CAR_MODEL_PARTS = {"wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"};
+    private static final float WHEEL_RADIUS_FALLBACK = 0.36f;
 
     private final Random random = new Random(CITY_SEED);
     private final List<Building> buildings = new ArrayList<>();
@@ -73,8 +81,8 @@ public final class OpenWorldSystem implements Disposable {
 
     private Model citySurfaceModel;
     private Model[] buildingModels;
-    private Model[] vehicleModels;
-    private Model wheelModel;
+    private CarModel[] carModels;
+    private Model policeLightbarModel;
     private Model[] pedestrianModels;
     private Model[] pedestrianLegModels;
     private Model[] pedestrianArmModels;
@@ -307,6 +315,11 @@ public final class OpenWorldSystem implements Disposable {
                     occupiedCar = nearest;
                     occupiedCar.traffic = false;
                     occupiedCar.speed = 0f;
+                    occupiedCar.velocity.setZero();
+                    occupiedCar.steerAngle = 0f;
+                    occupiedCar.airTime = 0f;
+                    occupiedCar.verticalVelocity = 0f;
+                    occupiedCar.previousGroundY = occupiedCar.position.y;
                     occupiedCar.playerOwned = true;
                     footPosition.set(occupiedCar.position);
                     raiseWanted(0.85f);
@@ -604,41 +617,143 @@ public final class OpenWorldSystem implements Disposable {
 
     private void updatePlayerVehicle(float delta) {
         Car car = occupiedCar;
-        float input = axis(Input.Keys.W, Input.Keys.S);
-        if (car.fuel <= 0.01f) {
-            car.speed = MathUtils.lerp(car.speed, 0f, Math.min(1f, delta * 0.8f));
-            if (Math.abs(car.speed) < 0.6f) car.speed = 0f;
-        } else if (Gdx.input.isKeyPressed(Input.Keys.SPACE)) {
-            car.speed = MathUtils.lerp(car.speed, 0f, Math.min(1f, delta * 5.8f));
-        } else if (input > 0f) {
-            car.speed = Math.min(48f, car.speed + 24f * delta);
-        } else if (input < 0f) {
-            car.speed = Math.max(-15f, car.speed - 15f * delta);
+        CarModel model = car.model;
+        float throttle = axis(Input.Keys.W, Input.Keys.S);
+        float steerInput = axis(Input.Keys.D, Input.Keys.A);
+        boolean handbrake = Gdx.input.isKeyPressed(Input.Keys.SPACE);
+        if (car.fuel <= 0.01f) throttle = 0f;
+
+        float yawRadians = car.yaw * MathUtils.degreesToRadians;
+        forward.set((float)Math.sin(yawRadians), 0f, -(float)Math.cos(yawRadians));
+        right.set((float)Math.cos(yawRadians), 0f, (float)Math.sin(yawRadians));
+        float previousForwardSpeed = car.velocity.x * forward.x + car.velocity.z * forward.z;
+
+        // Steering is limited by a lateral grip budget, so high speed gives
+        // wider turns while low speed keeps a tight lock.
+        float speedFactor = MathUtils.clamp(Math.abs(previousForwardSpeed) / 46f, 0f, 1f);
+        float steerLimit = MathUtils.lerp(32f, 8.5f, speedFactor);
+        car.steerAngle = MathUtils.lerp(car.steerAngle, steerInput * steerLimit, Math.min(1f, delta * 7.5f));
+        float yawRate = previousForwardSpeed / Math.max(1.6f, model.wheelbase)
+            * (float)Math.tan(car.steerAngle * MathUtils.degreesToRadians);
+        float yawLimit = (handbrake ? 15f : 10.5f) / Math.max(2.5f, Math.abs(previousForwardSpeed));
+        yawRate = MathUtils.clamp(yawRate, -yawLimit, yawLimit);
+        car.yaw += yawRate * MathUtils.radiansToDegrees * delta;
+
+        yawRadians = car.yaw * MathUtils.degreesToRadians;
+        forward.set((float)Math.sin(yawRadians), 0f, -(float)Math.cos(yawRadians));
+        right.set((float)Math.cos(yawRadians), 0f, (float)Math.sin(yawRadians));
+        float forwardSpeed = car.velocity.x * forward.x + car.velocity.z * forward.z;
+        float lateralSpeed = car.velocity.x * right.x + car.velocity.z * right.z;
+        float maxSpeed = 46f;
+        if (throttle > 0f) {
+            float headroom = 1f - MathUtils.clamp(forwardSpeed / maxSpeed, 0f, 1f) * 0.92f;
+            forwardSpeed += 26f * throttle * headroom * delta;
+        } else if (throttle < 0f) {
+            if (forwardSpeed > 1.2f) forwardSpeed -= 36f * delta;
+            else forwardSpeed = Math.max(-14f, forwardSpeed - 13f * delta);
         } else {
-            car.speed = MathUtils.lerp(car.speed, 0f, Math.min(1f, delta * 0.38f));
+            forwardSpeed *= (float)Math.exp(-0.38f * delta);
         }
+        if (handbrake) forwardSpeed *= (float)Math.exp(-2.4f * delta);
+        forwardSpeed *= (float)Math.exp(-0.055f * delta);
+        // Lateral grip bleeds off slide; the handbrake lowers grip for drifts.
+        float gripRate = handbrake ? 1.6f : 7.2f;
+        lateralSpeed *= (float)Math.exp(-gripRate * delta);
+        car.velocity.set(forward).scl(forwardSpeed).mulAdd(right, lateralSpeed);
 
-        float steering = axis(Input.Keys.D, Input.Keys.A);
-        float steeringAuthority = 0.34f + Math.min(1.15f, Math.abs(car.speed) * 0.038f);
-        car.yaw += steering * steeringAuthority * delta * (car.speed < -0.5f ? -1f : 1f) * 78f;
-        float radians = car.yaw * MathUtils.degreesToRadians;
-        forward.set(MathUtils.sin(radians), 0f, -MathUtils.cos(radians));
-        temporary.set(car.position).mulAdd(forward, car.speed * delta);
-
+        temporary.set(car.position).mulAdd(car.velocity, delta);
         boolean collision = blockedByBuilding(temporary.x, temporary.z, 2.1f)
             || blockedByVehicle(temporary, car, 3.3f);
         if (collision) {
-            car.speed *= -0.16f;
-            car.health -= Math.abs(car.speed) * 0.30f + 2f;
+            float impact = car.velocity.len();
+            car.velocity.scl(-0.16f);
+            forwardSpeed = -forwardSpeed * 0.16f;
+            lateralSpeed = 0f;
+            car.health -= impact * 0.30f + 2f;
             showMessage("VEHICLE IMPACT  /  BODY DAMAGE");
         } else {
-            car.position.set(temporary);
+            car.position.x = temporary.x;
+            car.position.z = temporary.z;
         }
         car.position.x = MathUtils.clamp(car.position.x, CITY_X - 14500f, CITY_X + 14500f);
         car.position.z = MathUtils.clamp(car.position.z, CITY_Z - 14500f, CITY_Z + 14500f);
-        car.position.y = TerrainWorld.surfaceHeightAt(car.position.x, car.position.z) + 0.08f;
-        car.wheelRotation += car.speed * delta * 52f;
-        car.fuel = Math.max(0f, car.fuel - Math.abs(car.speed) / 48f * 0.20f * delta);
+        car.speed = forwardSpeed;
+        car.slip = lateralSpeed;
+
+        // Sample the terrain under each wheel to drive body pitch, roll and
+        // per-wheel suspension travel.
+        for (int i = 0; i < 4; i++) {
+            float px = model.pivots[i].x, pz = model.pivots[i].z;
+            float wheelX = car.position.x + forward.x * pz - right.x * px;
+            float wheelZ = car.position.z + forward.z * pz - right.z * px;
+            car.wheelGround[i] = TerrainWorld.surfaceHeightAt(wheelX, wheelZ);
+        }
+        float frontAverage = (car.wheelGround[0] + car.wheelGround[1]) * 0.5f;
+        float rearAverage = (car.wheelGround[2] + car.wheelGround[3]) * 0.5f;
+        float leftAverage = (car.wheelGround[0] + car.wheelGround[2]) * 0.5f;
+        float rightAverage = (car.wheelGround[1] + car.wheelGround[3]) * 0.5f;
+        float groundAverage = (frontAverage + rearAverage) * 0.5f;
+        float targetPitch = (float)Math.atan2(frontAverage - rearAverage,
+            Math.max(1f, model.wheelbase)) * MathUtils.radiansToDegrees;
+        float targetRoll = (float)Math.atan2(leftAverage - rightAverage,
+            Math.max(1f, model.halfTrack * 2f)) * MathUtils.radiansToDegrees;
+        float alignResponse = Math.min(1f, delta * 9f);
+        car.terrainPitch = MathUtils.lerp(car.terrainPitch, targetPitch, alignResponse);
+        car.terrainRoll = MathUtils.lerp(car.terrainRoll, targetRoll, alignResponse);
+
+        if (car.airTime > 0f) {
+            car.airTime += delta;
+            car.verticalVelocity -= 20f * delta;
+            car.position.y += car.verticalVelocity * delta;
+            if (car.position.y <= groundAverage) {
+                float landingSpeed = car.verticalVelocity;
+                car.position.y = groundAverage;
+                car.verticalVelocity = 0f;
+                if (car.airTime > 0.55f) {
+                    int bonus = Math.min(150, 25 + (int)(car.airTime * 35f));
+                    cash += bonus;
+                    showMessage("AIR TIME  /  +$" + bonus);
+                }
+                if (landingSpeed < -3f) car.bodyLiftVelocity += landingSpeed * 0.085f;
+                car.airTime = 0f;
+            }
+        } else {
+            float drop = car.previousGroundY - groundAverage;
+            if (drop > 0.22f && car.velocity.len2() > 100f) {
+                car.verticalVelocity = Math.min(7f, drop / Math.max(delta, 0.001f) * 0.32f);
+                car.airTime = 0.001f;
+            } else {
+                car.position.y = groundAverage;
+            }
+        }
+        car.previousGroundY = groundAverage;
+
+        // Body heave, squat and roll springs sit on top of the terrain alignment.
+        car.bodyLiftVelocity += (-car.bodyLift * 110f - car.bodyLiftVelocity * 10f) * delta;
+        car.bodyLift = MathUtils.clamp(car.bodyLift + car.bodyLiftVelocity * delta, -0.18f, 0.16f);
+        float longitudinalAccel = (forwardSpeed - previousForwardSpeed) / Math.max(delta, 0.001f);
+        float lateralAccel = forwardSpeed * yawRate;
+        float pitchTarget = MathUtils.clamp(longitudinalAccel * 0.16f, -5.5f, 5.5f)
+            - car.bodyLiftVelocity * 0.6f;
+        float rollTarget = MathUtils.clamp(-lateralAccel * 0.24f, -8f, 8f);
+        car.bodyPitchVelocity += ((pitchTarget - car.bodyPitch) * 70f - car.bodyPitchVelocity * 8.5f) * delta;
+        car.bodyPitch += car.bodyPitchVelocity * delta;
+        car.bodyRollVelocity += ((rollTarget - car.bodyRoll) * 70f - car.bodyRollVelocity * 8.5f) * delta;
+        car.bodyRoll += car.bodyRollVelocity * delta;
+
+        car.wheelRotation = (car.wheelRotation + forwardSpeed
+            / Math.max(0.1f, model.wheelRadius) * MathUtils.radiansToDegrees * delta) % 360f;
+        if (Math.abs(lateralSpeed) > 4.5f && Math.abs(forwardSpeed) > 11f) {
+            car.driftTime += delta;
+            if (car.driftTime >= 1.3f) {
+                car.driftTime = 0f;
+                cash += 25;
+                showMessage("DRIFT  /  +$25");
+            }
+        } else {
+            car.driftTime = Math.max(0f, car.driftTime - delta * 1.5f);
+        }
+        car.fuel = Math.max(0f, car.fuel - Math.abs(forwardSpeed) / 48f * 0.20f * delta);
         footPosition.set(car.position);
 
         for (Pedestrian pedestrian : pedestrians) {
@@ -649,12 +764,14 @@ public final class OpenWorldSystem implements Disposable {
                 pedestrian.panicTimer = 20f;
                 raiseWanted(1.15f);
                 car.speed *= 0.72f;
+                car.velocity.scl(0.72f);
                 showMessage("PEDESTRIAN STRUCK  /  POLICE RESPONSE");
             }
         }
         if (car.health <= 0f) {
             showMessage("VEHICLE DISABLED  /  EXIT WITH F");
             car.speed = 0f;
+            car.velocity.setZero();
             exitVehicle();
         }
     }
@@ -670,6 +787,8 @@ public final class OpenWorldSystem implements Disposable {
         footPosition.y = TerrainWorld.surfaceHeightAt(footPosition.x, footPosition.z) + 0.08f;
         footYaw = car.yaw;
         car.speed *= 0.45f;
+        car.velocity.scl(0.45f);
+        car.steerAngle = 0f;
         occupiedCar = null;
         showMessage("VEHICLE EXITED  /  F TO ENTER ANOTHER");
     }
@@ -685,8 +804,9 @@ public final class OpenWorldSystem implements Disposable {
                 if (car.position.x < CITY_X - 890f) car.position.x = CITY_X + 890f;
                 if (car.position.x > CITY_X + 890f) car.position.x = CITY_X - 890f;
             }
-            car.position.y = TerrainWorld.surfaceHeightAt(car.position.x, car.position.z) + 0.08f;
-            car.wheelRotation += car.speed * delta * 52f;
+            car.alignToTerrain(delta);
+            car.wheelRotation = (car.wheelRotation + car.speed * delta
+                / Math.max(0.1f, car.model.wheelRadius) * MathUtils.radiansToDegrees) % 360f;
         }
     }
 
@@ -783,7 +903,8 @@ public final class OpenWorldSystem implements Disposable {
                     -MathUtils.cos(car.yaw * MathUtils.degreesToRadians));
                 car.position.mulAdd(forward, chaseSpeed * delta);
                 car.speed = chaseSpeed;
-                car.wheelRotation += chaseSpeed * delta * 52f;
+                car.wheelRotation = (car.wheelRotation + chaseSpeed * delta
+                    / Math.max(0.1f, car.model.wheelRadius) * MathUtils.radiansToDegrees) % 360f;
             } else {
                 car.speed = 0f;
                 if (occupiedCar == null) {
@@ -793,7 +914,7 @@ public final class OpenWorldSystem implements Disposable {
                     occupiedCar.health -= 4.5f * delta;
                 }
             }
-            car.position.y = TerrainWorld.surfaceHeightAt(car.position.x, car.position.z) + 0.08f;
+            car.alignToTerrain(delta);
         }
     }
 
@@ -1467,7 +1588,52 @@ public final class OpenWorldSystem implements Disposable {
     }
 
     private void buildVehicleModels() {
-        vehicleModels = new Model[5];
+        carModels = new CarModel[CAR_MODEL_FILES.length];
+        for (int type = 0; type < carModels.length; type++) {
+            carModels[type] = loadCarModel(CAR_MODEL_FILES[type], CAR_ROOF_HEIGHTS[type]);
+            if (carModels[type] == null) carModels[type] = buildProceduralCarModel(type);
+        }
+        policeLightbarModel = buildPoliceLightbarModel();
+        ownedModels.add(policeLightbarModel);
+    }
+
+    private CarModel loadCarModel(String path, float roofHeight) {
+        Array<ModelLoader.Part> parts = ModelLoader.load(path);
+        ModelLoader.Part body = ModelLoader.find(parts, "body");
+        if (body == null) return null;
+        Model[] wheels = new Model[4];
+        Vector3[] pivots = new Vector3[4];
+        for (int i = 0; i < 4; i++) {
+            ModelLoader.Part part = ModelLoader.find(parts, CAR_MODEL_PARTS[i]);
+            if (part == null) return null;
+            wheels[i] = part.model;
+            pivots[i] = new Vector3(part.pivot);
+        }
+        ownedModels.add(body.model);
+        for (Model wheel : wheels) ownedModels.add(wheel);
+        return new CarModel(body.model, wheels, pivots, roofHeight, true, 0.12f);
+    }
+
+    private Model buildPoliceLightbarModel() {
+        ModelBuilder builder = new ModelBuilder();
+        long attributes = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal;
+        builder.begin();
+        MeshPartBuilder bar = builder.part("police-lightbar", GL20.GL_TRIANGLES, attributes,
+            diffuse(new Color(0.08f, 0.10f, 0.12f, 1f)));
+        MeshPartBuilder red = builder.part("red-emergency-lamp", GL20.GL_TRIANGLES, attributes,
+            new Material(ColorAttribute.createDiffuse(Color.RED),
+                ColorAttribute.createEmissive(new Color(0.8f, 0.01f, 0.01f, 1f))));
+        MeshPartBuilder blue = builder.part("blue-emergency-lamp", GL20.GL_TRIANGLES, attributes,
+            new Material(ColorAttribute.createDiffuse(Color.BLUE),
+                ColorAttribute.createEmissive(new Color(0.01f, 0.12f, 0.85f, 1f))));
+        addBox(bar, 0f, 0.06f, 0f, 1.05f, 0.12f, 0.30f);
+        addBox(red, -0.32f, 0.15f, 0f, 0.40f, 0.17f, 0.26f);
+        addBox(blue, 0.32f, 0.15f, 0f, 0.40f, 0.17f, 0.26f);
+        return builder.end();
+    }
+
+    private CarModel buildProceduralCarModel(int wantedType) {
+        Model[] vehicleModels = new Model[5];
         Color[] paints = {
             new Color(0.72f, 0.17f, 0.12f, 1f), new Color(0.13f, 0.28f, 0.42f, 1f),
             new Color(0.66f, 0.65f, 0.58f, 1f), new Color(0.18f, 0.22f, 0.20f, 1f),
@@ -1520,19 +1686,6 @@ public final class OpenWorldSystem implements Disposable {
             addBox(headlamp,  0.70f, 1.03f, -length * 0.505f, 0.34f, 0.22f, 0.04f);
             addBox(taillamp, -0.72f, 1.00f, length * 0.505f, 0.30f, 0.22f, 0.04f);
             addBox(taillamp,  0.72f, 1.00f, length * 0.505f, 0.30f, 0.22f, 0.04f);
-            if (type == 3) {
-                MeshPartBuilder policeBar = builder.part("police-lightbar", GL20.GL_TRIANGLES, attributes,
-                    diffuse(new Color(0.08f,0.10f,0.12f,1f)));
-                MeshPartBuilder red = builder.part("red-emergency-lamp", GL20.GL_TRIANGLES, attributes,
-                    new Material(ColorAttribute.createDiffuse(Color.RED),
-                        ColorAttribute.createEmissive(new Color(0.8f,0.01f,0.01f,1f))));
-                MeshPartBuilder blue = builder.part("blue-emergency-lamp", GL20.GL_TRIANGLES, attributes,
-                    new Material(ColorAttribute.createDiffuse(Color.BLUE),
-                        ColorAttribute.createEmissive(new Color(0.01f,0.12f,0.85f,1f))));
-                addBox(policeBar, 0f, 1.90f, 0.25f, 1.05f, 0.13f, 0.30f);
-                addBox(red, -0.32f, 1.99f, 0.25f, 0.40f, 0.18f, 0.26f);
-                addBox(blue,  0.32f, 1.99f, 0.25f, 0.40f, 0.18f, 0.26f);
-            }
             vehicleModels[type] = builder.end();
             ownedModels.add(vehicleModels[type]);
         }
@@ -1547,10 +1700,43 @@ public final class OpenWorldSystem implements Disposable {
         transform.idt().setToTranslation(0f, 0f, 0.19f).rotate(Vector3.Z, 90f);
         hub.setVertexTransform(transform);
         hub.cylinder(0.36f, 0.36f, 0.36f, 12);
-        wheelModel = wheelBuilder.end();
+        Model wheelModel = wheelBuilder.end();
         ownedModels.add(wheelModel);
+        float wheelbase = wantedType == 4 ? 1.95f : (wantedType == 2 ? 1.65f : 1.48f);
+        Vector3[] pivots = {
+            new Vector3(1.04f, 0.47f, wheelbase), new Vector3(-1.04f, 0.47f, wheelbase),
+            new Vector3(1.04f, 0.47f, -wheelbase), new Vector3(-1.04f, 0.47f, -wheelbase)
+        };
+        Model[] wheels = {wheelModel, wheelModel, wheelModel, wheelModel};
+        return new CarModel(vehicleModels[wantedType], wheels, pivots, 1.88f, false, -0.25f);
     }
 
+    private static final class CarModel {
+        final Model body;
+        final Model[] wheels;
+        final Vector3[] pivots;
+        final float roofHeight;
+        final float lightbarZ;
+        final boolean glb;
+        final float wheelRadius;
+        final float wheelbase;
+        final float halfWheelbase;
+        final float halfTrack;
+
+        CarModel(Model body, Model[] wheels, Vector3[] pivots, float roofHeight, boolean glb,
+                 float lightbarZ) {
+            this.body = body;
+            this.wheels = wheels;
+            this.pivots = pivots;
+            this.roofHeight = roofHeight;
+            this.lightbarZ = lightbarZ;
+            this.glb = glb;
+            wheelRadius = (pivots[0].y + pivots[1].y) * 0.5f;
+            wheelbase = Math.abs(pivots[0].z) + Math.abs(pivots[2].z);
+            halfWheelbase = Math.abs(pivots[0].z);
+            halfTrack = (Math.abs(pivots[0].x) + Math.abs(pivots[1].x)) * 0.5f;
+        }
+    }
 
     private void buildGasStationModel() {
         ModelBuilder builder = new ModelBuilder();
@@ -1802,16 +1988,49 @@ public final class OpenWorldSystem implements Disposable {
 
     private void renderCar(ModelBatch batch, Car car) {
         if (car.health <= 0f) return;
-        car.body.transform.idt().translate(car.position).rotate(Vector3.Y, -car.yaw);
+        CarModel model = car.model;
+        float yawRadians = car.yaw * MathUtils.degreesToRadians;
+        float fx = (float)Math.sin(yawRadians), fz = -(float)Math.cos(yawRadians);
+        float rx = (float)Math.cos(yawRadians), rz = (float)Math.sin(yawRadians);
+        // GLB cars face +Z, while the procedural fallback faces -Z.
+        float flipPitch = model.glb ? -1f : 1f;
+        float rollSign = model.glb ? 1f : -1f;
+        car.body.transform.idt()
+            .translate(car.position.x, car.position.y + car.bodyLift, car.position.z)
+            .rotate(Vector3.Y, -car.yaw + (model.glb ? 180f : 0f))
+            .rotate(Vector3.X, flipPitch * (car.terrainPitch + car.bodyPitch))
+            .rotate(Vector3.Z, rollSign * (car.terrainRoll + car.bodyRoll));
         batch.render(car.body, currentEnvironment);
-        float[] wheelX = {-1.04f, 1.04f, -1.04f, 1.04f};
-        float wheelbase = car.type == 4 ? 1.95f : (car.type == 2 ? 1.65f : 1.48f);
-        float[] wheelZ = {-wheelbase, -wheelbase, wheelbase, wheelbase};
+        if (car.lightbar != null) {
+            car.lightbar.transform.set(car.body.transform)
+                .translate(0f, model.roofHeight + 0.02f, model.lightbarZ);
+            batch.render(car.lightbar, currentEnvironment);
+        }
+        boolean playerDriven = car == occupiedCar;
         for (int i = 0; i < car.wheels.length; i++) {
-            car.wheels[i].transform.idt().translate(car.position).rotate(Vector3.Y, -car.yaw)
-                .translate(wheelX[i], 0.47f, wheelZ[i]).rotate(Vector3.Z, 90f)
-                .rotate(Vector3.X, car.wheelRotation);
-            batch.render(car.wheels[i], currentEnvironment);
+            ModelInstance wheel = car.wheels[i];
+            if (playerDriven) {
+                // Player wheels stay on the ground; the body moves above them on
+                // its springs, which reads as suspension travel.
+                float px = model.pivots[i].x, pz = model.pivots[i].z;
+                float wheelX = car.position.x + fx * pz - rx * px;
+                float wheelZ = car.position.z + fz * pz - rz * px;
+                float wheelY = TerrainWorld.surfaceHeightAt(wheelX, wheelZ) + model.wheelRadius;
+                wheel.transform.idt().translate(wheelX, wheelY, wheelZ);
+                if (model.glb) {
+                    wheel.transform.rotate(Vector3.Y, -car.yaw + 180f - (i < 2 ? car.steerAngle : 0f))
+                        .rotate(Vector3.X, car.wheelRotation);
+                } else {
+                    wheel.transform.rotate(Vector3.Y, -car.yaw).rotate(Vector3.Z, 90f)
+                        .rotate(Vector3.X, car.wheelRotation);
+                }
+            } else {
+                wheel.transform.set(car.body.transform)
+                    .translate(model.pivots[i].x, model.pivots[i].y, model.pivots[i].z);
+                if (model.glb) wheel.transform.rotate(Vector3.X, car.wheelRotation);
+                else wheel.transform.rotate(Vector3.Z, 90f).rotate(Vector3.X, car.wheelRotation);
+            }
+            batch.render(wheel, currentEnvironment);
         }
     }
 
@@ -1940,21 +2159,22 @@ public final class OpenWorldSystem implements Disposable {
         final ModelInstance rightLeg = new ModelInstance(pedestrianLegModels[5]);
         final ModelInstance leftArm = new ModelInstance(pedestrianArmModels[5]);
         final ModelInstance rightArm = new ModelInstance(pedestrianArmModels[5]);
-        final ModelInstance car = new ModelInstance(vehicleModels[0]);
+        final CarModel model = carModels[0];
+        final ModelInstance car = new ModelInstance(model.body);
         final ModelInstance[] wheels = {
-            new ModelInstance(wheelModel), new ModelInstance(wheelModel),
-            new ModelInstance(wheelModel), new ModelInstance(wheelModel)
+            new ModelInstance(model.wheels[0]), new ModelInstance(model.wheels[1]),
+            new ModelInstance(model.wheels[2]), new ModelInstance(model.wheels[3])
         };
         float phase;
         void render(ModelBatch batch, Environment environment, Vector3 position, float yaw, boolean driving) {
             if (driving) {
-                car.transform.idt().translate(position).rotate(Vector3.Y, -yaw);
+                car.transform.idt().translate(position)
+                    .rotate(Vector3.Y, -yaw + (model.glb ? 180f : 0f));
                 batch.render(car, environment);
-                float[] wx = {-1.04f, 1.04f, -1.04f, 1.04f};
-                float[] wz = {-1.48f, -1.48f, 1.48f, 1.48f};
                 for (int i = 0; i < wheels.length; i++) {
-                    wheels[i].transform.idt().translate(position).rotate(Vector3.Y, -yaw)
-                        .translate(wx[i], 0.47f, wz[i]).rotate(Vector3.Z, 90f);
+                    wheels[i].transform.set(car.transform)
+                        .translate(model.pivots[i].x, model.pivots[i].y, model.pivots[i].z);
+                    if (!model.glb) wheels[i].transform.rotate(Vector3.Z, 90f);
                     batch.render(wheels[i], environment);
                 }
                 return;
@@ -2220,27 +2440,70 @@ public final class OpenWorldSystem implements Disposable {
     private final class Car {
         final Vector3 position = new Vector3();
         final Vector3 direction = new Vector3(0f, 0f, -1f);
+        final Vector3 velocity = new Vector3();
         final int type;
+        final CarModel model;
         final ModelInstance body;
         final ModelInstance[] wheels = new ModelInstance[4];
+        final ModelInstance lightbar;
         final String displayName;
+        final float[] wheelGround = new float[4];
         float yaw;
         float speed;
         float health = 100f;
         float fuel = 100f;
         float wheelRotation;
+        float steerAngle;
+        float bodyLift;
+        float bodyLiftVelocity;
+        float bodyPitch;
+        float bodyPitchVelocity;
+        float bodyRoll;
+        float bodyRollVelocity;
+        float terrainPitch;
+        float terrainRoll;
+        float verticalVelocity;
+        float airTime;
+        float driftTime;
+        float slip;
+        float previousGroundY;
         boolean traffic;
         boolean police;
         boolean playerOwned;
 
         Car(int type, float x, float z, float yaw, boolean traffic) {
-            position.set(x, TerrainWorld.surfaceHeightAt(x, z) + 0.08f, z);
             this.type = type;
             this.yaw = yaw;
             this.traffic = traffic;
-            body = new ModelInstance(vehicleModels[type]);
-            for (int i = 0; i < wheels.length; i++) wheels[i] = new ModelInstance(wheelModel);
-            displayName = new String[] {"CIVIC SEDAN", "SPORT COUPE", "UTILITY WAGON", "PATROL SEDAN", "DELIVERY VAN"}[type];
+            model = carModels[type];
+            body = new ModelInstance(model.body);
+            for (int i = 0; i < wheels.length; i++) wheels[i] = new ModelInstance(model.wheels[i]);
+            lightbar = type == 3 ? new ModelInstance(policeLightbarModel) : null;
+            float ground = TerrainWorld.surfaceHeightAt(x, z);
+            position.set(x, ground, z);
+            previousGroundY = ground;
+            displayName = new String[] {"CIVIC SEDAN", "SPORT COUPE", "CLUB RACER", "PATROL SEDAN", "STREET COUPE"}[type];
+        }
+
+        void alignToTerrain(float delta) {
+            float yawRadians = yaw * MathUtils.degreesToRadians;
+            float fx = (float)Math.sin(yawRadians), fz = -(float)Math.cos(yawRadians);
+            float rx = (float)Math.cos(yawRadians), rz = (float)Math.sin(yawRadians);
+            float halfBase = model.halfWheelbase;
+            float halfTrackVal = model.halfTrack;
+            float front = TerrainWorld.surfaceHeightAt(position.x + fx * halfBase, position.z + fz * halfBase);
+            float rear = TerrainWorld.surfaceHeightAt(position.x - fx * halfBase, position.z - fz * halfBase);
+            float left = TerrainWorld.surfaceHeightAt(position.x - rx * halfTrackVal, position.z - rz * halfTrackVal);
+            float rightSide = TerrainWorld.surfaceHeightAt(position.x + rx * halfTrackVal, position.z + rz * halfTrackVal);
+            position.y = (front + rear) * 0.5f;
+            float targetPitch = (float)Math.atan2(front - rear, Math.max(1f, model.wheelbase)) * MathUtils.radiansToDegrees;
+            float targetRoll = (float)Math.atan2(left - rightSide, Math.max(1f, halfTrackVal * 2f)) * MathUtils.radiansToDegrees;
+            float response = Math.min(1f, delta * 8f);
+            terrainPitch = MathUtils.lerp(terrainPitch, targetPitch, response);
+            terrainRoll = MathUtils.lerp(terrainRoll, targetRoll, response);
+            bodyPitch = MathUtils.lerp(bodyPitch, 0f, response);
+            bodyRoll = MathUtils.lerp(bodyRoll, 0f, response);
+            bodyLift = MathUtils.lerp(bodyLift, 0f, response);
         }
     }
 
