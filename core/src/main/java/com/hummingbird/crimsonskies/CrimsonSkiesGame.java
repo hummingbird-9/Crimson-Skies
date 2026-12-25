@@ -282,6 +282,53 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         "The weather today is sunset with a chance of explosions.",
         "You're doing great! I have no way to verify that."
     };
+    private static final String[] CHATTER_BARON = {
+        "You dare challenge Baron Von Crumb? I own every snack in this sky!",
+        "My jet is crimson because it keeps my fries warm. Also fear. Mostly fear.",
+        "You call that flying? I've seen toast fly better. Delicious, delicious toast.",
+        "I graduated from Villain Academy with a C+. It was curved.",
+        "My mustache has its own air traffic controller!",
+        "Give up now and I'll let you run my snack factory. Great hours. Terrible pay.",
+        "You scratched my plane! That comes out of your snack rations!",
+        "I'm not evil. I'm just extremely protective of my chips!",
+        "Baron Von Crumb bows to no one! Except the health inspector. She's terrifying.",
+        "You'll never take my pretzels! I mean... my freedom! Yes. Freedom."
+    };
+    private static final String[] CHATTER_BARON_HIT = {
+        "Ow! Do you know how much a crimson paint job costs?!",
+        "You hit the Baron! Somebody call the Baron's lawyer!",
+        "Careful! This mustache is load-bearing!",
+        "Insolence! Delicious, wounded insolence!"
+    };
+    private static final String[] CHATTER_PICKUP_REPAIR = {
+        "Repair kit collected! Duct tape and hope, applied.",
+        "Airframe patched! You're now 38 percent more aerodynamic. Probably.",
+        "Fresh parts! They fell off a bandit, so they're basically artisanal.",
+        "Damage repaired! Please try to keep the wings attached this time."
+    };
+    private static final String[] CHATTER_PICKUP_OVERDRIVE = {
+        "Overdrive engaged! Guns are twice as angry now!",
+        "The engines found the spicy throttle! Go go go!",
+        "Overdrive! You are legally required to say 'zoom'.",
+        "That was pure adrenaline! Your guns double damage for a bit!"
+    };
+    private static final String[] CHATTER_PICKUP_SNACK = {
+        "Snack recovered! It's warm. That's concerning.",
+        "A sandwich! It was behind a bandit the whole time. +250 points!",
+        "Tactical pretzels secured. The Baron will be furious!",
+        "Snack acquired! Somebody guard the dip!"
+    };
+    private static final String[] STORY_CHAPTER_TITLES = {
+        "THE WING OF DOOM", "SILENCE THE SIRENS", "HEAVY METAL", "BARON VON CRUMB"
+    };
+    private static final String[] STORY_OBJECTIVES = {
+        "SHOOT DOWN 5 GOONS", "DESTROY 3 CRAM SITES",
+        "SHOOT DOWN 6 HEAVY FIGHTERS", "SHOOT DOWN BARON VON CRUMB"
+    };
+    private static final float BOSS_MAX_HEALTH = 360f;
+    private static final int PICKUP_REPAIR = 0;
+    private static final int PICKUP_OVERDRIVE = 1;
+    private static final int PICKUP_SNACK = 2;
     private static final float MISSILE_COOLDOWN_SECONDS = 1.25f;
     private static final float MISSILE_LOCK_RANGE = 7600f;
     private static final float MISSILE_LOCK_DOT = 0.72f;
@@ -355,6 +402,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private final List<DebrisPiece> debrisPieces = new ArrayList<>();
     private final List<GroundGun> missionGroundGuns = new ArrayList<>();
     private final List<CramBattery> cramBatteries = new ArrayList<>();
+    private final List<Pickup> pickups = new ArrayList<>();
 
     private PerspectiveCamera camera;
     private ModelBatch modelBatch;
@@ -415,6 +463,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private Environment sunsetSkyEnvironment;
     private Model explosionDebrisModel;
     private Model explosionSparkModel;
+    private Model explosionRingModel;
+    private Model[] pickupModels;
+    private AircraftModel bossModel;
     private Model landingStrutModel;
     private Model landingWheelModel;
     private Model damageMarkModel;
@@ -466,6 +517,21 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private float radioTimer;
     private float ambientRadioTimer = 7f;
     private boolean pullUpSpoken;
+    private boolean storyMode;
+    private boolean storyComplete;
+    private int storyChapter;
+    private int storyKills;
+    private int storyCramKills;
+    private Enemy storyBoss;
+    private float bossMaxHealth = BOSS_MAX_HEALTH;
+    private boolean bossSpawned;
+    private boolean pendingBossSpawn;
+    private float overdriveTimer;
+    private float pickupRotation;
+    private float slowMoTimer;
+    private String announceText = "";
+    private float announceTimer;
+    private final Vector3 pickupVector = new Vector3();
     private float missionTime;
     private float currentMach;
     private float vaporSpawnAccumulator;
@@ -691,6 +757,48 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             attributes, cramArmor);
         hub.cylinder(0.48f, 8.9f, 0.48f, 10);
         cramBarrelModel = cramBuilder.end();
+
+        // Glowing pickup orbs: repair (green), overdrive (orange), snack (gold).
+        Color[] pickupColors = {new Color(0.30f, 1f, 0.55f, 1f),
+            new Color(1f, 0.62f, 0.16f, 1f), new Color(1f, 0.86f, 0.34f, 1f)};
+        pickupModels = new Model[3];
+        for (int i = 0; i < 3; i++) {
+            Material glow = new Material(
+                ColorAttribute.createDiffuse(pickupColors[i]),
+                ColorAttribute.createEmissive(pickupColors[i].cpy().mul(0.65f)),
+                ColorAttribute.createSpecular(new Color(1f, 1f, 1f, 1f)));
+            pickupModels[i] = builder.createSphere(0.85f, 0.85f, 0.85f, 10, 7, glow, attributes);
+        }
+
+        // Additive shockwave ring for explosions.
+        Material ringMaterial = new Material(
+            TextureAttribute.createDiffuse(createShockRingTexture()),
+            new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE, 0.85f));
+        long ringAttributes = attributes | VertexAttributes.Usage.TextureCoordinates;
+        explosionRingModel = builder.createRect(
+            -1f, -1f, 0f,  1f, -1f, 0f,  1f, 1f, 0f,  -1f, 1f, 0f,
+            0f, 0f, 1f, ringMaterial, ringAttributes);
+    }
+
+    private Texture createShockRingTexture() {
+        final int size = 64;
+        Pixmap pixmap = new Pixmap(size, size, Pixmap.Format.RGBA8888);
+        for (int y = 0; y < size; y++) {
+            for (int x = 0; x < size; x++) {
+                float nx = (x + 0.5f) / size * 2f - 1f;
+                float ny = (y + 0.5f) / size * 2f - 1f;
+                float radius = (float)Math.sqrt(nx * nx + ny * ny);
+                float ring = (float)Math.exp(-Math.pow((radius - 0.76f) / 0.085f, 2.0));
+                float inner = (float)Math.exp(-Math.pow((radius - 0.52f) / 0.16f, 2.0)) * 0.22f;
+                float alpha = MathUtils.clamp((ring + inner) * MathUtils.clamp((1f - radius) * 9f, 0f, 1f), 0f, 1f);
+                pixmap.drawPixel(x, y, (255 << 24) | (240 << 16) | (205 << 8) | (int)(255f * alpha));
+            }
+        }
+        Texture texture = new Texture(pixmap);
+        texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+        texture.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge);
+        pixmap.dispose();
+        return texture;
     }
 
     private Texture createParticleTexture(boolean fire) {
@@ -792,6 +900,16 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                     sg = MathUtils.lerp(sg, 0.82f, 0.90f);
                     sb = MathUtils.lerp(sb, 0.52f, 0.90f);
                 }
+                // Sparse stars appear in the deep upper sky.
+                if (t > 0.80f) {
+                    int starHash = (x * 73 + y * 157 + x * y * 7 + x * x * 3) % 997;
+                    if (starHash < 3) {
+                        float star = t > 0.90f ? 0.85f : 0.45f;
+                        sr = MathUtils.lerp(sr, 1f, star);
+                        sg = MathUtils.lerp(sg, 0.96f, star);
+                        sb = MathUtils.lerp(sb, 0.90f, star);
+                    }
+                }
                 int rgba = ((int)(sr * 255f) << 24) | ((int)(sg * 255f) << 16)
                     | ((int)(sb * 255f) << 8) | 255;
                 pixels.drawPixel(x, y, rgba);
@@ -873,6 +991,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             enemyAircraftModels[i] = playerAircraftModels[enemyIndices[i]];
             enemyAircraftProfiles[i] = playerAircraftProfiles[enemyIndices[i]];
         }
+        bossModel = buildAircraftModel(AircraftStats.BARON);
     }
 
     private static String glbFileFor(AircraftStats stats) {
@@ -1397,10 +1516,11 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         }
 
         if (Gdx.input.isKeyJustPressed(Input.Keys.TAB)) {
-            selectedGameMode = (selectedGameMode + 1) % 3;
-            missionOneSelected = selectedGameMode == 1;
+            selectedGameMode = (selectedGameMode + 1) % 4;
+            storyMode = selectedGameMode == 1;
+            missionOneSelected = selectedGameMode == 2;
             boolean wasMultiplayer = multiplayerMode;
-            multiplayerMode = selectedGameMode == 2;
+            multiplayerMode = selectedGameMode == 3;
             if (wasMultiplayer && !multiplayerMode && multiplayer != null) {
                 multiplayer.close();
                 remotePilots.clear();
@@ -1410,9 +1530,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 multiplayerSpawnAssigned = false;
             }
             menuMessage = selectedGameMode == 1
-                ? "MISSION SELECTED  /  OPERATION 01"
-                : (selectedGameMode == 2 ? "MULTIPLAYER COMBAT  /  ROOM " + multiplayerRoom
-                    : "FREE FLIGHT TEST RANGE SELECTED");
+                ? "STORY SELECTED  /  OPERATION 02: THE BARON'S LAST SNACK"
+                : (selectedGameMode == 2 ? "MISSION SELECTED  /  OPERATION 01"
+                    : (selectedGameMode == 3 ? "MULTIPLAYER COMBAT  /  ROOM " + multiplayerRoom
+                        : "FREE FLIGHT TEST RANGE SELECTED"));
             startSandbox();
         }
         if (Gdx.input.isKeyJustPressed(Input.Keys.LEFT)) selectMenuPlane(-1);
@@ -1449,9 +1570,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
         if (Gdx.input.isKeyJustPressed(Input.Keys.ENTER)
             || Gdx.input.isKeyJustPressed(Input.Keys.SPACE)) {
-            missionOneSelected = selectedGameMode == 1;
+            storyMode = selectedGameMode == 1;
+            missionOneSelected = selectedGameMode == 2;
             boolean wasMultiplayer = multiplayerMode;
-            multiplayerMode = selectedGameMode == 2;
+            multiplayerMode = selectedGameMode == 3;
             if (wasMultiplayer && !multiplayerMode && multiplayer != null) {
                 multiplayer.close();
                 remotePilots.clear();
@@ -1566,9 +1688,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
         font.getData().setScale(1.08f);
         font.setColor(new Color(0.42f, 0.85f, 0.93f, 1f));
-        String modeHeading = selectedGameMode == 1 ? "MISSIONS  /  OPERATION 01"
-            : (selectedGameMode == 2 ? "MULTIPLAYER  /  DOGFIGHT ROOMS"
-                : "FREE FLIGHT  /  TACTICAL AIRCRAFT TEST");
+        String modeHeading = selectedGameMode == 1 ? "STORY  /  OPERATION 02: THE BARON'S LAST SNACK"
+            : (selectedGameMode == 2 ? "MISSIONS  /  OPERATION 01"
+                : (selectedGameMode == 3 ? "MULTIPLAYER  /  DOGFIGHT ROOMS"
+                    : "FREE FLIGHT  /  TACTICAL AIRCRAFT TEST"));
         font.draw(spriteBatch, modeHeading, width * 0.068f, height * 0.815f);
 
         font.setColor(new Color(0.82f, 0.88f, 0.91f, 1f));
@@ -1576,13 +1699,33 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             width * 0.068f, height * 0.765f);
         font.setColor(new Color(0.58f, 0.70f, 0.76f, 1f));
         font.draw(spriteBatch, selectedGameMode == 1
-            ? "JARBENDELLER MINING CO.  /  ILLEGAL HYDRAULIC EXTRACTION"
+            ? "BARON VON CRUMB  /  SKY PIRATE & SNACK HOARDER"
             : (selectedGameMode == 2
-                ? "CLOUD ROOM  " + multiplayerRoom + "   /   " + multiplayerStatus
-                : "CAREER KILLS  " + totalKills + "     /     FREE FLIGHT TEST RANGE"),
+                ? "JARBENDELLER MINING CO.  /  ILLEGAL HYDRAULIC EXTRACTION"
+                : (selectedGameMode == 3
+                    ? "CLOUD ROOM  " + multiplayerRoom + "   /   " + multiplayerStatus
+                    : "CAREER KILLS  " + totalKills + "     /     FREE FLIGHT TEST RANGE")),
             width * 0.068f, height * 0.725f);
 
         if (selectedGameMode == 1) {
+            font.getData().setScale(0.86f);
+            font.setColor(new Color(0.80f, 0.85f, 0.87f, 1f));
+            font.draw(spriteBatch, "BARON VON CRUMB, SELF-STYLED SNACK EMPEROR,",
+                width * 0.068f, height * 0.678f);
+            font.draw(spriteBatch, "HAS STOLEN EVERY SNACK IN THE FREE WORLD.",
+                width * 0.068f, height * 0.649f);
+            font.draw(spriteBatch, "HE FLIES A CRIMSON SUPER-JET AND LAUGHS A LOT.",
+                width * 0.068f, height * 0.620f);
+            font.setColor(new Color(1f, 0.72f, 0.34f, 1f));
+            font.draw(spriteBatch, "FOUR CHAPTERS  /  GOONS, CRAM SITES, THEN THE BARON.",
+                width * 0.068f, height * 0.576f);
+            font.setColor(new Color(0.72f, 0.78f, 0.81f, 1f));
+            font.draw(spriteBatch, "HE'S LOUD. HE'S RUDE. HE'S BETWEEN YOU AND LUNCH.",
+                width * 0.068f, height * 0.547f);
+            font.draw(spriteBatch, "GRAB DROPPED REPAIR, OVERDRIVE AND SNACK ORBS.",
+                width * 0.068f, height * 0.518f);
+            font.getData().setScale(0.98f);
+        } else if (selectedGameMode == 2) {
             font.getData().setScale(0.86f);
             font.setColor(new Color(0.80f, 0.85f, 0.87f, 1f));
             font.draw(spriteBatch, "JARBENDELLER IS ILLEGALLY USING HIGH-PRESSURE",
@@ -1606,7 +1749,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             font.draw(spriteBatch, "STAY LOW. BANK THROUGH THE CUTS. WATCH THE ROCK.",
                 width * 0.068f, height * 0.421f);
             font.getData().setScale(0.98f);
-        } else if (selectedGameMode == 2) {
+        } else if (selectedGameMode == 3) {
             font.getData().setScale(0.94f);
             font.setColor(new Color(0.82f, 0.88f, 0.91f, 1f));
             font.draw(spriteBatch, "JOIN THE SAME ROOM CODE TO FLY AND FIGHT TOGETHER.",
@@ -1686,6 +1829,19 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         missionOneComplete = false;
         missionGunsDestroyed = 0;
         missionTunnelsCleared = 0;
+        storyComplete = false;
+        storyChapter = 0;
+        storyKills = 0;
+        storyCramKills = 0;
+        storyBoss = null;
+        bossSpawned = false;
+        pendingBossSpawn = false;
+        bossMaxHealth = BOSS_MAX_HEALTH;
+        overdriveTimer = 0f;
+        slowMoTimer = 0f;
+        announceTimer = 0f;
+        announceText = "";
+        pickups.clear();
         steamVisionOpacity = 0f;
         insideVolcanicSteam = false;
         missionGroundGuns.clear();
@@ -1802,7 +1958,13 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             addEnemy(-2050f, startingAltitude + 145f, -2460f);
             addEnemy(1850f, startingAltitude + 165f, 1680f);
         }
-        sayFrom("OVERLORD", CHATTER_START);
+        if (storyMode) {
+            showWeaponMessage("OPERATION 02  /  THE BARON'S LAST SNACK");
+            say("OVERLORD", "Operation 02: The Baron's Last Snack. Warlord Baron Von Crumb has stolen every snack in the free world!");
+            say("OVERLORD", "Chapter one: shoot down 5 of his goons. They're the ones with stolen chips and bad jokes.");
+        } else {
+            sayFrom("OVERLORD", CHATTER_START);
+        }
         addCramBatteries();
     }
 
@@ -1860,7 +2022,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     private void addCramBatteries() {
         float cityX = TerrainWorld.cityCenterX();
         float cityZ = TerrainWorld.cityCenterZ();
-        float[][] sites = missionOneActive
+        float[][] sites = storyMode
+            ? new float[][] {{-430f, -1500f}, {470f, -2400f}, {-280f, -3350f}}
+            : missionOneActive
             ? new float[][] {
                 {-1120f, -820f}, {1080f, -1680f}, {-1180f, -2840f},
                 {1120f, -3580f}, {220f, -4460f}
@@ -1875,7 +2039,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         for (float[] site : sites) {
             float x = site[0], z = site[1];
             float ground = TerrainWorld.surfaceHeightAt(x, z);
-            if (ground < 2.5f) continue;
+            if (ground < 2.5f && !storyMode) continue;
+            ground = Math.max(ground, 3f);
             cramBatteries.add(new CramBattery(new Vector3(x, ground, z), cramBatteries.size()));
         }
     }
@@ -1892,10 +2057,158 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         if (selectedTarget == null) selectedTarget = enemy;
     }
 
+    private void announce(String text) {
+        announceText = text;
+        announceTimer = 2.4f;
+    }
+
+    private String storyObjectiveText() {
+        if (storyComplete || storyChapter >= 4) return "OPERATION 02 COMPLETE  /  THE SNACKS ARE FREE";
+        if (storyChapter == 1) return "CH 2/4  " + STORY_CHAPTER_TITLES[1] + "  /  CRAM " + storyCramKills + "/3";
+        if (storyChapter == 2) return "CH 3/4  " + STORY_CHAPTER_TITLES[2] + "  /  KILLS " + storyKills + "/6";
+        if (storyChapter == 3) {
+            int health = storyBoss != null && storyBoss.active
+                ? (int)MathUtils.clamp(100f * storyBoss.health / bossMaxHealth, 0f, 100f) : 0;
+            return "CH 4/4  " + STORY_CHAPTER_TITLES[3] + "  /  BARON HEALTH " + health + "%";
+        }
+        return "CH 1/4  " + STORY_CHAPTER_TITLES[0] + "  /  GOONS " + storyKills + "/5";
+    }
+
+    private void spawnBoss(boolean storyPhase) {
+        player.getForward(forward);
+        Vector3 pos = new Vector3(player.position).mulAdd(forward, 720f).add(0f, 110f, 0f);
+        pos.y = Math.min(WORLD_CEILING - 200f,
+            Math.max(pos.y, TerrainWorld.surfaceHeightAt(pos.x, pos.z) + 260f));
+        Enemy boss = new Enemy(new Aircraft(true, pos, bossModel, 0.76f, AircraftStats.BARON), 0);
+        boss.boss = true;
+        boss.callsign = "BARON 0";
+        boss.health = BOSS_MAX_HEALTH;
+        boss.fireTimer = 1.4f;
+        boss.taunted = true;
+        boss.tauntTimer = 6f;
+        boss.initialize(player.position);
+        enemies.add(boss);
+        selectedTarget = boss;
+        storyBoss = boss;
+        bossMaxHealth = BOSS_MAX_HEALTH;
+        slowMoTimer = 1.1f;
+        showWeaponMessage("BARON VON CRUMB  /  CRIMSON SUPER-JET  /  WATCH YOUR TAIL");
+    }
+
+    private void checkStoryProgress() {
+        if (!storyMode || storyComplete || storyBoss != null) return;
+        if (storyChapter == 0 && storyKills >= 5) advanceStory();
+        else if (storyChapter == 1 && storyCramKills >= 3) advanceStory();
+        else if (storyChapter == 2 && storyKills >= 6) advanceStory();
+    }
+
+    private void advanceStory() {
+        storyChapter++;
+        storyKills = 0;
+        if (storyChapter == 1) {
+            announce("CHAPTER 2  /  SILENCE THE SIRENS");
+            showWeaponMessage("OBJECTIVE  /  DESTROY 3 STORY CRAM SITES");
+            say("OVERLORD", "Chapter two! Those CRAM batteries won't stop yelling at us. Blow up 3 of them!");
+            say("OVERLORD", "They're the amber diamonds on radar. Try not to get hit by your own enthusiasm.");
+        } else if (storyChapter == 2) {
+            announce("CHAPTER 3  /  HEAVY METAL");
+            showWeaponMessage("OBJECTIVE  /  SHOOT DOWN 6 HEAVY FIGHTERS");
+            say("OVERLORD", "Chapter three! The Baron is sending his heavy squadron. Six more fighters, please.");
+            say("OVERLORD", "He says if you win he'll stop calling you 'Snack Thief'. He is very rude.");
+        } else if (storyChapter == 3) {
+            announce("CHAPTER 4  /  BARON VON CRUMB");
+            say("OVERLORD", "Chapter four! That's Baron Von Crumb himself in the crimson jet!");
+            say("OVERLORD", "He's tough, he's loud, and his mustache has its own callsign. Good luck!");
+            // Spawned from updateStory, outside the enemy iteration loop.
+            pendingBossSpawn = true;
+        }
+    }
+
+    private void finishStory() {
+        storyComplete = true;
+        storyChapter = 4;
+        score += 5000;
+        slowMoTimer = 2.6f;
+        announce("VICTORY  /  THE SNACKS ARE FREE");
+        showWeaponMessage("OPERATION 02 COMPLETE  /  +5000  /  THE SNACKS ARE FREE");
+        say("OVERLORD", "Operation 02 complete! The snacks are free, the Baron is toast, and you are officially the Snack Commander.");
+        say("OVERLORD", "Free flight continues! Stay as long as you like. The bandits respawn anyway.");
+    }
+
+    private void updateStory(float delta) {
+        if (storyMode) {
+            if (storyBoss != null && !storyBoss.active) storyBoss = null;
+            if (pendingBossSpawn && !playerCrashed) {
+                pendingBossSpawn = false;
+                spawnBoss(true);
+                sayFrom("BARON 0", CHATTER_BARON);
+            }
+            return;
+        }
+        if (missionOneActive || multiplayerMode || bossSpawned || playerCrashed || playerLanded) return;
+        if (destroyed >= 6) {
+            bossSpawned = true;
+            spawnBoss(false);
+            say("OVERLORD", "ALERT! The skies just got fancy! Baron Von Crumb has entered the area!");
+            sayFrom("BARON 0", CHATTER_BARON);
+            announce("BARON INBOUND!");
+        }
+    }
+
+    private void updatePickups(float delta) {
+        if (playerCrashed) return;
+        pickupRotation += delta * 130f;
+        Iterator<Pickup> iterator = pickups.iterator();
+        while (iterator.hasNext()) {
+            Pickup pickup = iterator.next();
+            pickup.age += delta;
+            if (pickup.age >= pickup.life) { iterator.remove(); continue; }
+            pickupVector.set(player.position).sub(pickup.position);
+            float distance = pickupVector.len();
+            if (!playerLanded && distance < 140f && distance > 0.01f) {
+                pickup.velocity.mulAdd(pickupVector, 90f * delta / distance);
+                pickup.velocity.limit(260f);
+            } else {
+                pickup.velocity.scl(1f - Math.min(1f, 1.4f * delta));
+            }
+            pickup.position.mulAdd(pickup.velocity, delta);
+            pickup.position.y += MathUtils.sin(pickup.age * 2.6f + pickup.type) * 5f * delta;
+            if (!playerLanded && distance < 16f) {
+                collectPickup(pickup.type, pickup.position);
+                iterator.remove();
+            }
+        }
+    }
+
+    private void collectPickup(int type, Vector3 at) {
+        spawnExplosion(at, 0.20f);
+        if (type == PICKUP_REPAIR) {
+            playerHealth = Math.min(playerMaxHealth, playerHealth + 38f);
+            player.fuselageDamage *= 0.45f;
+            player.engineDamage *= 0.45f;
+            showWeaponMessage("REPAIR KIT  /  AIRFRAME +38  /  DAMAGE PATCHED");
+            sayFrom("OVERLORD", CHATTER_PICKUP_REPAIR);
+        } else if (type == PICKUP_OVERDRIVE) {
+            overdriveTimer = Math.max(overdriveTimer, 12f);
+            showWeaponMessage("OVERDRIVE  /  12S  /  GUNS x2.2  /  FAST MISSILE RELOAD");
+            sayFrom("OVERLORD", CHATTER_PICKUP_OVERDRIVE);
+        } else {
+            score += 250;
+            showWeaponMessage("SNACK RECOVERED  /  +250");
+            sayFrom("OVERLORD", CHATTER_PICKUP_SNACK);
+        }
+        announce(type == PICKUP_REPAIR ? "REPAIRED!" : (type == PICKUP_OVERDRIVE ? "OVERDRIVE!" : "SNACK!"));
+    }
+
     @Override
     public void render() {
-        float delta = Math.min(Gdx.graphics.getDeltaTime(), 1f / 30f);
+        float rawDelta = Math.min(Gdx.graphics.getDeltaTime(), 1f / 30f);
+        float delta = rawDelta;
         if (started) {
+            if (slowMoTimer > 0f) {
+                slowMoTimer -= rawDelta;
+                delta = rawDelta * 0.35f;
+            }
             update(delta);
             updateMultiplayer(delta);
         } else updateStartScreen(delta);
@@ -1956,6 +2269,14 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             piece.instance.transform.idt().translate(piece.position).rotate(piece.orientation)
                 .scale(piece.scale, piece.scale, piece.scale);
             modelBatch.render(piece.instance, environment);
+        }
+        for (Pickup pickup : pickups) {
+            float bob = 0.95f + 0.15f * MathUtils.sin(missionTime * 4.2f + pickup.age * 6f);
+            pickup.instance.transform.idt().translate(pickup.position)
+                .rotate(Vector3.Y, pickupRotation + pickup.type * 40f)
+                .rotate(Vector3.X, 22f)
+                .scale(bob, bob, bob);
+            modelBatch.render(pickup.instance, environment);
         }
         for (Projectile projectile : projectiles) {
             projectile.direction.set(projectile.velocity).nor();
@@ -2034,6 +2355,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         gunCooldown -= delta;
         missileCooldown = Math.max(0f, missileCooldown - delta);
         weaponMessageTimer = Math.max(0f, weaponMessageTimer - delta);
+        overdriveTimer = Math.max(0f, overdriveTimer - delta);
+        announceTimer = Math.max(0f, announceTimer - delta);
         if (chainTimer > 0f) {
             chainTimer -= delta;
             if (chainTimer <= 0f) chain = 0;
@@ -2352,7 +2675,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 fireGun();
                 if (MathUtils.random() < 0.008f) sayFrom("OVERLORD", CHATTER_GUN);
             } else showWeaponMessage("UNARMED AIRCRAFT  /  RECON OR TRAINING ROLE");
-            gunCooldown = 0.095f;
+            gunCooldown = overdriveTimer > 0f ? 0.065f : 0.095f;
         }
         if (Gdx.input.isKeyJustPressed(Input.Keys.Z)) {
             if (!player.stats.armed) showWeaponMessage("NO WEAPONS FITTED TO THIS AIRCRAFT");
@@ -2384,6 +2707,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             sayFrom("OVERLORD", CHATTER_PULL_UP);
         }
         updateAircraftDamage(delta);
+        updateStory(delta);
+        updatePickups(delta);
         updateVaporEffects(delta);
         updateExplosions(delta);
         updateEnemies(delta);
@@ -2598,6 +2923,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         cameraShakeClock += 4f;
         spawnExplosion(explosionOrigin, 1.25f);
         sayFrom("OVERLORD", CHATTER_CRASH);
+        if (storyMode && !storyComplete) {
+            say("OVERLORD", "The Baron is still out there! Press R to retry. The snacks believe in you.");
+        }
+        storyBoss = null;
     }
 
     private void applyAircraftImpactDamage(Aircraft aircraft, Vector3 worldPoint,
@@ -2644,7 +2973,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             aircraft.fuselageDamage = MathUtils.clamp(aircraft.fuselageDamage + amount / 120f, 0f, 1f);
         }
         if (aircraft != player && MathUtils.random() < 0.32f) {
-            sayFrom(callsignOf(aircraft), CHATTER_ENEMY_HIT);
+            String speaker = callsignOf(aircraft);
+            sayFrom(speaker, speaker.equals("BARON 0") ? CHATTER_BARON_HIT : CHATTER_ENEMY_HIT);
         } else if (aircraft == player && MathUtils.random() < 0.30f) {
             sayFrom("OVERLORD", CHATTER_PLAYER_HIT);
         }
@@ -2821,6 +3151,8 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         // One expanding fireball, then smoke, fragments and hot sparks.
         explosionParticles.add(new ExplosionParticle(origin, new Vector3(0f, 2.5f, 0f),
             explosionFireModel, 0.68f, 7.2f * scale, 0f, 0));
+        explosionParticles.add(new ExplosionParticle(origin, new Vector3(0f, 1.2f, 0f),
+            explosionRingModel, 0.55f, 2.6f * scale, 0f, 4));
         for (int i = 0; i < 7; i++) {
             Vector3 kick = new Vector3(MathUtils.random(-5f, 5f), MathUtils.random(2f, 9f),
                 MathUtils.random(-5f, 5f));
@@ -2872,8 +3204,11 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             } else if (particle.kind == 3) {
                 size *= 0.35f + fade * 0.65f;
                 setParticleOpacity(particle, 0.95f * fade);
+            } else if (particle.kind == 4) {
+                size *= 0.35f + 5.2f * progress;
+                setParticleOpacity(particle, 0.88f * fade * fade);
             }
-            if (particle.kind == 0 || particle.kind == 1) {
+            if (particle.kind == 0 || particle.kind == 1 || particle.kind == 4) {
                 billboardFacing.set(camera.direction).scl(-1f).nor();
                 particle.orientation.setFromCross(Vector3.Z, billboardFacing);
                 particle.instance.transform.idt().translate(particle.position)
@@ -2954,6 +3289,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
     }
 
     private void respawnEnemy(Enemy enemy) {
+        if (enemy.boss) return;
         player.getOrientation(aircraftRotation);
         player.getForward(forward);
         right.set(Vector3.X).rot(aircraftRotation).nor();
@@ -3034,7 +3370,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         Vector3 origin = new Vector3(-0.48f, 0.23f, -5.45f)
             .scl(player.modelScale).rot(aircraftRotation).add(player.position);
         projectiles.add(new Projectile(origin, shotVelocity, true,
-            7f * player.stats.airToAir, null, false));
+            7f * player.stats.airToAir * (overdriveTimer > 0f ? 2.2f : 1f), null, false));
         spawnMuzzleFlash(origin, 1.05f);
     }
 
@@ -3082,7 +3418,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
 
     private void fireMissile() {
         if (missileCooldown > 0f || !player.stats.armed || player.stats == AircraftStats.P40) return;
-        missileCooldown = MISSILE_COOLDOWN_SECONDS;
+        missileCooldown = overdriveTimer > 0f ? 0.55f : MISSILE_COOLDOWN_SECONDS;
         RemotePilot remoteTarget = findRemoteLockTarget();
         Enemy target = remoteTarget == null ? findLockTarget() : null;
         player.getForward(forward);
@@ -3337,6 +3673,13 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 enemy.taunted = true;
                 if (MathUtils.random() < 0.7f) sayFrom(enemy.callsign, CHATTER_ENEMY_OPENING);
             }
+            if (enemy.boss) {
+                enemy.tauntTimer -= delta;
+                if (enemy.tauntTimer <= 0f) {
+                    enemy.tauntTimer = 8f + MathUtils.random(5f);
+                    sayFrom(enemy.callsign, CHATTER_BARON);
+                }
+            }
 
             // Each fighter alternates between a lead pursuit and a brief
             // straight extension after its firing pass, rather than orbiting.
@@ -3526,13 +3869,14 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                     Vector3 origin = new Vector3(aircraft.position).mulAdd(enemy.forward, 3.5f);
                     float muzzleSpeed = enemy.tactic == 1 ? 355f : (enemy.tactic == 2 ? 290f : 330f);
                     float damage = enemy.tactic == 1 ? 5.6f : (enemy.tactic == 2 ? 8.2f : 7f);
+                    if (enemy.boss) damage *= 1.18f;
                     Vector3 shotVelocity = new Vector3(enemy.shotDirection).scl(muzzleSpeed)
                         .mulAdd(enemy.velocity, 0.68f);
                     projectiles.add(new Projectile(origin, shotVelocity, false, damage, null, false));
-                    enemy.fireTimer = enemy.tactic == 1
+                    enemy.fireTimer = (enemy.tactic == 1
                         ? 0.76f + MathUtils.random(0.32f)
                         : (enemy.tactic == 2 ? 1.48f + MathUtils.random(0.65f)
-                        : 1.08f + MathUtils.random(0.72f));
+                        : 1.08f + MathUtils.random(0.72f))) * (enemy.boss ? 0.80f : 1f);
                     enemy.extendTimer = enemy.tactic == 2
                         ? 3.6f + MathUtils.random(1.1f)
                         : 2.55f + MathUtils.random(1.0f);
@@ -3815,6 +4159,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                             int cramPoints = 450 * cramMultiplier;
                             score += cramPoints;
                             if (MathUtils.random() < 0.6f) sayFrom("OVERLORD", CHATTER_CRAM_DOWN);
+                            if (storyMode && !storyComplete) {
+                                storyCramKills++;
+                                checkStoryProgress();
+                            }
                             showWeaponMessage("CRAM DESTROYED  /  AIR DEFENSE SILENCED  +" + cramPoints
                                 + (cramMultiplier >= 2 ? "  /  CHAIN x" + cramMultiplier : ""));
                         } else {
@@ -3856,16 +4204,39 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 int multiplier = registerChain();
                 boolean gunKill = enemy.lastHitWasGun;
                 int points = 150 * multiplier + (gunKill ? 60 : 0);
+                if (enemy.boss) points += 1500;
                 score += points;
-                if (MathUtils.random() < 0.7f) sayFrom("OVERLORD", CHATTER_SPLASH);
-                if (MathUtils.random() < 0.4f) sayFrom(enemy.callsign, CHATTER_DEAD_PILOT);
-                if (multiplier >= 2 && MathUtils.random() < 0.45f) sayFrom("OVERLORD", CHATTER_CHAIN);
-                if (unlocked != null) {
-                    say("OVERLORD", "New aircraft unlocked: " + unlocked
-                        + "! It still has the last pilot's snacks in it.");
+                if (enemy.boss) {
+                    storyBoss = null;
+                    slowMoTimer = 2.0f;
+                    announce("BARON DOWN!");
+                    say("BARON 0", "Nooo! My snacks! Tell my mustache... I loved it...");
+                    say("OVERLORD", "BARON VON CRUMB IS DOWN! The skies smell like victory and nachos!");
+                    if (storyMode && storyChapter == 3 && !storyComplete) finishStory();
+                } else {
+                    if (MathUtils.random() < 0.7f) sayFrom("OVERLORD", CHATTER_SPLASH);
+                    if (MathUtils.random() < 0.4f) sayFrom(enemy.callsign, CHATTER_DEAD_PILOT);
+                    if (multiplier >= 2 && MathUtils.random() < 0.45f) sayFrom("OVERLORD", CHATTER_CHAIN);
+                    if (unlocked != null) {
+                        say("OVERLORD", "New aircraft unlocked: " + unlocked
+                            + "! It still has the last pilot's snacks in it.");
+                    }
+                    if (MathUtils.random() < 0.36f) {
+                        int type = MathUtils.random(PICKUP_SNACK);
+                        pickups.add(new Pickup(enemy.aircraft.position,
+                            new Vector3(enemy.velocity).scl(0.16f), type));
+                    }
+                    if (multiplier >= 3 && MathUtils.random() < 0.5f) announce("CHAIN x" + multiplier + "!");
+                    else if (MathUtils.random() < 0.45f) announce(gunKill ? "GUN KILL!" : "SPLASH ONE!");
+                    if (storyMode && !storyComplete) {
+                        storyKills++;
+                        checkStoryProgress();
+                    }
                 }
                 String chainText = multiplier >= 2 ? "  /  CHAIN x" + multiplier : "";
-                if (unlocked != null) {
+                if (enemy.boss) {
+                    showWeaponMessage("BARON VON CRUMB DOWN" + chainText + "  +" + points);
+                } else if (unlocked != null) {
                     showWeaponMessage("PLANE HIT" + chainText + "  +" + points + "  /  NEW AIRCRAFT UNLOCKED  /  " + unlocked);
                 } else {
                     showWeaponMessage("PLANE HIT" + (gunKill ? "  /  GUN KILL" : "") + chainText + "  +" + points);
@@ -4416,11 +4787,17 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         spriteBatch.begin();
         font.setColor(Color.WHITE);
         font.draw(spriteBatch, "CRIMSON SKIES  /  " + player.stats.name + "  /  "
-            + (multiplayerMode ? "MULTIPLAYER DOGFIGHT" : (missionOneActive
-                ? "MISSION 01 - JARBENDELLER" : "FREE FLIGHT TEST AREA")),
+            + (multiplayerMode ? "MULTIPLAYER DOGFIGHT" : (storyMode
+                ? "OPERATION 02 - THE BARON'S LAST SNACK" : (missionOneActive
+                ? "MISSION 01 - JARBENDELLER" : "FREE FLIGHT TEST AREA"))),
             22f, height - 24f);
         font.setColor(new Color(0.65f, 0.86f, 0.96f, 1f));
-        font.draw(spriteBatch, missionOneActive
+        font.draw(spriteBatch, storyMode
+            ? "SCORE  " + score + "      " + storyObjectiveText()
+                + "      DESTROYED  " + destroyed
+                + (chain >= 2 ? "      CHAIN  x" + Math.min(chain, MAX_CHAIN) + "  "
+                    + String.format(java.util.Locale.ROOT, "%.1f", Math.max(0f, chainTimer)) + "S" : "")
+            : (missionOneActive
             ? "TUNNELS  " + missionTunnelsCleared + "/" + MISSION_ONE_TUNNEL_COUNT
                 + "    /    MONITORS  " + missionGunsDestroyed + "/" + MISSION_ONE_GUN_COUNT
                 + "    /    JARBENDELLER MINING CO."
@@ -4428,7 +4805,7 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
                 + "      CRAM SITES  " + activeCramCount()
                 + "      DESTROYED  " + destroyed + "      CAREER KILLS  " + totalKills
                 + (chain >= 2 ? "      CHAIN  x" + Math.min(chain, MAX_CHAIN) + "  "
-                    + String.format(java.util.Locale.ROOT, "%.1f", Math.max(0f, chainTimer)) + "S" : ""),
+                    + String.format(java.util.Locale.ROOT, "%.1f", Math.max(0f, chainTimer)) + "S" : "")),
             22f, height - 49f);
         if (multiplayerMode) {
             font.setColor(new Color(0.68f, 0.94f, 0.78f, 1f));
@@ -4467,7 +4844,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             ? "GUNS  X  /  P-40 WING BATTERY"
             : (!player.stats.armed ? "UNARMED AIRCRAFT  /  RECON OR TRAINING PROFILE"
                 : "GUN  X     MSL  Z / INF     AUTO-RELOAD " + String.format(java.util.Locale.ROOT, "%.1f", missileCooldown) + "S");
-        font.draw(spriteBatch, weaponControls
+        font.draw(spriteBatch, (overdriveTimer > 0f
+            ? "OVERDRIVE " + String.format(java.util.Locale.ROOT, "%.1f", overdriveTimer) + "S     " : "")
+            + weaponControls
             + "     TARGET  " + (multiplayerMode ? "TAB PILOT / Y AI" : "TAB")
             + "     RADAR  M [" + radarRangeLabel + "]     LEVEL  P     VIEW  C [" + cameraName + "]",
             22f, 27f);
@@ -4481,6 +4860,10 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         if (weaponMessageTimer > 0f) {
             font.setColor(new Color(1f, 0.86f, 0.42f, 1f));
             font.draw(spriteBatch, weaponMessage, 22f, 76f);
+        } else if (storyMode) {
+            font.draw(spriteBatch, storyComplete
+                ? "OPERATION 02 COMPLETE  /  THE SNACKS ARE FREE  /  FREE FLIGHT ON"
+                : "OBJECTIVE  /  " + STORY_OBJECTIVES[storyChapter], 22f, 76f);
         } else if (missionOneActive) {
             font.draw(spriteBatch, missionOneComplete
                 ? "OPERATION COMPLETE  /  JARBENDELLER'S MINING OPERATION DISABLED"
@@ -4521,6 +4904,16 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             font.setColor(new Color(1f, 0.35f, 0.30f, 1f));
             font.draw(spriteBatch, "RED SQUARES  MONITORS    RED BOXES  TUNNELS", 22f, 245f);
         }
+        if (storyBoss != null && storyBoss.active) {
+            font.setColor(new Color(1f, 0.72f, 0.34f, 1f));
+            font.draw(spriteBatch, "BARON VON CRUMB  /  CRIMSON SUPER-JET", 0f, height - 126f, width, Align.center, false);
+        }
+        if (announceTimer > 0f && !announceText.isEmpty()) {
+            font.getData().setScale(1.9f);
+            font.setColor(1f, 0.86f, 0.38f, MathUtils.clamp(announceTimer / 0.5f, 0f, 1f));
+            font.draw(spriteBatch, announceText, 0f, height * 0.62f, width, Align.center, false);
+            font.getData().setScale(1.05f);
+        }
         drawRadio(width, height);
         spriteBatch.end();
 
@@ -4540,6 +4933,35 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         shapes.rect(width * 0.5f - 90f, 28f, 180f, 5f);
         shapes.setColor(locked ? new Color(0.3f, 1f, 0.65f, 1f) : new Color(0.95f, 0.62f, 0.25f, 1f));
         shapes.rect(width * 0.5f - 90f, 28f, 180f * targetFill, 5f);
+        if (storyBoss != null && storyBoss.active) {
+            float barW = Math.min(420f, width * 0.42f);
+            float barX = width * 0.5f - barW * 0.5f, barY = height - 120f;
+            shapes.setColor(new Color(0.08f, 0.04f, 0.05f, 0.88f));
+            shapes.rect(barX, barY, barW, 13f);
+            shapes.setColor(new Color(0.95f, 0.22f, 0.18f, 1f));
+            shapes.rect(barX, barY, barW * MathUtils.clamp(storyBoss.health / bossMaxHealth, 0f, 1f), 13f);
+            shapes.setColor(new Color(1f, 0.78f, 0.32f, 0.95f));
+            shapes.rect(barX, barY + 13f, barW, 2f);
+        }
+        // Speed streaks rush past the corners at high throttle or during overdrive.
+        float cruiseMax = Math.max(1f, 2.10f * 80f * player.stats.speed);
+        float speedFactor = MathUtils.clamp((speed - 0.80f * cruiseMax) / (0.20f * cruiseMax), 0f, 1f);
+        if (overdriveTimer > 0f) speedFactor = Math.max(speedFactor, 0.5f);
+        if (!playerCrashed && speedFactor > 0.02f) {
+            float cx = width * 0.5f, cy = height * 0.52f;
+            float reach = Math.max(width, height) * 0.62f;
+            for (int i = 0; i < 26; i++) {
+                float noise = (float)Math.sin(i * 12.9898f) * 43758.5453f;
+                float ang = (noise - (float)Math.floor(noise)) * MathUtils.PI2;
+                float phase = (missionTime * (1.7f + (i % 5) * 0.21f) + i * 0.37f) % 1f;
+                float r1 = MathUtils.lerp(0.55f, 0.98f, phase) * reach;
+                float r2 = r1 + 30f + 70f * speedFactor;
+                float cos = MathUtils.cos(ang), sin = MathUtils.sin(ang);
+                if (overdriveTimer > 0f) shapes.setColor(1f, 0.72f, 0.3f, 0.30f * speedFactor);
+                else shapes.setColor(0.85f, 0.95f, 1f, 0.26f * speedFactor);
+                shapes.rectLine(cx + cos * r1, cy + sin * r1, cx + cos * r2, cy + sin * r2, 2.2f);
+            }
+        }
         shapes.end();
 
         // AC04-inspired altitude tape on the right edge.
@@ -5147,6 +5569,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         if (missionGunBarrelModel != null) missionGunBarrelModel.dispose();
         if (cramBaseModel != null) cramBaseModel.dispose();
         if (cramBarrelModel != null) cramBarrelModel.dispose();
+        if (bossModel != null) bossModel.dispose();
+        if (explosionRingModel != null) explosionRingModel.dispose();
+        if (pickupModels != null) for (Model model : pickupModels) model.dispose();
     }
 
     private static final class AirframeShape {
@@ -5246,6 +5671,11 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             0.88f,0.84f,0.92f,1.00f,0.94f,305f,0.59f,740f,104f,50f,17500f,true,false,
             new AirframeShape(17.6f,11.9f,9.0f,0.22f,8.2f,-0.08f,1.35f,0.60f,1.1f,0f,1,1,false,false,false,1.08f,1.02f,0f,false,
                 new Color(0.56f,0.60f,0.63f,1f),new Color(0.85f,0.86f,0.82f,1f)));
+        // Baron Von Crumb's crimson super-fighter uses the procedural builder.
+        static final AircraftStats BARON = new AircraftStats("BARON X",1.25f,1.25f,1.0f,1.22f,1.15f,1.35f,
+            1.16f,1.18f,1.20f,1.02f,0.90f,340f,0.74f,800f,110f,50f,19000f,true,false,
+            new AirframeShape(21.0f,14.6f,6.2f,2.0f,5.6f,-0.10f,6.3f,2.3f,2.2f,1.5f,2,2,false,false,false,1.2f,1.05f,0.55f,true,
+                new Color(0.46f,0.05f,0.07f,1f),new Color(0.96f,0.74f,0.24f,1f)));
 
         final String name;
         final float speed, airToAir, airToGround, mobility, stability, defense;
@@ -5782,7 +6212,9 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             this.gravity = gravity;
             this.kind = kind;
             spriteRotation = MathUtils.random(-180f, 180f);
-            if (kind == 0 || kind == 1 || kind == 3) setParticleOpacity(this, kind == 0 ? 0.92f : 0.68f);
+            if (kind == 0 || kind == 1 || kind == 3 || kind == 4) {
+                setParticleOpacity(this, kind == 0 ? 0.92f : (kind == 4 ? 0.85f : 0.68f));
+            }
             instance.transform.idt().translate(position).rotate(orientation).scale(size, size, size);
         }
     }
@@ -5829,16 +6261,18 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
         final Quaternion bankRotation = new Quaternion();
         final float orbitSide;
         final int tactic;
-        final String callsign;
+        String callsign;
         float health;
         float fireTimer = 0.8f + MathUtils.random(0.8f);
         float extendTimer;
         float respawnTimer;
+        float tauntTimer = 6f;
         int modelIndex;
         boolean active = true;
         boolean stalled;
         boolean lastHitWasGun;
         boolean taunted;
+        boolean boss;
 
         Enemy(Aircraft aircraft, int index) {
             this.aircraft = aircraft;
@@ -5853,6 +6287,22 @@ public final class CrimsonSkiesGame extends ApplicationAdapter {
             targetDirection.set(target).sub(aircraft.position).nor();
             aircraft.orientation.setFromCross(localForward, targetDirection);
             velocity.set(targetDirection).scl(118f);
+        }
+    }
+
+    private final class Pickup {
+        final Vector3 position;
+        final Vector3 velocity = new Vector3();
+        final int type;
+        final float life = 24f;
+        final ModelInstance instance;
+        float age;
+
+        Pickup(Vector3 position, Vector3 velocity, int type) {
+            this.position = new Vector3(position);
+            this.velocity.set(velocity).limit(30f);
+            this.type = type;
+            instance = new ModelInstance(pickupModels[type]);
         }
     }
 

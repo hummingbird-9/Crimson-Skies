@@ -10,6 +10,10 @@ The game opens in a career hangar. Choose an unlocked aircraft and press Enter t
 
 - Seventeen flyable aircraft cover modern multirole fighters, variable-sweep and stealth jets, classic prop aircraft, the SR-71 and three dedicated delta-wing interceptors: Mirage 2000, Saab 35 Draken and F-106 Delta Dart. The delta aircraft have distinct triangular / double-delta wing planforms and different speed, roll and agility profiles. The SR-71 is a dedicated procedural Blackbird with twin engine nacelles, canted fins and a tandem two-seat canopy.
 - A radio chatter overlay sits above the lower HUD and serves lines from OVERLORD (mission control) and from enemy pilots with their own callsigns. Lines cover takeoff, landings, crashes, pull-up warnings, gun and missile fire, hits, wing and tail shears, engine fires, kills, kill chains, CRAM fire, new aircraft unlocks, on-foot antics, car drifts and jumps, occasional ambient banter, and enemies taunting you when you get close. Many lines are deliberately ridiculous.
+- **Story mode — Operation 02: The Baron's Last Snack.** A four-chapter comedy campaign: shoot down five goons, destroy three CRAM sites, shoot down six heavy fighters, then beat the boss ace **Baron Von Crumb** in his crimson procedural super-jet, who taunts you over the radio during the fight. The HUD shows the chapter, objective progress (or the Baron's health bar), and big centred announcements for chapter changes, splash kills and victory. Victory pays +5000 and the sandbox continues afterwards.
+- **Baron Von Crumb in free flight too.** After six kills in one free-flight sortie the Baron arrives with a boss health bar, slow-motion entrance, unique taunts and a +1500 score bounty.
+- **Dropped pickups.** Shot-down bandits sometimes leave a glowing orb: green **repair** kits restore airframe health, orange **overdrive** orbs double gun damage and speed up missile reloads for 12 seconds, and gold **snack** orbs pay +250 points. Orbs float, spin, and drift toward the player like a magnet.
+- Arcade presentation extras: slow motion on boss arrival and boss kills, speed streak lines at high throttle and during overdrive, explosion shockwave rings, and sparse stars in the upper sunset sky.
 - The enemy roster rotates through fourteen fighter types, including the Mirage 2000, Draken and F-106, with individual aircraft performance profiles.
 - Player and enemy fighters use quaternion attitude, velocity, thrust, aerodynamic lift and drag, gravity, wind and throttle response. Aerodynamic stall penalties remain temporarily disabled. Flight speed and control rates are deliberately restrained, while the air-velocity direction turns smoothly toward the nose without throwing away speed. Automatic lift trim keeps the slower cruise speed airborne; the F-16 also animates its aileron/elevon, stabilator and rudder controls.
 - Fourteen hostile aircraft enter each free-flight or mission engagement instead of the old three-plane skirmish. They perform lead-pursuit attack passes, extend after firing and recycle through the distinct enemy roster after being destroyed, crashing or drifting out of range.
@@ -116,9 +120,10 @@ Runway controls: after touchdown the throttle is reduced and the aircraft rolls 
 
 ## Game modes
 
-The title screen cycles between three modes with **Tab**:
+The title screen cycles between four modes with **Tab**:
 
-- **Free Flight** — the open flight range with enemy aircraft and CRAM sites.
+- **Free Flight** — the open flight range with enemy aircraft, CRAM sites, dropped pickups and the Baron Von Crumb boss encounter after six kills.
+- **Story** — Operation 02: The Baron's Last Snack, a four-chapter comedy storyline ending in the boss fight against Baron Von Crumb.
 - **Missions** — Operation 01 and its existing hydraulic-mining objectives.
 - **Multiplayer** — a shared Cloudflare room with player-versus-player combat.
 

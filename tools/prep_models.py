@@ -218,8 +218,10 @@ def prep_mint(stage_dir):
                 continue
             for prim in js['meshes'][node['mesh']]['primitives']:
                 subs.append(read_submesh(js, binc, prim))
-        tallest = max(subs[0]['pos'], key=lambda p: p[1])
-        flip = tallest[2] < 0
+        # Every mint model faces +Z; flip it to the game's -Z nose convention.
+        # A tallest-vertex test fails on prop planes because the propeller
+        # tips sit higher than the tail fin.
+        flip = True
         lo, hi = bounds_of(subs)
         scale = 16.0 / (hi[2] - lo[2])
         cx = (lo[0] + hi[0]) / 2.0
